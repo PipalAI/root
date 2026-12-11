@@ -1,0 +1,17 @@
+:root {
+  --pipal-root-leaf-900: #24392b;
+  --pipal-root-leaf-700: #375641;
+  --pipal-root-leaf-500: #5f7f64;
+  --pipal-root-leaf-300: #87a989;
+  --pipal-root-leaf-100: #e3ede3;
+  --pipal-root-paper: #faf7f0;
+  --pipal-root-ink: #1e2320;
+  --pipal-root-ink-soft: #4b544d;
+  --pipal-root-earth: #1b2a20;
+  --pipal-root-earth-raised: #233529;
+  --pipal-root-earth-ink: #ece7db;
+  --pipal-root-earth-ink-soft: #b9c2b4;
+  --pipal-root-earth-accent: #a6ccab;
+  --pipal-root-wood-on-earth: #a6c5a5;
+  --pipal-root-leaf-on-earth: #789b7d;
+}

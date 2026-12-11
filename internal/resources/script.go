@@ -1,0 +1,362 @@
+package resources
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/PipalAI/pipal-root/internal/paths"
+	"github.com/PipalAI/pipal-root/internal/system"
+)
+
+// Script declares the executable files, identity and checks for one compiled extension action.
+// BindScript qualifies its name and binds a copy for the current invocation.
+type Script struct {
+	// Kind is setup, operation or check.
+	Kind string
+	// Name is local to the component until binding qualifies it.
+	Name string
+	// Summary describes the action in the plan.
+	Summary string
+	// Body contains the executable bytes, starting with the interpreter line.
+	Body string
+	// As selects the root or developer identity.
+	As string
+	// Check contains the companion probe. Setup requires one and operations may supply one.
+	Check string
+	// Timeout bounds each action or check call.
+	Timeout time.Duration
+	*scriptBinding
+}
+
+// ID returns the declaration's name, qualified by the component after binding.
+func (s Script) ID() string { return s.Name }
+
+// SameDeclaration compares the compiled fields independently of their invocation bindings.
+func (s Script) SameDeclaration(other Script) bool {
+	s.scriptBinding = other.scriptBinding
+	return s == other
+}
+
+// BindScript validates a declaration and binds a copy with its enclosing Unless guards.
+// It returns nil without an error for other resource types.
+func BindScript(
+	r Resource, component string, ctx context.Context, command string, createDeveloper bool,
+) (*Script, error) {
+	var guards []func(system.Facts) (string, error)
+	for w, ok := r.(skipped); ok; w, ok = r.(skipped) {
+		guards = append(guards, w.skip)
+		r = w.Resource
+	}
+	if p, ok := r.(*Script); ok {
+		if p == nil {
+			return nil, fs.ErrInvalid
+		}
+		r = *p
+	}
+	s, ok := r.(Script)
+	if !ok {
+		return nil, nil
+	}
+	if !paths.ValidName(component) || !s.validDeclaration() {
+		return nil, fmt.Errorf("invalid script %s/%s", component, s.Name)
+	}
+	s.Name = component + "/" + s.Name
+	s.scriptBinding = &scriptBinding{
+		ctx: ctx, command: command, createDeveloper: createDeveloper, guards: guards,
+	}
+	path := paths.Scripts + "/" + s.Name
+	if s.Kind == "check" {
+		path += ".check"
+	}
+	s.files = []RootFile{{Path: path, Content: s.Body, Mode: 0755, Replace: true}}
+	if s.Check != "" {
+		s.files = append(s.files, RootFile{
+			Path: path + ".check", Content: s.Check, Mode: 0755, Replace: true,
+		})
+	}
+	for _, file := range s.files {
+		if !validScriptBody(file.Content) {
+			return nil, fmt.Errorf("invalid executable body for %s", file.Path)
+		}
+	}
+	return &s, nil
+}
+
+// BindCalls obtains the authorized action and probe calls for this invocation.
+// Only the action receives the caller's streams.
+func (s Script) BindCalls(
+	b system.ScriptBinder, developer string, streams *system.Streams, action, probe bool,
+) {
+	if s.As == "root" {
+		developer = ""
+	}
+	if action {
+		s.action = b.BindScript(s.files[0].Path, developer, s.Timeout, streams)
+	}
+	if probe && (s.Check != "" || s.Kind == "check") {
+		s.probe = b.BindScript(s.files[len(s.files)-1].Path, developer, s.Timeout, nil)
+	}
+}
+
+// Inspect describes the files, setup work and status attention for the bound command.
+func (s Script) Inspect(f system.Facts) (bool, string, error) {
+	result, err := s.describe(f)
+	return result.Pending || result.Attention, result.Message, err
+}
+
+// Attention reports whether the most recent status inspection found no actionable work.
+// It distinguishes status-only attention when Inspect returned true.
+func (s Script) Attention() bool { return s.command == "status" && !s.applyPending }
+
+// Recheck inspects a pending item with the apply context, including its command log for probes.
+func Recheck(ctx context.Context, r Resource, f system.Facts) (bool, string, error) {
+	if s, ok := r.(*Script); ok {
+		result, err := s.evaluate(ctx, f, nil)
+		return result.Pending || result.Attention, result.Message, err
+	}
+	return r.Inspect(f)
+}
+
+// Apply publishes declared files and runs setup when its check is unmet.
+func (s Script) Apply(ctx context.Context, host system.System) error {
+	_, err := s.Run(ctx, host)
+	return err
+}
+
+// Run rechecks the files and returns the action's exit code. A named operation requires
+// exact files. During apply, files may be published and a successful setup must pass its check.
+func (s Script) Run(ctx context.Context, host system.System) (int, error) {
+	publish := func(file RootFile, state fileMatch) error { return file.publish(ctx, host, state) }
+	result, err := s.evaluate(ctx, system.NewReadOnly(host), publish)
+	if err != nil {
+		return -1, err
+	}
+	if s.command != "run" && (s.Kind != "setup" || !(result.Pending || result.Attention)) {
+		return 0, nil
+	}
+	if s.action == nil {
+		return -1, system.ErrReadOnly
+	}
+	code, err := s.action(ctx)
+	if ctx.Err() != nil {
+		return 124, ctx.Err()
+	}
+	if code != 0 && err == nil {
+		err = fmt.Errorf("script exited with status %d", code)
+	}
+	if err == nil && s.Kind == "setup" {
+		var health string
+		health, err = s.check(ctx, true)
+		if err == nil && health != "healthy" {
+			err = errors.New("setup postcheck did not pass")
+		}
+	}
+	return code, err
+}
+
+// AttemptPath returns the last-attempt record path for the bound operation.
+func (s Script) AttemptPath() string {
+	return paths.StateDir + "/last-" + strings.Replace(s.Name, "/", ".", 1)
+}
+
+// LastAttempt reads the operation's start and exit record. The bool flags an incomplete
+// or unsuccessful attempt. An operation without a record reports "never".
+func (s Script) LastAttempt(f system.Facts) (string, bool, error) {
+	if err := system.TrustedDirectory(f, paths.StateDir, true); err != nil {
+		return "", false, err
+	}
+	path := s.AttemptPath()
+	node, err := f.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "never", false, nil
+	}
+	if err != nil || !node.RootOwnedFile() || node.Mode != 0644 {
+		return "", false, errors.New("unsafe last-attempt file")
+	}
+	data, err := f.ReadFile(path)
+	if err != nil {
+		return "", false, err
+	}
+	return parseAttempt(string(data))
+}
+
+type scriptBinding struct {
+	ctx             context.Context
+	action, probe   system.ScriptCall
+	command         string
+	createDeveloper bool
+	applyPending    bool
+	files           []RootFile
+	guards          []func(system.Facts) (string, error)
+}
+
+func (s Script) validDeclaration() bool {
+	if !paths.ValidName(s.Name) || s.Timeout <= 0 || (s.As != "root" && s.As != "developer") {
+		return false
+	}
+	if strings.TrimSpace(s.Summary) == "" ||
+		strings.ContainsFunc(s.Summary, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return false
+	}
+	switch s.Kind {
+	case "setup":
+		return s.Check != ""
+	case "check":
+		return s.Check == ""
+	case "operation":
+		return true
+	}
+	return false
+}
+
+var interpreter = regexp.MustCompile(`^#![ \t]*/(?:usr/)?bin/([[:alnum:]_+.-]+)(?:[ \t]+[^\r\n]*)?$`)
+
+func validScriptBody(body string) bool {
+	line, _, _ := strings.Cut(body, "\n")
+	match := interpreter.FindStringSubmatch(line)
+	return len(match) > 0 && !slices.Contains([]string{".", "..", "env", "gnuenv"}, match[1]) &&
+		!strings.ContainsRune(body, 0) && len(body) <= system.InspectionLimit
+}
+
+func (s Script) describe(f system.Facts) (Inspection, error) {
+	result, err := s.evaluate(nil, f, nil)
+	if err == nil && s.command == "status" && s.Kind == "operation" {
+		last, failed, err := s.LastAttempt(f)
+		result.Message += "  last=" + last
+		result.Attention = result.Attention || failed && !result.Pending
+		return result, err
+	}
+	return result, err
+}
+
+// Only Run supplies a publisher. A named operation must already have exact files.
+type filePublisher func(RootFile, fileMatch) error
+
+func (s Script) evaluate(
+	ctx context.Context, f system.Facts, publish filePublisher,
+) (Inspection, error) {
+	if s.scriptBinding == nil {
+		return Inspection{}, fs.ErrInvalid
+	}
+	if ctx == nil {
+		ctx = s.ctx
+	}
+	s.applyPending = false
+	for _, guard := range s.guards {
+		if reason, err := guard(f); reason != "" || err != nil {
+			if s.command == "run" && err == nil {
+				err = errors.New(reason)
+			}
+			return Inspection{Message: reason}, err
+		}
+	}
+	files, err := s.prepareFiles(f, publish)
+	result := Inspection{Message: fmt.Sprintf("%s (%s, %s, %s)", s.Summary, s.Kind, s.As, s.Timeout) +
+		files.detail}
+	if err != nil {
+		return result, err
+	}
+	status, setup := s.command == "status", s.Kind == "setup"
+	if files.blocked && !status && setup {
+		return result, errors.New("setup path is occupied")
+	}
+	pending, attention := files.pending, files.blocked
+	if setup || status && (s.Check != "" || s.Kind == "check") {
+		health, err := s.check(ctx, files.checkReady)
+		if err != nil {
+			return result, err
+		}
+		result.Message += "  check=" + health
+		if publish != nil && health == "unavailable" {
+			return result, errors.New("setup check unavailable")
+		}
+		attention = attention || health != "healthy"
+		awaitDeveloper := health == "unavailable" && s.createDeveloper && s.As == "developer"
+		pending = pending || setup && (health == "unhealthy" || awaitDeveloper)
+	}
+	if pending && !status && setup {
+		result.Message += "  run setup if the check is unmet"
+	}
+	result.Pending = pending && !files.blocked
+	result.Attention = status && attention && !result.Pending
+	s.applyPending = result.Pending
+	return result, nil
+}
+
+type scriptFiles struct {
+	detail     string
+	pending    bool
+	blocked    bool
+	checkReady bool
+}
+
+func (s Script) prepareFiles(f system.Facts, publish filePublisher) (scriptFiles, error) {
+	var files scriptFiles
+	for _, file := range s.files {
+		state, detail, err := file.inspect(f)
+		if s.command == "run" && (err != nil || state != exact) {
+			return files, fmt.Errorf("%s (run apply first)", strings.TrimSuffix(detail, "."))
+		}
+		if err != nil {
+			return files, err
+		}
+		// The companion check is the last file. A standalone check is the only file.
+		files.checkReady = state == exact
+		if files.checkReady {
+			continue
+		}
+		files.detail += "  " + strings.TrimSuffix(detail, ".")
+		switch {
+		case state == occupied:
+			files.blocked = true
+		case publish == nil:
+			files.pending = true
+		default:
+			if err := publish(file, state); err != nil {
+				return files, err
+			}
+			files.checkReady = true
+		}
+	}
+	return files, nil
+}
+
+func (s Script) check(ctx context.Context, ready bool) (string, error) {
+	if !ready || s.probe == nil {
+		return "unavailable", nil
+	}
+	code, err := s.probe(ctx)
+	if errors.Is(err, system.ErrReadOnly) {
+		return "unavailable", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if code < 0 || code > 1 {
+		return "", fmt.Errorf("check failed with status %d", code)
+	}
+	return []string{"healthy", "unhealthy"}[code], nil
+}
+
+func parseAttempt(data string) (string, bool, error) {
+	line, newline := strings.CutSuffix(data, "\n")
+	start, exit, space := strings.Cut(line, " ")
+	stamp, timeErr := time.Parse(time.RFC3339, start)
+	code, exitErr := strconv.Atoi(exit)
+	validExit := exit == "-" || exitErr == nil && code >= 0 && code <= 255 && exit == strconv.Itoa(code)
+	if !newline || !space || timeErr != nil || start != stamp.UTC().Format(time.RFC3339) || !validExit {
+		return "", false, errors.New("invalid last-attempt record")
+	}
+	if exit == "-" {
+		return start + " (no exit recorded)", true, nil
+	}
+	return start + " exit=" + exit, code != 0, nil
+}

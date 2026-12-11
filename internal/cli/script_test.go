@@ -1,0 +1,596 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/PipalAI/pipal-root"
+	"github.com/PipalAI/pipal-root/internal/apperr"
+	"github.com/PipalAI/pipal-root/internal/cli"
+	"github.com/PipalAI/pipal-root/internal/engine"
+	"github.com/PipalAI/pipal-root/internal/output"
+	"github.com/PipalAI/pipal-root/internal/paths"
+	"github.com/PipalAI/pipal-root/internal/resources"
+	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+)
+
+const jobPath = paths.Scripts + "/demo/job"
+const recordPath = paths.StateDir + "/last-demo.job"
+
+func job(kind string) root.Script {
+	s := root.Script{Kind: kind, Name: "job", Summary: "Test the declared operation", Body: "#!/bin/sh\nexit 0\n", As: "root", Timeout: time.Second}
+	if kind == "setup" {
+		s.Check = "#!/bin/sh\nexit 1\n"
+	}
+	return s
+}
+func component(rs ...root.Resource) func(root.Config) root.Component {
+	return func(root.Config) root.Component { return root.Component{Name: "demo", Resources: rs} }
+}
+func scriptCLI(t *testing.T, host root.System, factory func(root.Config) root.Component, want int, args ...string) (string, string) {
+	t.Helper()
+	var out, diag bytes.Buffer
+	code := cli.MainInput(context.Background(), args, host, nil, &out, &diag, factory)
+	if code != want {
+		t.Fatalf("%q: exit %d want %d\n%s\n%s", args, code, want, out.String(), diag.String())
+	}
+	return out.String(), diag.String()
+}
+
+func TestScriptRegistration(t *testing.T) {
+	for _, change := range []func(*root.Script){
+		func(s *root.Script) { s.Check = "" }, func(s *root.Script) { s.Kind = "custom" }, func(s *root.Script) { s.Name = "../bad" },
+		func(s *root.Script) { s.As = "someone" }, func(s *root.Script) { s.Timeout = 0 }, func(s *root.Script) { s.Body = "from disk" },
+		func(s *root.Script) { s.Body += "\x00" }, func(s *root.Script) { s.Summary = "two\nlines" },
+	} {
+		s := job("setup")
+		change(&s)
+		f := systemtest.New()
+		scriptCLI(t, f, component(s), 2, "--help")
+		if len(f.Calls) != 0 {
+			t.Fatal(f.Calls)
+		}
+	}
+	s := job("operation")
+	f := systemtest.New()
+	scriptCLI(t, f, component(s, s), 2, "version")
+	scriptCLI(t, f, func(root.Config) root.Component {
+		return root.Component{Name: "bad/name", Resources: []root.Resource{s}}
+	}, 2, "run", "demo/job")
+	for _, args := range [][]string{{"run"}, {"run", "../demo/job"}, {"run", "", "demo/job"}, {"run", "demo/job", "extra"}, {"run", "demo/job", "--"},
+		{"run", "demo/job", "--yes"}, {"run", "demo/job", "--exit-code"}, {"run", "demo/unknown"}} {
+		out, _ := scriptCLI(t, f, component(s), 2, args...)
+		if out != "" || len(f.Calls) != 0 {
+			t.Fatal(args, out, f.Calls)
+		}
+	}
+	out, diag := scriptCLI(t, f, component(s), 0, "run", "--help")
+	if out != "" || !strings.Contains(diag, "COMPONENT/NAME") {
+		t.Fatal(out, diag)
+	}
+	for _, change := range []func(*root.Script){
+		func(s *root.Script) { s.Body += "changed" }, func(s *root.Script) { s.Check = s.Body },
+		func(s *root.Script) { s.As = "developer" }, func(s *root.Script) { s.Timeout *= 2 },
+	} {
+		f = systemtest.Workbench()
+		scriptCLI(t, f, func(c root.Config) root.Component {
+			s := job("operation")
+			if c.Developer != "" {
+				change(&s)
+			}
+			return component(s)(c)
+		}, 2, "run", "demo/job")
+		if len(f.Mutations()) != 0 {
+			t.Fatal(f.Mutations())
+		}
+	}
+}
+
+func TestScriptSetupLifecycle(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("setup")
+	s.As = "developer"
+	health := job("check")
+	health.Name = "health"
+	rs := component(s, health)
+	met := false
+	f.OnQuery = func(a []string) (root.Result, bool) {
+		if slices.Equal(a, []string{jobPath + ".check"}) {
+			if met {
+				return root.Result{}, true
+			}
+			return root.Result{Code: 1}, true
+		}
+		return root.Result{}, false
+	}
+	f.Script(root.Result{}, paths.Scripts+"/demo/health.check")
+	runs := 0
+	f.OnDevExecute = func(u root.User, a []string) (root.Result, error) {
+		if !slices.Equal(a, []string{jobPath}) || u.Name != "dev" {
+			t.Fatal(u, a)
+		}
+		runs++
+		if runs == 2 {
+			met = true
+		}
+		return root.Result{}, nil
+	}
+	report, _ := scriptCLI(t, f, rs, 10, "plan", "--exit-code")
+	if strings.Count(report, "  demo/job  ") != 1 || len(f.Mutations()) != 0 {
+		t.Fatal(report, f.Mutations())
+	}
+	_, diag := scriptCLI(t, f, rs, 1, "apply", "--yes")
+	if runs != 1 || !strings.Contains(diag, "postcheck") {
+		t.Fatal(runs, diag)
+	}
+	scriptCLI(t, f, rs, 0, "apply", "--yes")
+	scriptCLI(t, f, rs, 0, "apply", "--yes")
+	if runs != 2 {
+		t.Fatal(runs)
+	}
+	for p, body := range map[string]string{jobPath: s.Body, jobPath + ".check": s.Check, paths.Scripts + "/demo/health.check": health.Body} {
+		if n := f.Nodes[p]; n == nil || n.Mode != 0755 || !n.RootOwnedFile() || n.Data != body {
+			t.Fatal(p, n)
+		}
+	}
+	f.Calls = nil
+	report, _ = scriptCLI(t, f, rs, 0, "status", "--exit-code")
+	if len(f.Mutations()) != 0 || strings.Count(report, "  demo/job  ") != 1 || !strings.Contains(report, "check=healthy") {
+		t.Fatal(report, f.Mutations())
+	}
+	f.Script(root.Result{Code: 1}, paths.Scripts+"/demo/health.check")
+	scriptCLI(t, f, rs, 10, "status", "--exit-code")
+	scriptCLI(t, f, rs, 0, "plan", "--exit-code")
+	f.Script(root.Result{Code: 7}, paths.Scripts+"/demo/health.check")
+	scriptCLI(t, f, rs, 1, "status", "--exit-code")
+	scriptCLI(t, f, rs, 2, "run", "demo/job")
+	scriptCLI(t, f, rs, 2, "run", "demo/health")
+}
+
+func TestKnownRunRefusesAndRecordsBodyState(t *testing.T) {
+	s := job("operation")
+	for _, setup := range []func(*systemtest.Fake){
+		func(*systemtest.Fake) {}, func(f *systemtest.Fake) { f.File(jobPath, s.Body+"drift", 0, 0755) },
+		func(f *systemtest.Fake) { f.File(jobPath, s.Body, 0, 0644) }, func(f *systemtest.Fake) { f.File(jobPath, s.Body, 1000, 0755) },
+		func(f *systemtest.Fake) { f.File(jobPath, s.Body, 0, 0755).Links = 2 }, func(f *systemtest.Fake) { f.Link(jobPath, paths.Config) },
+		func(f *systemtest.Fake) { f.Dir(jobPath, 0, 0755) }, func(f *systemtest.Fake) { f.Dir(paths.Scripts+"/demo", 0, 0777) },
+		func(f *systemtest.Fake) { f.File(jobPath, s.Body, 0, 0755).GID = 1000 },
+		func(f *systemtest.Fake) {
+			f.File(jobPath, s.Body, 0, 0755)
+			f.Errors["ReadFile "+jobPath] = fs.ErrPermission
+		},
+	} {
+		f := systemtest.Workbench()
+		setup(f)
+		original := f.Nodes[jobPath]
+		f.File(recordPath, "2026-01-01T00:00:00Z 0\n", 0, 0644)
+		out, diag := scriptCLI(t, f, component(s), 1, "run", "demo/job")
+		n := f.Nodes[recordPath]
+		if out != "" || !strings.Contains(diag, "run apply first") || n.Mode != 0644 || !strings.HasSuffix(n.Data, " 1\n") || f.Nodes[jobPath] != original {
+			t.Fatal(out, diag, n)
+		}
+		for _, c := range f.Calls {
+			if c.Method == "Execute" || c.Method == "DevExecute" {
+				t.Fatal(c)
+			}
+		}
+	}
+}
+
+type streamHost struct {
+	*systemtest.Fake
+	stream func(context.Context, []string, *system.Streams) (system.Result, error)
+}
+
+func (h streamHost) ExecuteContext(ctx context.Context, a []string, d time.Duration) (system.Result, error) {
+	if err := system.LogCommand(ctx, a); err != nil {
+		return system.Result{Code: -1}, err
+	}
+	return h.stream(ctx, a, nil)
+}
+func (h streamHost) BindScript(path, developer string, timeout time.Duration, streams *system.Streams) system.ScriptCall {
+	if streams == nil {
+		return h.Fake.BindScript(path, developer, timeout, nil)
+	}
+	return system.BindIdentity(h, path, developer, true, func(ctx context.Context, a []string) (int, error) {
+		r, err := h.stream(ctx, a, streams)
+		return r.Code, err
+	})
+}
+
+func TestRunStreamsAndLastAttempt(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("operation")
+	s.Check = s.Body
+	factory := component(s)
+	f.Script(root.Result{}, jobPath+".check")
+	scriptCLI(t, f, factory, 0, "apply", "--yes")
+	report, _ := scriptCLI(t, f, factory, 0, "status", "--exit-code")
+	if !strings.Contains(report, "last=never") || strings.Count(report, "  demo/job  ") != 1 {
+		t.Fatal(report)
+	}
+	raw := []byte("payload\x00\xff\r\n")
+	want := 7
+	h := streamHost{f, func(ctx context.Context, a []string, streams *system.Streams) (root.Result, error) {
+		if !slices.Equal(a, []string{jobPath}) || !strings.HasSuffix(f.Nodes[recordPath].Data, " -\n") {
+			t.Fatal(a, f.Nodes[recordPath])
+		}
+		if streams == nil {
+			t.Fatal("missing raw streams")
+		}
+		if _, err := io.Copy(streams.Out, streams.In); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := streams.Err.Write([]byte("error-stream\x00\xff")); err != nil {
+			t.Fatal(err)
+		}
+		return root.Result{Code: want}, nil
+	}}
+	for _, code := range []int{7, 0} {
+		want = code
+		var out, diag bytes.Buffer
+		got := cli.MainInput(context.Background(), []string{"run", "demo/job"}, h, bytes.NewReader(raw), &out, &diag, factory)
+		if got != want || !bytes.Equal(out.Bytes(), raw) || !bytes.Contains(diag.Bytes(), []byte("error-stream\x00\xff")) {
+			t.Fatal(got, out.Bytes(), diag.String())
+		}
+		for p, n := range f.Nodes {
+			if strings.Contains(p, "/logs/run-") && (strings.Contains(n.Data, "payload") || strings.Contains(n.Data, "error-stream") || strings.Contains(n.Data, s.Body) || !strings.Contains(n.Data, "start ") || !strings.Contains(n.Data, jobPath) || !strings.Contains(n.Data, "exit ")) {
+				t.Fatal(n.Data)
+			}
+		}
+		f.Calls = nil
+		statusCode := 0
+		if want != 0 {
+			statusCode = 10
+		}
+		report, _ = scriptCLI(t, f, factory, statusCode, "status", "--exit-code")
+		if len(f.Mutations()) != 0 || !strings.Contains(report, fmt.Sprintf("exit=%d", want)) || !strings.Contains(report, "check=healthy") ||
+			strings.Contains(report, "attention  demo/job") != (want != 0) {
+			t.Fatal(report, f.Mutations())
+		}
+		scriptCLI(t, f, factory, 0, "status")
+		scriptCLI(t, f, factory, 0, "plan", "--exit-code")
+		scriptCLI(t, f, factory, 0, "apply", "--yes")
+		scriptCLI(t, f, factory, statusCode, "status", "--exit-code")
+	}
+}
+
+func TestRunLockAndIncompleteAttempt(t *testing.T) {
+	f := systemtest.Workbench()
+	factory := component(job("operation"))
+	scriptCLI(t, f, factory, 0, "apply", "--yes")
+	// Suspend run just after its started record and interleave a real apply lock attempt.
+	h := streamHost{f, func(ctx context.Context, a []string, streams *system.Streams) (root.Result, error) {
+		// Independent CLI processes have their own invocation mutex. Interleave the
+		// same status reader here, while this foreground action still owns the lock.
+		op, err := resources.BindScript(job("operation"), "demo", ctx, "status", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var live bytes.Buffer
+		before := len(f.Mutations())
+		cs := []resources.Component{{Name: "demo", Resources: []resources.Resource{op}}}
+		attention, err := engine.Inspect(system.NewReadOnly(f), cs, output.New(f, &live, io.Discard, true))
+		if err != nil || len(attention) != 1 || !strings.Contains(live.String(), "no exit recorded") || len(f.Mutations()) != before {
+			t.Fatal(live.String(), err, f.Mutations())
+		}
+		w := output.New(f, io.Discard, io.Discard, true)
+		if err := engine.Apply(ctx, f, nil, w, func() error { return nil }); apperr.Code(err) != 4 {
+			t.Fatal(err)
+		}
+		f.Errors["WriteFileAtomic "+recordPath] = fs.ErrPermission
+		return root.Result{}, nil
+	}}
+	scriptCLI(t, h, factory, 1, "run", "demo/job")
+	delete(f.Errors, "WriteFileAtomic "+recordPath)
+	if !strings.HasSuffix(f.Nodes[recordPath].Data, " -\n") {
+		t.Fatal(f.Nodes[recordPath])
+	}
+	lock, err := f.AcquireLock(paths.ApplyLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := f.Nodes[recordPath]
+	f.Calls = nil
+	report, _ := scriptCLI(t, f, factory, 10, "status", "--exit-code")
+	if !strings.Contains(report, "no exit recorded") || len(f.Mutations()) != 0 {
+		t.Fatal(report, f.Mutations())
+	}
+	scriptCLI(t, f, factory, 4, "run", "demo/job")
+	if old != f.Nodes[recordPath] {
+		t.Fatal("contender replaced attempt")
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.Script(root.Result{}, jobPath)
+	scriptCLI(t, f, factory, 0, "run", "demo/job")
+	scriptCLI(t, f, factory, 0, "status", "--exit-code")
+	for _, data := range []string{"", "bad", "2026-12-10T00:00:00Z 999\n", "2026-12-10T00:00:00Z 0\nextra"} {
+		f.Nodes[recordPath].Data = data
+		scriptCLI(t, f, factory, 1, "status")
+	}
+	scriptCLI(t, f, factory, 1, "run", "demo/job")
+	if !strings.Contains(f.Nodes[recordPath].Data, "extra") {
+		t.Fatal("malformed record was replaced")
+	}
+	f.Link(recordPath, paths.Config)
+	scriptCLI(t, f, factory, 1, "run", "demo/job")
+}
+
+func TestSkippedScriptUsesItsGuardsOnRun(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("operation")
+	skip := true
+	inner := func(root.Facts) (string, error) {
+		if skip {
+			return "script is disabled", nil
+		}
+		return "", nil
+	}
+	factory := component(root.Unless(root.Unless(s, inner), func(root.Facts) (string, error) { return "", nil }))
+	scriptCLI(t, f, factory, 0, "apply", "--yes")
+	_, diag := scriptCLI(t, f, factory, 1, "run", "demo/job")
+	if f.Nodes[jobPath] != nil || !strings.Contains(diag, "script is disabled") || !strings.HasSuffix(f.Nodes[recordPath].Data, " 1\n") {
+		t.Fatal(diag, f.Nodes[jobPath], f.Nodes[recordPath])
+	}
+	skip = false
+	scriptCLI(t, f, factory, 0, "apply", "--yes")
+	f.Script(root.Result{Code: 7}, jobPath)
+	scriptCLI(t, f, factory, 7, "run", "demo/job")
+}
+
+func TestScriptPrivilegedChecksAndRunGates(t *testing.T) {
+	for _, change := range []func(*systemtest.Fake){
+		func(f *systemtest.Fake) { f.UID = 1000 }, func(f *systemtest.Fake) { f.Nodes[paths.Config].UID = 1000 },
+		func(f *systemtest.Fake) { f.Nodes[f.Binary].Mode = 0777 },
+	} {
+		f := systemtest.Workbench()
+		s := job("operation")
+		s.Check = s.Body
+		factory := component(s)
+		scriptCLI(t, f, factory, 0, "apply", "--yes")
+		change(f)
+		f.Calls = nil
+		scriptCLI(t, f, factory, 10, "status", "--exit-code")
+		scriptCLI(t, f, factory, 1, "run", "demo/job")
+		if len(f.Mutations()) != 0 {
+			t.Fatal(f.Mutations())
+		}
+		for _, c := range f.Calls {
+			if c.Method == "ObserveScript" {
+				t.Fatal(c)
+			}
+		}
+	}
+	f := systemtest.Workbench()
+	f.Kernel = "darwin"
+	scriptCLI(t, f, component(job("operation")), 3, "run", "demo/job")
+	if len(f.Mutations()) != 0 {
+		t.Fatal(f.Mutations())
+	}
+}
+
+func TestAttemptWriteAndAuditFailures(t *testing.T) {
+	for _, method := range []string{"NewLog", "AppendLog", "WriteFileAtomic " + recordPath} {
+		f := systemtest.Workbench()
+		factory := component(job("operation"))
+		f.File(jobPath, job("operation").Body, 0, 0755)
+		f.Errors[method] = errors.New("fixture failure")
+		scriptCLI(t, f, factory, 1, "run", "demo/job")
+		if f.Nodes[recordPath] != nil {
+			t.Fatal(f.Nodes[recordPath])
+		}
+		for _, c := range f.Calls {
+			if c.Method == "Execute" {
+				t.Fatal(c)
+			}
+		}
+	}
+}
+
+func TestScriptPlanDisclosesBothFiles(t *testing.T) {
+	s := job("setup")
+	f := systemtest.Workbench()
+	f.File(jobPath, "previous", 0, 0755)
+	report, _ := scriptCLI(t, f, component(s), 10, "plan", "--exit-code")
+	var lines []string
+	for line := range strings.SplitSeq(report, "\n") {
+		if strings.Contains(line, "  demo/job  ") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "Replace "+jobPath+" (") || !strings.Contains(lines[0], "Create "+jobPath+".check (") || len(f.Mutations()) != 0 {
+		t.Fatal(lines, f.Mutations())
+	}
+}
+
+func TestActionDriftKeepsExactCompanionVisible(t *testing.T) {
+	s := job("operation")
+	s.Check = s.Body
+	f := systemtest.Workbench()
+	f.File(jobPath, "old action", 0, 0755)
+	check := f.File(jobPath+".check", s.Check, 0, 0755)
+	f.Script(root.Result{}, jobPath+".check")
+	for _, exact := range []bool{true, false} {
+		f.Calls = nil
+		want := "check=healthy"
+		if !exact {
+			check.Data = "old companion"
+			want = "check=unavailable"
+		}
+		out, _ := scriptCLI(t, f, component(s), 10, "status", "--exit-code")
+		called := slices.ContainsFunc(f.Calls, func(c systemtest.Call) bool { return c.Method == "ObserveScript" })
+		if !strings.Contains(out, "pending  demo/job") || !strings.Contains(out, "Replace "+jobPath) || !strings.Contains(out, want) || !strings.Contains(out, "last=never") || called != exact || len(f.Mutations()) != 0 {
+			t.Fatal(exact, out, f.Mutations())
+		}
+	}
+}
+
+func TestSetupInheritsOnlyItsOwnStreams(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("setup")
+	f.Script(root.Result{Code: 1}, jobPath+".check")
+	factory := component(root.OwnedFile("/etc/test-followup", "ok", 0644, []string{"/usr/bin/true"}), s)
+	payload, childErr := []byte("setup-input\x00\xff\n"), []byte("setup-stderr\xff")
+	var out, diag bytes.Buffer
+	var followup, setup bool
+	h := streamHost{f, func(ctx context.Context, a []string, streams *system.Streams) (root.Result, error) {
+		inherited := streams != nil
+		if slices.Equal(a, []string{"/usr/bin/true"}) {
+			if inherited {
+				t.Fatal("unrelated follow-up inherited script streams")
+			}
+			followup = true
+			return root.Result{}, nil
+		}
+		if !slices.Equal(a, []string{jobPath}) || !inherited {
+			t.Fatalf("unexpected action %q, inherited=%t", a, inherited)
+		}
+		setup = true
+		f.Script(root.Result{}, jobPath+".check")
+		_, copyErr := io.Copy(streams.Out, streams.In)
+		_, writeErr := streams.Err.Write(childErr)
+		return root.Result{}, errors.Join(copyErr, writeErr)
+	}}
+	code := cli.MainInput(context.Background(), []string{"apply", "--yes"}, h, bytes.NewReader(payload), &out, &diag, factory)
+	if code != 0 || !followup || !setup || !bytes.Contains(out.Bytes(), payload) || bytes.Contains(out.Bytes(), childErr) ||
+		!strings.Contains(out.String(), "Applying demo/job") || !bytes.Equal(diag.Bytes(), childErr) {
+		t.Fatal(code, followup, setup, out.String(), diag.String())
+	}
+	for p, n := range f.Nodes {
+		if strings.HasPrefix(p, paths.Logs+"/apply-") && (strings.Contains(n.Data, "setup-input") || strings.Contains(n.Data, "setup-stderr")) {
+			t.Fatal(n.Data)
+		}
+	}
+}
+
+type finalFailureHost struct {
+	*systemtest.Fake
+	logWrite, logClose, finalRecord bool
+}
+type finalFailureLog struct {
+	io.WriteCloser
+	host *finalFailureHost
+}
+
+func (l finalFailureLog) Write(p []byte) (int, error) {
+	if l.host.logWrite && bytes.HasPrefix(p, []byte("exit ")) {
+		return 0, errors.New("exit log failed")
+	}
+	return l.WriteCloser.Write(p)
+}
+func (l finalFailureLog) Close() error {
+	if l.host.logClose {
+		return errors.Join(l.WriteCloser.Close(), errors.New("close log failed"))
+	}
+	return l.WriteCloser.Close()
+}
+func (h *finalFailureHost) NewLog(path string) (io.WriteCloser, error) {
+	l, err := h.Fake.NewLog(path)
+	if err != nil {
+		return nil, err
+	}
+	return finalFailureLog{l, h}, nil
+}
+func (h *finalFailureHost) WriteFileAtomic(path string, data []byte, mode fs.FileMode, replace bool) error {
+	if h.finalRecord && path == recordPath && !bytes.HasSuffix(data, []byte(" -\n")) {
+		return errors.New("exit record failed")
+	}
+	return h.Fake.WriteFileAtomic(path, data, mode, replace)
+}
+func TestRunFinalizesLogAndRecordIndependently(t *testing.T) {
+	for _, tc := range []struct{ write, close, record bool }{{true, false, false}, {false, true, false}, {false, false, true}, {true, true, true}} {
+		h := &finalFailureHost{systemtest.Workbench(), tc.write, tc.close, tc.record}
+		s := job("operation")
+		h.File(jobPath, s.Body, 0, 0755)
+		h.OnExecute = func([]string) (root.Result, error) { return root.Result{Code: 7}, nil }
+		_, diag := scriptCLI(t, h, component(s), 1, "run", "demo/job")
+		if !strings.Contains(diag, "result 7") || strings.Contains(diag, "exit log failed") != tc.write || strings.Contains(diag, "close log failed") != tc.close || strings.Contains(diag, "exit record failed") != tc.record {
+			t.Fatal(tc, diag)
+		}
+		want := " 7\n"
+		if tc.record {
+			want = " -\n"
+		}
+		if !strings.HasSuffix(h.Nodes[recordPath].Data, want) {
+			t.Fatal(tc, h.Nodes[recordPath])
+		}
+	}
+}
+
+func TestRunCancellationIsRecorded(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("operation")
+	f.File(jobPath, s.Body, 0, 0755)
+	ctx, cancel := context.WithCancel(context.Background())
+	h := streamHost{f, func(ctx context.Context, _ []string, _ *system.Streams) (root.Result, error) {
+		cancel()
+		return root.Result{Code: 124}, ctx.Err()
+	}}
+	var out, diag bytes.Buffer
+	if got := cli.MainInput(ctx, []string{"run", "demo/job"}, h, nil, &out, &diag, component(s)); got != 124 || !strings.HasSuffix(f.Nodes[recordPath].Data, " 124\n") {
+		t.Fatal(got, diag.String(), f.Nodes[recordPath])
+	}
+}
+
+func TestScriptInterpreterSyntax(t *testing.T) {
+	for _, header := range []string{"#!", "#!sh", "#!/", "#!/bin/../bin/sh", "#!/bin/sh/", "#!/bin/sh\r",
+		"#!/tmp/sh", "#!/usr/local/bin/sh", "#!/usr/bin/tools/sh", "#!/usr/bin/env sh", "#!/bin/gnuenv -S sh -eu"} {
+		for _, companion := range []bool{false, true} {
+			f := systemtest.New()
+			s := job("setup")
+			if companion {
+				s.Check = header + "\nexit 0\n"
+			} else {
+				s.Body = header + "\nexit 0\n"
+			}
+			scriptCLI(t, f, component(s), 2, "version")
+			if len(f.Calls) != 0 {
+				t.Fatal(header, f.Calls)
+			}
+		}
+	}
+	for _, header := range []string{"#!/bin/sh", "#! /usr/bin/python3", "#!\t/bin/bash -eu"} {
+		s := job("check")
+		s.Body = header + "\n"
+		scriptCLI(t, systemtest.New(), component(s), 0, "version")
+	}
+}
+
+func TestLoggedSetupProbes(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("setup")
+	s.As = "developer"
+	f.File(jobPath, s.Body, 0, 0755)
+	f.File(jobPath+".check", s.Check, 0, 0755)
+	f.Script(root.Result{Code: 1, Out: "private-probe-output", Err: "private-probe-error"}, jobPath+".check")
+	f.OnDevExecute = func(root.User, []string) (root.Result, error) {
+		f.Script(root.Result{Out: "private-probe-output"}, jobPath+".check")
+		return root.Result{Out: "private-setup-output"}, nil
+	}
+	out, diag := scriptCLI(t, f, component(s), 0, "apply", "--yes")
+	if !strings.Contains(out, "Applying demo/job") || strings.Contains(out+diag, "private-") {
+		t.Fatal(out, diag)
+	}
+	for path, n := range f.Nodes {
+		if strings.HasPrefix(path, paths.Logs+"/apply-") {
+			body, probe := fmt.Sprintf("%q]", jobPath), fmt.Sprintf("%q]", jobPath+".check")
+			before, after, found := strings.Cut(n.Data, body)
+			if !found || !strings.Contains(before, probe) || !strings.Contains(after, probe) || !strings.Contains(before, `"/usr/sbin/runuser" "-u" "dev"`) || strings.Contains(n.Data, "private-") || strings.Contains(n.Data, "#!") {
+				t.Fatal(n.Data)
+			}
+			return
+		}
+	}
+	t.Fatal("apply log missing")
+}

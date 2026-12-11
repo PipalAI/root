@@ -1,0 +1,187 @@
+package system_test
+
+import (
+	"bytes"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/PipalAI/pipal-root/internal/config"
+	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+)
+
+func boundaryViolations(file *ast.File, cli bool) []string {
+	var denied []string
+	aliases := map[string]string{}
+	dotPath := false
+	for _, imp := range file.Imports {
+		p, _ := strconv.Unquote(imp.Path.Value)
+		if p == "os/exec" || p == "os/user" || p == "syscall" || p == "net" ||
+			strings.HasPrefix(p, "net/") && p != "net/url" && p != "net/netip" {
+			denied = append(denied, "import "+p)
+		}
+		if p != "os" && p != "path/filepath" {
+			continue
+		}
+		name := filepath.Base(p)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name == "." {
+			if p == "os" {
+				denied = append(denied, "dot import of os")
+			} else {
+				dotPath = true
+			}
+		} else {
+			aliases[name] = p
+		}
+	}
+	hostPath := []string{"Walk", "WalkDir", "Glob", "EvalSymlinks", "Abs"}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch v := n.(type) {
+		case *ast.SelectorExpr:
+			pkg, ok := v.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			member := v.Sel.Name
+			switch aliases[pkg.Name] {
+			case "os":
+				if !cli || !slices.Contains([]string{"Args", "Stdin", "Stdout", "Stderr", "Exit"}, member) {
+					denied = append(denied, "os."+member)
+				}
+			case "path/filepath":
+				if slices.Contains(hostPath, member) {
+					denied = append(denied, "filepath."+member)
+				}
+			}
+			// The selector's member cannot be a bare dot-imported reference.
+			return false
+		case *ast.Ident:
+			if dotPath && v.Obj == nil && slices.Contains(hostPath, v.Name) {
+				denied = append(denied, "filepath."+v.Name)
+			}
+		}
+		return true
+	})
+	return denied
+}
+
+func TestOnlySystemAccessesHost(t *testing.T) {
+	root := filepath.Join("..", "..")
+	scanned := map[string]bool{}
+	// "." is the module-root package only. packaging/ is the release builder, not part of the product binary.
+	for _, tree := range []string{".", "cmd", "internal", "testsupport"} {
+		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, e fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if e.IsDir() && tree == "." && path != root {
+				return filepath.SkipDir
+			}
+			if e.IsDir() || filepath.Ext(path) != ".go" || filepath.Dir(path) == filepath.Join(root, "internal", "system") {
+				return nil
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+			if err != nil {
+				return err
+			}
+			scanned[filepath.ToSlash(path)] = true
+			cli := filepath.Dir(path) == filepath.Join(root, "internal", "cli") || tree == "cmd" || tree == "."
+			for _, use := range boundaryViolations(file, cli) {
+				t.Errorf("%s crosses the system boundary: %s", path, use)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []string{"../../root.go", "../../testsupport/fake.go", "../../cmd/pipal-root/main.go"} {
+		if !scanned[want] {
+			t.Errorf("boundary scan skipped %s", want)
+		}
+	}
+}
+
+func TestBoundaryScannerControls(t *testing.T) {
+	check := func(imp, expr string, cli, wantDenied bool) {
+		t.Helper()
+		file, e := parser.ParseFile(token.NewFileSet(), "control.go", "package other\nimport "+imp+"\nvar _ = "+expr, 0)
+		if e != nil {
+			t.Fatal(e)
+		}
+		got := boundaryViolations(file, cli)
+		if (len(got) > 0) != wantDenied {
+			t.Errorf("%s %s: %v", imp, expr, got)
+		}
+	}
+	for _, p := range []string{"os/exec", "os/user", "syscall", "net", "net/http", "net/http/httptest", "net/rpc", "net/netip/nested", "net/urlx"} {
+		check("_ "+strconv.Quote(p), "0", false, true)
+	}
+	for _, p := range []string{"net/url", "net/netip"} {
+		check("_ "+strconv.Quote(p), "0", false, false)
+	}
+	for _, member := range []string{"Walk", "WalkDir", "Glob", "EvalSymlinks", "Abs", "Join", "Clean", "IsAbs"} {
+		block := !slices.Contains([]string{"Join", "Clean", "IsAbs"}, member)
+		check(`"path/filepath"`, "filepath."+member, false, block)
+		check(`fp "path/filepath"`, "fp."+member, false, block)
+		check(`. "path/filepath"`, member, false, block)
+	}
+	check(`host "os"`, "host.ReadFile", true, true)
+	check(`host "os"`, "host.Stdin", true, false)
+	check(`"os"`, "os.Stdin", false, true)
+	check(`. "os"`, "Getenv", true, true)
+}
+
+func TestCheckedInExample(t *testing.T) {
+	data, err := os.ReadFile("../../examples/minimal.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	starter, err := config.Starter("dev", true)
+	if err != nil || !bytes.Equal(data, []byte(starter)) {
+		t.Fatal("checked-in example differs from generated config", err)
+	}
+	c, err := config.Parse(data)
+	if err != nil || c.Developer != "dev" || !c.CreateDeveloper || !c.PathBlock || !c.Codex || c.Tailscale || !c.DockerRootless {
+		t.Fatal(c, err)
+	}
+}
+
+func TestReadOnlyBoundary(t *testing.T) {
+	f := systemtest.Ubuntu()
+	ro := system.NewReadOnly(f)
+	if _, ok := ro.(system.System); ok {
+		t.Fatal("facts exposed mutation methods")
+	}
+	u := f.Accounts["dev"]
+	for _, argv := range [][]string{{"apt-get", "update"}, {"sudo", "-n", "-l", "-U", "--help"}, {"sh", "-c", "true"}, {"systemctl", "start", "unit"}} {
+		if result := ro.Query(argv...); result.Code != -1 {
+			t.Fatal(argv, result)
+		}
+	}
+	for _, argv := range [][]string{{"cat", "/root/.ssh/authorized_keys"}, {"cat", "--", "/home/dev/../outside"}, {"dd", "of=/home/dev/file", "conv=excl", "status=none"}} {
+		if result := ro.DevQuery(u, argv...); result.Code != -1 {
+			t.Fatal(argv, result)
+		}
+	}
+	if len(f.Calls) != 0 {
+		t.Fatal(f.Calls)
+	}
+	if r := ro.Query("dpkg", "--audit"); r.Code != 0 || len(f.Calls) != 1 {
+		t.Fatal(r, f.Calls)
+	}
+	if r := ro.DevQuery(u, "test", "-d", u.Home); r.Code != 0 || len(f.Mutations()) != 0 {
+		t.Fatal(r, f.Calls)
+	}
+}

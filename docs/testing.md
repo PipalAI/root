@@ -1,0 +1,59 @@
+# Testing and release
+
+Pipal Root is tested in layers. Core and Workbench had their first full run on one amd64 provider server on 2026-12-10. Results for the first implementation apply only to the binaries named in its record. [What is proven](results/README.md) · [Provider run](results/integration.md#provider-server-real-amd64) · [First implementation](results/first-implementation.md)
+
+## Test layers
+
+| Layer | Run | Needs | Touches |
+| --- | --- | --- | --- |
+| Unit | `go test ./...` | Go 1.27, macOS or Linux | Provisioning runs against the fake in `internal/system/systemtest`. Boundary checks read source files. Signal tests use the test process and a child process |
+| Linux system | `go test ./...` on Linux | The suite runs unprivileged. Atomic root-owned file tests skip unless run as root | Temporary directories, child processes and a fixture HTTP transport |
+| Example | `go test ./...` in `examples/webapp` | Go | Nothing |
+| Release controls | `bash tests/integration/test-release.sh` | Bash, Python 3, `shasum` | A temporary directory |
+| Integration | `bash tests/integration/run.sh` | macOS, OrbStack, a reviewed release | Disposable guests only |
+
+`TestOnlySystemAccessesHost` enforces the system boundary. It parses the module-root Go files and the Go files under `cmd`, `internal` and `testsupport` outside the `internal/system` package. It fails on imports of `os/exec`, `os/user`, `syscall`, `net` and `net/` packages other than `net/url` and `net/netip`; on `filepath.Walk`, `WalkDir`, `Glob`, `EvalSymlinks` and `Abs`; and on any `os` member except `Args`, `Stdin`, `Stdout`, `Stderr` and `Exit` in the module-root package, `internal/cli` and `cmd`. `TestReadOnlyBoundary` checks that the read-only wrapper refuses mutation and unlisted commands. `TestReadOnlyCommandEntryPoints` runs `doctor`, `plan` and `status` against the recording fake. `TestStockResourceIDs` pins every stock resource ID.
+
+The webapp with compiled scripts passed its lifecycle checks in a local Ubuntu arm64 guest, including PTY confirmation, raw streams, cancellation and the Linux foreground and stream tests. A later amd64 provider run verified the webapp and binary streaming over SSH. [Webapp runs](results/README.md)
+
+## Integration scenarios
+
+Each group runs in its own new OrbStack guest, deleted afterwards. [Runner, isolation and assertions](../tests/integration/README.md)
+
+| Group | Scenario | Checks |
+| --- | --- | --- |
+| `fresh` | 01 read-only | `version`, `doctor`, `plan` and `status` leave the guest unchanged |
+| | 02 config | `init` creates the starter once; config errors exit 2; `--exit-code` returns 10 |
+| | 03 first apply | New account with only plain keys, core packages, nothing removed, sources unchanged |
+| | 04 workbench | Tool layout and ownership, starter tree identity, home seeds |
+| | 05 PATH | PATH block with mode `0600`, a second SSH login, sudo denied |
+| | 06 repeat | Repeat apply preserves the compared state. The snapshot excludes the command log directory. A removed key file stays absent |
+| `existing` | 07 preserve | An existing account, groups, keys, editor directory and foreign launchers survive |
+| | 08 developer writes | Home writes work without root's override rights; a linked `.bashrc` gets guidance |
+| `refusals` | 09 lock and conflict | A held lock exits 4; a missing account with creation off exits 1 |
+| `platform` | 10 unsupported | On Ubuntu 24.04, `version` works. The installer and the five tested commands (`doctor`, `plan`, `status`, `init` and `apply`) exit 3 |
+
+Local guests have limits. OrbStack guests share the host kernel; they are not full virtual machines or cloud servers. On Apple Silicon, amd64 guests run translated and their `tar` cannot unpack archives, so `fresh` and `existing` stop at an archive check. Run amd64 cases 01–08 in a full amd64 VM; those scripts are outside this repository. Arm64 runs natively but is an experimental platform.
+
+## Release archives
+
+`go run ./packaging/build-release.go -out dist` builds static linux/amd64 and linux/arm64 binaries with `CGO_ENABLED=0`, `-trimpath`, no VCS stamp and an empty build ID. It builds each target twice and stops if the archives differ. Each `pipal-root-<version>-linux-<arch>.tar.gz` holds one directory with `LICENSE`, `THIRD-PARTY-NOTICES.md`, `VERSION`, `bin/pipal-root` and `install.sh`, owned by UID 0 with fixed modes. File times come from `SOURCE_DATE_EPOCH`, or 0. The builder publishes both archives and `SHA256SUMS` before printing the checksums to stdout. If that write fails, the command reports the error and the published files stay in place.
+
+Verify an archive against a SHA-256 you trust, such as your own rebuild of the same source with the same Go version and `SOURCE_DATE_EPOCH`. `tests/integration/check-release.py` also checks the layout, modes, static ELF, installer bytes and notices. Signing and a public install command are planned for the first release.
+
+## Continuous integration
+
+CI checks `gofmt`, runs `go vet` for the host and for linux/amd64 and linux/arm64, runs `go test ./...` on Ubuntu and macOS, builds static Linux binaries for both architectures, vets, tests and builds `examples/webapp`, and runs ShellCheck on tracked shell scripts. It does not run integration tests, the release builder or a size count.
+
+Use the following command for the raw physical count, including new untracked Go files. It includes `root.go` and the release builder, and filters out Go tests, the examples module and the named test-helper directories. Report the raw count and identify each subtraction for the comparable product count. [Counting rule](../CONTRIBUTING.md#run-the-checks)
+
+```sh
+git ls-files -co --exclude-standard '*.go' | grep -v '_test\.go$' \
+  | grep -Ev '^(examples|testsupport|internal/system/systemtest)/' | xargs cat | wc -l
+```
+
+The size record compares the raw and product counts for Build on Root before and after compiled scripts and gives the additions, removals and variance for each requirement. [Recorded measurements](results/size-accounting.md#change-by-requirement)
+
+Report product additions, removals and net change per named requirement. Attribute each changed line once so the piece totals match the comparable product delta. Count examples and fixtures separately, and exclude embedded seeds, pin data and test helpers from the product measurement. Explain any variance greater than 20% against a piece or total estimate, and explain any growth against a zero estimate. Every non-test line needs a named requirement. The maintainer rejects unnecessary code at any size. [Decision log](decisions.md#compiled-scripts-and-line-accounting-2026-12-10)
+
+Acceptance requires the scenarios in the roadmap to pass on each target using the exact archive identified by its SHA-256. The results file records the image, commands, exit codes and guest cleanup. A result covers only the binary it names; a later build needs its own run. [Roadmap](roadmap.md)

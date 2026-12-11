@@ -1,0 +1,154 @@
+//go:build linux
+
+package system
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"unsafe"
+
+	"github.com/PipalAI/pipal-root/internal/paths"
+)
+
+// New returns the Linux host and sets the process umask to 022.
+func New() System {
+	syscall.Umask(0022)
+	return realSystem{}
+}
+
+type realSystem struct {
+	host
+	queryCtx context.Context
+}
+
+// ReadFile follows links and bounds the read on the opened regular file.
+func (realSystem) ReadFile(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fs.ErrInvalid
+	}
+	data, err := io.ReadAll(io.LimitReader(f, InspectionLimit+1))
+	if len(data) > InspectionLimit {
+		return nil, ErrInspectionLimit
+	}
+	return data, err
+}
+
+// Stat follows the final symlink when reading file metadata.
+func (realSystem) Stat(path string) (File, error) { return fileInfo(os.Stat(path)) }
+
+// Lstat reads the final entry's own metadata.
+func (realSystem) Lstat(path string) (File, error) { return fileInfo(os.Lstat(path)) }
+
+// Readlink returns the target as stored in the link.
+func (realSystem) Readlink(path string) (string, error) { return os.Readlink(path) }
+
+// Resolve returns the absolute path after evaluating symlinks.
+func (realSystem) Resolve(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(resolved)
+}
+
+// Executable checks the named file against the running process image.
+func (realSystem) Executable() (string, error) {
+	path, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	image, imageErr := os.Stat(paths.RunningImage)
+	named, namedErr := os.Stat(path)
+	if imageErr != nil || namedErr != nil || !os.SameFile(image, named) {
+		return "", errors.New("running executable has been replaced")
+	}
+	return path, nil
+}
+
+// DiskUsage returns available bytes from the filesystem containing path.
+func (realSystem) DiskUsage(path string) (uint64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, err
+	}
+	return st.Bavail * uint64(st.Bsize), nil
+}
+
+// Users lists the accounts reported by getent.
+func (s realSystem) Users() ([]User, error) { return s.passwd() }
+
+// LookupUser resolves a login name through the host's account databases.
+func (s realSystem) LookupUser(name string) (User, error) { return s.oneUser(name) }
+
+// LookupUID resolves a numeric user ID through the host's account databases.
+func (s realSystem) LookupUID(uid int) (User, error) { return s.oneUser(strconv.Itoa(uid)) }
+
+// The static binary uses getent to consult the host's account databases,
+// including login shells and NSS accounts that a cgo-free os/user can miss.
+func (s realSystem) passwd(key ...string) ([]User, error) {
+	argv := append([]string{"getent", "--", "passwd"}, key...)
+	result := s.query(argv)
+	if result.Code == 2 && len(key) == 1 {
+		return nil, fs.ErrNotExist
+	}
+	if result.Code != 0 {
+		return nil, errors.New("account lookup unavailable")
+	}
+	var users []User
+	for line := range strings.SplitSeq(strings.TrimSuffix(result.Out, "\n"), "\n") {
+		fields := strings.Split(line, ":")
+		if len(fields) != 7 {
+			return nil, errors.New("invalid passwd entry")
+		}
+		uid, e1 := strconv.Atoi(fields[2])
+		gid, e2 := strconv.Atoi(fields[3])
+		if e1 != nil || e2 != nil || uid < 0 || gid < 0 {
+			return nil, errors.New("invalid account identity")
+		}
+		users = append(users, User{fields[0], uid, gid, fields[5], fields[6]})
+	}
+	return users, nil
+}
+
+func (s realSystem) oneUser(key string) (User, error) {
+	users, err := s.passwd(key)
+	if err != nil {
+		return User{}, err
+	}
+	if len(users) != 1 {
+		return User{}, errors.New("ambiguous account lookup")
+	}
+	return users[0], nil
+}
+
+func terminal(f *os.File) bool {
+	var t syscall.Termios
+	_, _, errno := syscall.Syscall(
+		syscall.SYS_IOCTL, f.Fd(), syscall.TCGETS, uintptr(unsafe.Pointer(&t)),
+	)
+	return errno == 0
+}
+
+func fileInfo(fi fs.FileInfo, err error) (File, error) {
+	if err != nil {
+		return File{}, err
+	}
+	st := fi.Sys().(*syscall.Stat_t)
+	return File{Mode: fi.Mode(), UID: int(st.Uid), GID: int(st.Gid), Links: uint64(st.Nlink)}, nil
+}

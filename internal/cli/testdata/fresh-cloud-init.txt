@@ -1,0 +1,1 @@
+Created /etc/pipal-root/config.toml. Review pipal-root plan for the proposed SSH and firewall changes, swap and kernel settings, ~/.bashrc edit, Codex installation and rootless Docker installation. Apply will create the developer account. Verify a second developer login before closing the root session.

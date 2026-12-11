@@ -1,0 +1,144 @@
+// Package root lets a Go program add compiled components to the Pipal Root CLI.
+// Each factory returns a named component with resources in apply order.
+//
+//	func webapp(cfg root.Config) root.Component {
+//		return root.Component{
+//			Name: "webapp",
+//			Resources: []root.Resource{
+//				root.DeveloperDir(cfg.Developer, "projects/webapp"),
+//			},
+//		}
+//	}
+//
+// Call root.Main(webapp) from main and pass the same factory to testsupport.Run in tests.
+package root
+
+import (
+	"io/fs"
+	"os"
+	"slices"
+
+	"github.com/PipalAI/pipal-root/internal/cli"
+	"github.com/PipalAI/pipal-root/internal/components"
+	"github.com/PipalAI/pipal-root/internal/config"
+	"github.com/PipalAI/pipal-root/internal/paths"
+	"github.com/PipalAI/pipal-root/internal/resources"
+	"github.com/PipalAI/pipal-root/internal/system"
+)
+
+// Main runs the CLI with extra components after the built-ins, in argument order,
+// and exits with its status. Each factory must accept a zero Config during
+// declaration validation and give its component a stable, unique name.
+func Main(extra ...func(Config) Component) {
+	os.Exit(cli.Run(os.Args[1:], system.New(), os.Stdin, os.Stdout, os.Stderr, extra...))
+}
+
+// Config names the Developer account and carries the CreateDeveloper opt-in.
+// PathBlock and Codex select workbench features. SSH, Firewall, Tuning, Tailscale
+// and DockerRootless select host features.
+type Config = config.Config
+
+// Component groups Resources under one Name in the order they should be applied.
+// Its optional Query and Execute predicates admit additional argument vectors for
+// inspection and root execution. Match only the exact vectors the component needs.
+type Component = resources.Component
+
+// Resource describes one change. A custom resource implements these methods.
+//
+//	ID() string
+//	Inspect(root.Facts) (missing bool, message string, err error)
+//	Apply(context.Context, root.System) error
+//
+// ID is local to the component. Inspect reports whether work is pending and supplies
+// the plan message. An error stops inspection. The engine reinspects pending resources before applying them.
+// A resource may implement Vectors() (root, dev [][]string) to declare exact commands.
+type Resource = resources.Resource
+
+// Script declares a compiled action or probe in a component's resource list.
+// Set Kind to "setup", "operation" or "check" and As to "root" or "developer".
+// Give it a local Name, a single-line Summary, a Body with a system-interpreter
+// shebang and a positive Timeout. A setup requires a Check, an operation may
+// supply one, and a check uses Body as its probe. Probes get closed stdin and
+// must run silently, exiting 0 for a satisfied check or 1 for an unmet condition.
+// Actions inherit the caller's stdin, stdout and stderr.
+type Script = resources.Script
+
+// Facts provides the read-only host observations and queries available to Inspect.
+type Facts = system.Facts
+
+// System adds filesystem changes and root and developer commands to Facts for Apply.
+type System = system.System
+
+// User identifies a host account by name, UID, GID, home directory and login shell.
+type User = system.User
+
+// Result holds a command's exit code, stdout in Out, and stderr or a host diagnostic
+// in Err. A refused query can return code -1. Execution methods can also return a Go error.
+type Result = system.Result
+
+// Tool identifies a pinned release by Name and Version. Format is "raw", "gz" or
+// "tar.gz". AMD64 and ARM64 select the asset for the corresponding architecture.
+type Tool = system.Tool
+
+// Asset specifies an HTTPS URL and SHA-256 digest for one architecture.
+// Launchers maps each command name in /usr/local/bin to a path in the unpacked tool.
+type Asset = system.Asset
+
+// AptPackages requests the missing apt packages in names. Its local ID is "apt-packages".
+func AptPackages(names ...string) Resource {
+	return resources.WithID(resources.Packages{Names: slices.Clone(names)}, "apt-packages")
+}
+
+// PinnedTool installs a tool when its launchers and version directory are absent.
+// It preserves foreign launchers and reports partial installations. Its local ID is "tool:<name>".
+func PinnedTool(tool Tool) Resource {
+	return components.PinnedTool(tool)
+}
+
+// DeveloperDir creates an absent directory as dev at a clean path relative to dev's home.
+// Its local ID is "dev-dir:<relative>".
+func DeveloperDir(dev, relative string) Resource {
+	return components.DeveloperItem("dev-dir:"+relative, dev, relative, nil)
+}
+
+// DeveloperFile writes content as dev at an absent, clean path relative to dev's home.
+// Its local ID is "dev-file:<relative>".
+func DeveloperFile(dev, relative, content string) Resource {
+	return components.DeveloperItem("dev-file:"+relative, dev, relative, &content)
+}
+
+// RootFile creates a root:root file at mode 0644 when its clean absolute path is
+// absent under an existing trusted directory. Its local ID is "root-file:<path>".
+func RootFile(path, content string) Resource {
+	return resources.RootFile{Path: path, Content: content}
+}
+
+// OwnedFile manages content and mode at an absolute path reserved for the component.
+// It creates missing parents under trusted directories and replaces a regular, single-link
+// root:root file when its bytes or mode differ. Content is limited to 8 MiB.
+// A zero mode selects 0644. Set only permission bits in 0755.
+// After publication, apply runs each command in then as root in order. If one fails,
+// the file stays in place and apply reports the remaining vectors for manual recovery.
+// Its local ID is "file:<path>".
+func OwnedFile(path, content string, mode fs.FileMode, then ...[]string) Resource {
+	file := resources.RootFile{
+		Path:    path,
+		Content: content,
+		Mode:    mode,
+		Replace: true,
+		Then:    then,
+	}
+	return resources.WithID(file, "file:"+path)
+}
+
+// SecretPath returns the storage path for a valid secret name. The caller supplies
+// 1 to 63 lowercase ASCII letters, digits or hyphens, starting with a letter or digit.
+func SecretPath(name string) string {
+	return paths.Secrets + "/" + name
+}
+
+// Unless inspects r when skip returns an empty reason. A nonempty reason reports r
+// as present with that message. An error from skip stops inspection.
+func Unless(r Resource, skip func(Facts) (string, error)) Resource {
+	return resources.Unless(r, skip)
+}

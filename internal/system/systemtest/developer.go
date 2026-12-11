@@ -1,0 +1,154 @@
+package systemtest
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"strconv"
+	"strings"
+
+	"github.com/PipalAI/pipal-root/internal/system"
+)
+
+// DevQuery simulates test and cat for the supplied account. A failed check returns code 1.
+func (f *Fake) DevQuery(u system.User, a ...string) system.Result {
+	unknown := system.Result{Code: -1, Err: "developer path is unsafe or unavailable"}
+	err := f.record("DevQuery", append([]string{u.Name}, a...)...)
+	if err != nil || f.UID != 0 && f.UID != u.UID || f.Accounts[u.Name] != u ||
+		!system.AllowsDeveloperQuery(u, a) {
+		return unknown
+	}
+	path := a[2]
+	p, err := f.resolve(path, false)
+	if errors.Is(err, fs.ErrNotExist) && a[0] == "test" {
+		return system.Result{Code: 1}
+	}
+	if err != nil {
+		return unknown
+	}
+	n := f.Nodes[p]
+	if a[0] == "cat" {
+		if !n.Mode.IsRegular() || n.UID == u.UID && n.Mode.Perm()&0400 == 0 ||
+			n.UID != u.UID && n.Mode.Perm()&0004 == 0 {
+			return unknown
+		}
+		return system.Result{Out: n.Data}
+	}
+	ok := false
+	switch a[1] {
+	case "-e":
+		ok = n.Mode&fs.ModeSymlink == 0
+		if !ok {
+			_, err := f.resolve(path, true)
+			ok = err == nil
+		}
+	case "-L":
+		ok = n.Mode&fs.ModeSymlink != 0
+	case "-f":
+		ok = n.Mode.IsRegular()
+	case "-d":
+		ok = n.Mode.IsDir()
+	case "-r":
+		ok = n.Mode.Perm()&0400 != 0
+	case "-w":
+		ok = n.Mode.Perm()&0200 != 0
+	case "-x":
+		ok = n.Mode.Perm()&0100 != 0
+	case "-s":
+		ok = len(n.Data) != 0
+	case "-O":
+		ok = n.UID == u.UID
+	}
+	if ok {
+		return system.Result{}
+	}
+	return system.Result{Code: 1}
+}
+
+// DevRun records the developer operation and applies its effect to the fixture nodes.
+func (f *Fake) DevRun(ctx context.Context, u system.User, stdin []byte, a ...string) error {
+	if err := f.record("DevRun", a...); err != nil {
+		return err
+	}
+	if !system.AllowsDeveloperWrite(u, a, stdin) {
+		return fs.ErrPermission
+	}
+	argv := append([]string{"runuser", "-u", u.Name, "--"}, a...)
+	if err := system.LogCommand(ctx, argv); err != nil {
+		return err
+	}
+	home := f.Nodes[u.Home]
+	if f.UID != 0 || f.Accounts[u.Name] != u || home == nil || home.UID != u.UID || !home.Mode.IsDir() {
+		return fs.ErrPermission
+	}
+	path := a[len(a)-1]
+	switch a[0] {
+	case "mkdir":
+		mode := fs.FileMode(0755)
+		if a[1] == "-m" {
+			mode = 0700
+		}
+		if f.Nodes[path] != nil && a[1] == "-m" {
+			return fs.ErrExist
+		}
+		f.makeDirs(path, u.UID, mode)
+	case "dd":
+		path := strings.TrimPrefix(a[1], "of=")
+		if f.Nodes[path] != nil {
+			return fs.ErrExist
+		}
+		f.File(path, string(stdin), u.UID, 0644)
+	case "chmod":
+		n := f.Nodes[path]
+		if n == nil || n.UID != u.UID || n.Mode&fs.ModeSymlink != 0 {
+			return fs.ErrPermission
+		}
+		mode, err := strconv.ParseUint(a[1], 8, 32)
+		if err != nil {
+			return err
+		}
+		n.Mode = n.Mode.Type() | fs.FileMode(mode)
+	case "mv":
+		from := a[len(a)-2]
+		if f.Nodes[from] == nil {
+			return fs.ErrNotExist
+		}
+		for p, n := range f.Nodes {
+			if p == from || strings.HasPrefix(p, from+"/") {
+				f.Nodes[path+strings.TrimPrefix(p, from)] = n
+				delete(f.Nodes, p)
+			}
+		}
+	case "rmdir":
+		for p := range f.Nodes {
+			if strings.HasPrefix(p, path+"/") {
+				return fs.ErrPermission
+			}
+		}
+		delete(f.Nodes, path)
+	default:
+		return fs.ErrInvalid
+	}
+	return nil
+}
+
+// InstallTool adds absent launchers and models their executable targets in memory.
+func (f *Fake) InstallTool(_ context.Context, tool system.Tool) error {
+	if err := f.record("InstallTool", tool.Name, tool.Version); err != nil {
+		return err
+	}
+	a := tool.AMD64
+	if strings.TrimSpace(f.Query("dpkg", "--print-architecture").Out) == "arm64" {
+		a = tool.ARM64
+	}
+	for name, member := range a.Launchers {
+		path := "/usr/local/bin/" + name
+		if f.Nodes[path] != nil {
+			continue
+		}
+		target := "/opt/pipal-root/" + tool.Name + "-" + tool.Version + "/" + member
+		f.File(target, "", 0, 0755)
+		f.Link(path, target)
+	}
+	return nil
+}

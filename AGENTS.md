@@ -1,0 +1,54 @@
+# Repository guidelines
+
+Pipal Root is a small, open-source tool that turns a fresh Ubuntu server into one person's always-on development machine and checks its health on demand. Think "Omarchy for servers": opinionated defaults, a pleasant terminal experience, and the machine stays yours. A local machine is a client; the server owns the working environment. Root works independently of Pipal and other personal applications.
+
+## Read first
+
+1. [docs/architecture.md](docs/architecture.md): the engineering contract. Principles, layout, the system boundary, the privilege model, resources and apply.
+2. [docs/cli.md](docs/cli.md): commands, options, exit codes, output and configuration.
+3. [docs/security.md](docs/security.md): the safety rules. They are not negotiable.
+4. [docs/roadmap.md](docs/roadmap.md) and [docs/testing.md](docs/testing.md): scope and acceptance checks.
+5. [docs/decisions.md](docs/decisions.md): what was decided and why. Add a row when you deviate.
+
+## Working in this repository
+
+- **This repository is public. No personal data.** No real names, email addresses, IP addresses, private hostnames or domains, SSH key fingerprints, account or vault item names, or personal usernames. In examples, use `dev` for the developer account, `example.com` for a domain and addresses from `203.0.113.0/24`. The one exception is the copyright line in `LICENSE`, which the owner set; do not repeat that name anywhere else.
+- The repository is `PipalAI/pipal-root` (`https://github.com/PipalAI/pipal-root`).
+- **Never commit, push or tag.** The owner creates commits. Leave your work in the working tree and report what you changed.
+- **Stay in your assigned scope.** Several agents work in this tree at once. Edit only the files your assignment names. If you need a change elsewhere, say so in your report.
+- **The tool is written in Go and builds as one static binary per architecture** (`CGO_ENABLED=0`). The module is `github.com/PipalAI/pipal-root`. Dependencies are the standard library plus one TOML parser. Do not add another module without the maintainer's approval; each one is third-party code that runs as root on someone's server.
+- **Count Go lines by requirement.** There is no fixed line cap. Every non-test Go line must be needed by a named requirement. Prefer removing code to adding it. Estimate and report additions, removals and net change per requirement with every change, excluding embedded seeds, pin data and test helpers. [Counting rule](CONTRIBUTING.md#run-the-checks)
+- **Only `internal/system` touches the operating system.** `TestOnlySystemAccessesHost` checks the module-root Go files, `cmd/`, `internal/` and `testsupport/`. The release builder in `packaging/` is outside the product binary and the scan. Outside the `internal/system` package, the scan bans imports of `os/exec`, `os/user`, `syscall`, `net` and all `net/` packages except `net/netip` and `net/url`. It also bans `filepath.Walk`, `WalkDir`, `Glob`, `EvalSymlinks` and `Abs`. The only allowed `os` members are `Args`, `Stdin`, `Stdout`, `Stderr` and `Exit`, and only in the module-root package, `internal/cli` and `cmd/`. Pass commands as argument vectors without shell parsing. A declared script runs from its installed file.
+- **The code must build and its unit tests must pass on macOS and Linux.** Linux-only code sits behind build tags. `go vet` must also pass with `GOOS=linux`.
+- **Read-only commands stay read-only.** `version`, `init --print`, `doctor`, `plan` and `status` must not change the host, and tests must prove it. In a custom build, the author must keep script checks observational.
+- **Never run a mutating product command on the local development machine or on a real server.** Provisioning unit tests use the fake system. Run integration scenarios only in disposable guests created for the test and deleted afterwards. The local runner checks both the `pipal-root-it-` prefix and that it created the guest. Do not install tools globally; Go is already installed.
+- **Do not invent facts.** Verify package names, upstream URLs, versions and checksums against the real thing. If you could not verify something, say so.
+- **Keep tests, docs and code in step.** A command is documented as available only when a test proves it. Mark everything else as planned. The dated records in `docs/results/` are history. Do not rewrite them.
+- Go code is formatted with `gofmt` and passes `go vet ./...` and `go test ./...`. Shell scripts pass ShellCheck.
+- **Opinionated built-ins.** Extension is compile-time only. An extension's scripts are compiled into its binary, installed as owned files and run as fixed vectors. No runtime plugins, and no scripts or hooks read from configuration. Each new configuration switch requires the maintainer's approval and ships with its implementation. See the [decision log](docs/decisions.md).
+
+## What the tool may do
+
+- Reject an unsupported platform before any change.
+- Never change SSH, the firewall, DNS, shell startup files, sudoers or group membership unless that exact change is opted into, shown in the plan and confirmed. The built-ins have switches for SSH, the firewall and the developer's Bash PATH block, and none for DNS, sudoers or group membership. Creating the developer account needs `machine.create_developer`; that step never modifies an existing account and never grants sudo.
+- Built-ins create absent items and preserve existing ones. Their only edits to existing configuration files are the opted-in, planned developer Bash PATH block and, with the firewall switch, the rule and state files that `ufw` rewrites itself. An extension may declare files it owns. Root plans replacement when a regular root:root file with one link at that path differs in content or mode. Run developer home operations and extension developer commands as the developer. From root, use `runuser` with fixed vectors.
+- Never remove a package or delete data as a side effect.
+- No pipe-to-shell installs. Pin and verify anything Root downloads directly. Never run a directly downloaded program as root. Each vendor apt source needs its own switch and carries a signing key embedded in Root. Apt verifies the signed repository metadata and package checksums. Package maintainer scripts run as root, as does the Tailscale daemon. Root adds at most one apt source per such switch and never edits an existing one.
+- Keep secrets and operator SSH key text out of configuration examples, logs, output and Git. The `secret NAME` command takes the value only on standard input and stores it as root:root `0600` under `/etc/pipal-root/secrets`.
+- Never claim a dry run, a rollback or a backup worked unless a test validated it.
+
+## Writing
+
+Docs and CLI text are direct, calm and technically literate. Short sentences. Say what a thing does, then why. Prefer "own your machine" to "revolutionize your workflow". Never claim full security, zero maintenance or a finished release.
+
+Use one vocabulary. Name a thing by what it is, such as "the host baseline" or "compiled scripts". Working names for milestones and review rounds stay out of the documents; the records in `docs/results/` keep the ones they were written with.
+
+Do not hard-wrap prose in Markdown. Write one line per paragraph or list item and let the reader's editor wrap it. Tables and code blocks keep their own lines.
+
+## Reporting
+
+When you finish an assignment, report: what changed, the files touched, the tests you actually ran with their real results, what remains unverified, and any decision the owner should confirm.
+
+## Commit messages
+
+Start each commit message with a lowercase type and an optional scope in parentheses. Follow it with a colon, a space, and a short imperative subject, as in `fix: set the umask to 022 at startup` or `docs: clarify the restore drill`.

@@ -1,0 +1,177 @@
+# CLI and configuration
+
+This is the reference for the `pipal-root` command and its configuration file in the current pre-release build. The operations guide explains what to do with each result. The interfaces of the first implementation are in its run record. [Operations](operations.md) · [First implementation](results/first-implementation.md)
+
+The `run` command and status reporting for compiled scripts passed the webapp lifecycle in a local Ubuntu arm64 guest. [Webapp runs](results/README.md)
+
+## Commands
+
+| Command | Needs root | Changes the host | Prints |
+| --- | --- | --- | --- |
+| `version` | No | No | `Pipal Root <version>  (configuration schema 1)` |
+| `init` | Yes, unless the file exists | Creates `/etc/pipal-root/config.toml` if absent | One result line |
+| `init --print` | No | No | The starter configuration |
+| `doctor` | No. Two checks need root | No | Eleven findings and a summary |
+| `plan` | No. Run as root or as the developer | No | Each resource with its state, then a count |
+| `status` | Same as `plan` | No | Resource state, plus check results and last attempts for compiled scripts |
+| `apply` | Yes | Yes | The plan, a prompt, the log path, progress and next steps |
+| `secret NAME` | Yes | Creates or rotates `/etc/pipal-root/secrets/NAME` | `Stored secret NAME.` on success |
+| `run COMPONENT/NAME` | Yes | Runs a named operation in a custom build and records its latest attempt | Child streams directly. Root reports on stderr |
+
+`pipal-root --help` and `pipal-root COMMAND --help` print usage without touching the host. One command is allowed per invocation. Options may come before or after it.
+
+| Option | Commands | Effect |
+| --- | --- | --- |
+| `--config PATH` | `doctor`, `plan`, `apply`, `status`, `secret`, `run` | Read PATH instead of `/etc/pipal-root/config.toml`. `--config=PATH` also works |
+| `--developer NAME` | `init` | Name the developer account in the starter |
+| `--print` | `init` | Print the starter instead of writing it |
+| `--exit-code` | `plan`, `status` | Exit 10 for pending resources. Status also reports script attention with exit 10 |
+| `--yes` | `apply` | Confirm without a prompt |
+| `--allow-experimental-platform` | all | Accept Ubuntu 26.04 on arm64 |
+| `--no-color` | all | Plain headings. Color is also off when `NO_COLOR` is set or output is not a terminal |
+| `-h`, `--help` | all | Show usage |
+
+An option given to a command it does not belong to exits 2. Output is plain text. Root filters its own messages. Setup and operation actions inherit the caller's streams directly. [Output and redaction](security.md#command-log-and-output)
+
+### init
+
+`init` writes the starter as root:root `0644`, creating `/etc/pipal-root` (`0755`) when missing. It never replaces a file. If anything already exists at `/etc/pipal-root/config.toml`, including a link, it prints `Configuration already exists. Left it unchanged.` and exits 0. That check comes before the root check, and `--developer` is then ignored.
+
+Without `--developer`, `init` picks the account in this order: `SUDO_USER` when set and not root; the invoking account when it is not root; as root, the only account with UID 1000 to 59999, an existing home directory and a login shell. Otherwise it picks `dev`. The name must match `^[a-z_][a-z0-9_-]{0,31}$` and must not be `root`. An existing account with UID 0 is refused.
+
+The starter sets `create_developer = true` only when the account does not exist, and always sets `path_block = true`, `codex = true`, `docker.rootless = true`, `baseline.ssh = true`, `baseline.firewall = true`, `baseline.tuning = true` and `baseline.tailscale = false`. Writing needs a supported platform with systemd and a root-owned `/etc/pipal-root` that is not group- or world-writable. `--print` needs none of these. If the output filter would change the starter, the preview exits 2 with empty stdout and explains the refusal on stderr. Otherwise it prints the exact starter bytes.
+
+### doctor
+
+`doctor` reports one line per finding: status, title and message. Status is `pass`, `warn`, `fail`, `unknown` or `skip`. It exits 1 when any finding fails, otherwise 0. On an unsupported platform it reports only the platform finding and exits 3.
+
+| Finding | What it checks |
+| --- | --- |
+| Platform | Ubuntu 26.04 and architecture. Arm64 is a warning |
+| Systemd | PID 1 is systemd and `systemctl is-system-running` reports `running` |
+| Configuration | The file parses and is root-owned along its path. Untrusted is a warning |
+| Developer account | Exists with UID 1000 or higher, a login shell and a reachable home, or can be created |
+| Developer sudo | `sudo -n -l -U NAME` reports no sudo. Needs root |
+| Root SSH | Effective `PermitRootLogin` and `PasswordAuthentication` for root. Needs root |
+| Disk | At least 1 GiB free on `/` and `/var` |
+| Memory | `MemAvailable` of 512 MiB or more, else a warning |
+| Apt and dpkg | `dpkg --audit` reports nothing |
+| Security updates | `unattended-upgrades` is installed and periodic, with a security origin. Pending updates are not listed |
+| Reboot | `/run/reboot-required` is absent |
+
+A missing default configuration is a `skip` with an `init` hint. Invalid content is a `fail` and the other checks still run. A missing or unreadable `--config` file exits 2.
+
+### plan and status
+
+Both inspect the machine against the configuration and show resource state. Status adds live script health and operation history in custom builds. Neither writes anything. Run them as root or as the developer. As another account the developer's home cannot be inspected and the command exits 1. A shortened first plan on amd64 looks like this:
+
+```text
+account
+  pending  account/user-account:dev  Create dev with a private primary group, a locked password and /bin/bash. Copy plain root SSH keys into the new developer's default authorized_keys (1 ssh-ed25519). Test a second SSH login.
+core
+  pending  core/apt-packages:tools  Refresh apt lists and request missing packages: jq, ripgrep, fd-find, fzf, neovim, gcc, g++, make. Apt resolves dependencies and refuses any package removal.
+  pending  core/symlink:/usr/local/bin/fd  Link /usr/local/bin/fd to /usr/bin/fdfind.
+workbench
+  pending  workbench/tool:mise  Install mise 2026.12.6 (amd64) in /opt/pipal-root/mise-2026.12.6 and link /usr/local/bin/mise.
+           https://github.com/jdx/mise/releases/download/v2026.12.6/mise-v2026.12.6-linux-x64
+           SHA-256 78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef
+…
+  pending  workbench/home:projects  Create ~/projects after the developer account exists.
+…
+26 pending.
+```
+
+Only components with resources get a heading. Each resource entry shows its state, ID and message. A longer message continues on indented lines.
+
+- `pending` means apply has a change to make, such as creating an absent item, adding the PATH block or updating an extension-owned file.
+- `present` means apply will skip the item. The message can indicate a matching item, a preserved foreign entry or a manual step. An extension guard can also give a reason to skip, such as an absent secret. That resource alone leaves `status --exit-code` at 0.
+- `attention` in status means a script needs attention without a pending apply change.
+- An inspection error prints the ID and message, stops the report and exits 1.
+
+Plan ends with `N pending.` or `Nothing to change.` Status uses the same summaries unless a script is marked `attention`. In that case, `N need attention.` counts both `pending` and `attention` entries. Most resource IDs use the stable `component/type:key` form.
+
+Compiled scripts use stable `component/name` IDs. Their status line can include live check results and the latest operation attempt. Plain `status` exits 0 when inspection succeeds. With `--exit-code`, unhealthy or unavailable checks and failed or incomplete attempts also return 10. Apply leaves the attempt record in place. A later successful `run` clears attention from the failed or incomplete attempt. A never-run operation alone needs no attention. Inspection errors take precedence and exit 1. `plan --exit-code` counts work for apply. [Script kinds](build-on-root.md#compiled-scripts)
+
+### apply
+
+`apply` checks, in order: the platform and systemd (exit 3), root (1), that it runs from an installed executable in root-owned directories (1), that the configuration is readable (2), root-owned along its path (1) and valid (2). It then takes the lock (exit 4 when held), prints the plan and asks for confirmation when anything is pending.
+
+After confirmation it opens the command log, prints `Command log: PATH`, and inspects each pending item again. Items that no longer need work print as `present`. If a still-pending row now needs an owned-file replacement and none was planned for that row, apply exits 1 and asks you to run plan again. For each remaining change, apply prints `Applying ID`. Recheck errors and creation conflicts report the ID and reason and exit 1. Other resource failures also report the log path. A run with nothing pending still opens a log. Apply ends with the developer's next steps. [Internals](architecture.md#engine)
+
+**Confirmation.** `--yes` confirms the printed plan without a prompt. Otherwise, when changes are pending, apply checks that standard input and output are both terminals. If either is not a terminal, apply exits 1 before prompting and reports `confirmation requires a terminal. Review pipal-root plan, then run apply --yes`. The prompt `Apply these changes? [y/N]` accepts `y` or `yes` in any case. Confirmation consumes only the answer through its newline. Later bytes stay on stdin for the setup action. Any other answer, an empty line or end of input declines and exits 1. By the confirmation check, apply holds the lock and may have created `/var/lib/pipal-root` and its lock file if they were absent. A missing terminal or a declined prompt leaves them in place and writes no command log.
+
+Ctrl-C or `SIGTERM` cancels the running command, starts no further item and exits 1. Apply ignores `SIGHUP` and `SIGPIPE`. A child can still fail if it tries to read or write through a disconnected SSH session. Apply stops if it cannot write progress output. On one provider server, `apt-get install` finished after the SSH client disconnected. The developer's linger file remained pending and the next apply created it. Run apply again after reconnecting. [Provider run](results/integration.md#provider-server-rootless-docker-and-tailscale)
+
+A [Build on Root](build-on-root.md) binary runs its extra components after the built-ins, with IDs prefixed by the component name. Its `version` and `doctor` end with `Extra components: NAME`. An empty, duplicate or built-in component name exits 2.
+
+A compiled setup action inherits the caller's stdin, stdout and stderr directly. Apply keeps its normal plan, confirmation and progress output. Check probes start with closed stdin and must stay silent. [Script actions and checks](build-on-root.md#compiled-scripts)
+
+### secret
+
+`pipal-root secret NAME [--config PATH]` accepts 1–63 lowercase ASCII letters, digits or hyphens, starting with a letter or digit. Any valid name is accepted without an extension declaration. It checks the platform and systemd, effective UID 0, the trusted installed executable and the trusted, valid configuration before reading standard input or writing anything.
+
+Redirect a protected file, such as a root-owned file with mode `0600`, or pipe bytes from a process that provides them securely. Keep the value out of the command line and an echoing terminal. The command stores 1 byte to 1 MiB exactly as received, including trailing newlines and binary bytes.
+
+```sh
+pipal-root secret app-token < /root/app-token.input
+```
+
+The command creates missing trusted directories with mode `0755`, then publishes `/etc/pipal-root/secrets/NAME` atomically as root:root `0600`. Rotation replaces only a regular root:root file with one link. A foreign target or unsafe parent is refused. The command prints the name on success. It takes no apply lock and opens no command log. [File safety and logging](security.md#secret-storage)
+
+Invalid or missing names, empty input and oversized input exit 2. Input read failures and unsafe or failed writes exit 1 with a generic error. The platform, executable and configuration checks use the same exit codes as `apply`. After supplying a secret used by a resource guard, run plan again to see which resources are now pending. The webapp reports secret readiness in status. [Webapp example](build-on-root.md#webapp-walkthrough)
+
+### run
+
+Use the installed custom binary to invoke `run COMPONENT/NAME [--config PATH]`. Find operation IDs and summaries in `status`. The selector must name a compiled operation. Extra arguments, passthrough flags, setup IDs and check IDs are usage errors. The request needs no terminal or confirmation. A timer can use the same command and fully qualified ID. The stock binary declares no operations.
+
+`run` uses apply's platform, systemd, root, executable and configuration checks, plus the shared nonblocking lock. It records the attempt under the lock and checks the installed script before launch. If the required body is missing, changed or occupied, it says to run apply first. Apply repairs eligible files and preserves a foreign occupant, which the operator must resolve. `run` never installs or repairs bodies.
+
+The child receives stdin, stdout and stderr directly. `run` reserves stdout for the child and sends Root's diagnostics and log location to stderr. Root does not capture, discard or redact these streams. Use only the input format documented for the operation. The private log records the fixed vector and start and exit metadata. [Script trust and streams](security.md#compiled-scripts)
+
+After launch and successful bookkeeping, the return code is the direct child's result. Cancellation or timeout returns 124. Root's preflight codes can overlap child exit codes. A lock refusal exits 4 and leaves the prior attempt intact. A child exit 4 becomes a failed attempt in status. A final bookkeeping failure reports the operation result and recording error, exits 1 and can leave the attempt incomplete. Status reports `no exit recorded` for an incomplete attempt and cannot tell whether the process is still live. [Run lifecycle](architecture.md#compiled-script-lifecycle)
+
+## Configuration
+
+The file is strict TOML at schema version 1. Unknown keys, wrong types and invalid values are errors. All problems are reported together, with a suggestion for a likely typo. Syntax errors report only the line number, never the input text.
+
+| Key | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `schema_version` | integer | required | Must be `1` |
+| `machine.developer` | string | required | The non-root developer account. Must match `^[a-z_][a-z0-9_-]{0,31}$`, not `root`. An existing account needs UID 1000 or higher |
+| `machine.create_developer` | `true` or `false` | `false` | Let apply create the account when it is missing. An existing account is never changed |
+| `shell.path_block` | `true` or `false` | `false` | Let apply add the [PATH block](workbench.md#bash-path-block) to the top of `~/.bashrc` |
+| `agents.codex` | `true` or `false` | `false` | Install Codex and seed `~/.codex/AGENTS.md` |
+| `baseline.ssh` | `true` or `false` | `false` | Add one sshd drop-in: root by key only, no password logins, no X11 forwarding. Needs a root login key. Apply checks the result and prints the undo. [Design](baseline.md#ssh) |
+| `baseline.firewall` | `true` or `false` | `false` | Install `ufw` if missing. When the default incoming policy is `DROP` and SSH ports are detected, add an allow rule for each SSH TCP port before enabling UFW. Existing allow rules still apply. An already enabled firewall keeps its rules. [Design](baseline.md#firewall) · [IPv4 checks on a plain listener and a rootless Docker port on one provider](results/integration.md#provider-server-ssh-firewall-and-tuning) |
+| `baseline.tuning` | `true` or `false` | `false` | Create a 4 GiB swap file, and set `vm.swappiness = 10` and six redirect settings. Existing swap is left alone. [Design](baseline.md#tuning) |
+| `baseline.tailscale` | `true` or `false` | `false` | Add Tailscale's signed apt source and install the package. Connecting the machine stays manual. [Design](baseline.md#tailscale) |
+| `docker.rootless` | `true` or `false` | `false` | Mask the system Docker units, install Docker from its signed apt source and prepare rootless mode for the developer. [Design](baseline.md#docker) |
+
+`init` writes `path_block`, `codex`, `docker.rootless` and the three baseline switches `ssh`, `firewall` and `tuning` as `true`, and `baseline.tailscale` as `false`. A file that omits a switch keeps it off. Extensions cannot add keys. [`examples/minimal.toml`](../examples/minimal.toml) is a complete file.
+
+## Files
+
+| Path | Owner and mode | Written by |
+| --- | --- | --- |
+| `/etc/pipal-root/config.toml` | root:root `0644` | `init` |
+| `/etc/pipal-root/secrets/NAME` | root:root `0600` | `secret NAME` |
+| `/var/lib/pipal-root/` | root, `0755` | `apply` or `run` |
+| `/var/lib/pipal-root/lock` | root:root `0600`, empty on creation | `apply` or `run` |
+| `/var/lib/pipal-root/logs/apply-<UTC time>-<run id>.log` | root:root `0640` | `apply` after confirmation or when already converged |
+| `/var/lib/pipal-root/logs/run-<UTC time>-<run id>.log` | root:root `0640` | `run`, after preflight and locking |
+| `/var/lib/pipal-root/last-COMPONENT.NAME` | root:root `0644` | `run`, one record per operation |
+| `/usr/local/bin/pipal-root` | link to `/opt/pipal-root/current/bin/pipal-root` | `install.sh` |
+
+There is no state database. Each run inspects the machine as it is. Every other path is in the [host footprint](architecture.md#host-footprint).
+
+## Exit codes
+
+| Code | Meaning | Produced by |
+| --- | --- | --- |
+| 0 | Success | Any command that completes. `init` when the file exists. `plan` or `status` without `--exit-code`, or with no pending items and no status attention |
+| 1 | Failure or refusal | A `fail` finding in `doctor`. An inspection error. `apply`, `secret` or `run` without root, a trusted executable or a trusted configuration. Missing confirmation, a decline or an interruption during apply. A failed command, conflict, launch or bookkeeping error. A secret input read error or unsafe or failed write. `init` without root or with an unsafe `/etc/pipal-root` |
+| 2 | Invalid usage or configuration | Unknown command or option, an option on the wrong command, a missing value. A missing, unreadable or invalid configuration for `plan`, `status`, `apply`, `secret` or `run`. A missing or unreadable `--config` for `doctor`. An invalid developer, secret, extension or operation name or declaration. A starter preview that would require redaction. Empty or oversized secret input |
+| 3 | Unsupported platform | Platform outside Ubuntu 26.04 amd64 or opted-in arm64. For `init`, `apply`, `secret` and `run`, PID 1 must be systemd |
+| 4 | Locked | Another apply or run holds `/var/lib/pipal-root/lock` |
+| 10 | Pending or needs attention | `plan --exit-code` found apply work. `status --exit-code` found apply work, unhealthy or unavailable script state, or a failed or incomplete attempt |
+| Child result | Direct child exit code | `run` after dispatch and successful bookkeeping, including 124 for timeout or cancellation |

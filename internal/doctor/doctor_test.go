@@ -1,0 +1,143 @@
+package doctor_test
+
+import (
+	"io/fs"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/PipalAI/pipal-root/internal/apperr"
+	"github.com/PipalAI/pipal-root/internal/doctor"
+	"github.com/PipalAI/pipal-root/internal/paths"
+	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+)
+
+func runDoctor(t *testing.T, f *systemtest.Fake, opts doctor.Options) (doctor.Diagnosis, error) {
+	t.Helper()
+	d, err := doctor.Run(system.NewReadOnly(f), opts)
+	if len(f.Mutations()) != 0 {
+		t.Fatal("doctor attempted to mutate the host")
+	}
+	if len(d.Findings) > 12 {
+		t.Fatal("doctor exceeds the lean finding budget")
+	}
+	return d, err
+}
+
+func finding(t *testing.T, d doctor.Diagnosis, title, status, text string) {
+	t.Helper()
+	for _, f := range d.Findings {
+		if f.Title == title {
+			if f.Status != status || !strings.Contains(f.Message, text) {
+				t.Fatalf("unexpected finding %+v", f)
+			}
+			return
+		}
+	}
+	t.Fatal("missing doctor finding", title)
+}
+
+func TestConfigDistinctionsAndContinuedDiagnosis(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		explicit bool
+		setup    func(*systemtest.Fake)
+		code     int
+		finding  string
+		detail   string
+	}{
+		{"healthy", false, func(*systemtest.Fake) {}, 0, "pass", "valid and trusted"},
+		{"unsafe", false, func(f *systemtest.Fake) { f.Nodes[paths.Config].Mode = 0666 }, 0, "warn", "root-owned"},
+		{"invalid readable", true, func(f *systemtest.Fake) {
+			f.File(paths.Config, "invalid contents with private-marker", 0, 0644)
+		}, 1, "fail", "Invalid configuration"},
+		{"absent default", false, func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 0, "skip", "pipal-root init"},
+		{"unreadable default", false, func(f *systemtest.Fake) { f.Errors["ReadFile "+paths.Config] = fs.ErrPermission }, 0, "unknown", "Cannot read"},
+		{"absent explicit", true, func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 2, "", ""},
+		{"unreadable explicit", true, func(f *systemtest.Fake) { f.Errors["ReadFile "+paths.Config] = fs.ErrPermission }, 2, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := systemtest.Ubuntu()
+			tc.setup(f)
+			d, err := runDoctor(t, f, doctor.Options{ConfigPath: paths.Config, ConfigExplicit: tc.explicit})
+			if tc.code == apperr.Invalid {
+				if apperr.Code(err) != tc.code {
+					t.Fatal("expected an explicit config usage error", err)
+				}
+				return
+			}
+			if err != nil || d.ExitCode != tc.code {
+				t.Fatal("unexpected doctor status", d.ExitCode, err)
+			}
+			finding(t, d, "Configuration", tc.finding, tc.detail)
+			finding(t, d, "Apt and dpkg", "pass", "no problems")
+			for _, row := range d.Findings {
+				if strings.Contains(row.Message, "private-marker") {
+					t.Fatal("doctor exposed config contents")
+				}
+			}
+		})
+	}
+}
+
+func TestUnsupportedPlatformStopsBeforeHostChecks(t *testing.T) {
+	f := systemtest.New()
+	f.Kernel = "darwin"
+	d, err := runDoctor(t, f, doctor.Options{})
+	if err != nil || d.ExitCode != apperr.Unsupported || len(d.Findings) != 1 {
+		t.Fatal("expected only a platform failure", err)
+	}
+	finding(t, d, "Platform", "fail", "Ubuntu Server")
+	for _, call := range f.Calls {
+		if call.Method == "ReadFile" || call.Method == "Query" {
+			t.Fatal("doctor tried to diagnose an unsupported host")
+		}
+	}
+}
+
+func TestActionableHostFindings(t *testing.T) {
+	f := systemtest.Ubuntu()
+	f.Script(system.Result{Out: "degraded\n", Code: 1}, "systemctl", "is-system-running")
+	f.Script(system.Result{Out: "permitrootlogin yes\npasswordauthentication yes\n"}, "sshd", "-T", "-C", "user=root")
+	f.Script(system.Result{Out: "    (ALL) NOPASSWD: /path/to/private-command\n"}, "sudo", "-n", "-l", "-U", "dev")
+	f.Script(system.Result{Out: "incomplete package\n"}, "dpkg", "--audit")
+	f.Script(system.Result{Out: "APT::Periodic::Unattended-Upgrade \"1\";\nUnattended-Upgrade::Allowed-Origins:: \"${distro_id}:${distro_codename}-security\";\n"}, "apt-config", "dump")
+	f.File(paths.Meminfo, "MemAvailable: 409600 kB\n", 0, 0444)
+	f.File(paths.Reboot, "", 0, 0644)
+	f.Free["/var"] = 0
+	d, err := runDoctor(t, f, doctor.Options{})
+	if err != nil || d.ExitCode != apperr.Failure {
+		t.Fatal("expected failed diagnosis", err)
+	}
+	finding(t, d, "Systemd", "warn", "degraded")
+	finding(t, d, "Developer account", "pass", "login shell")
+	finding(t, d, "Developer sudo", "warn", "has sudo access")
+	finding(t, d, "Root SSH", "warn", "PermitRootLogin yes")
+	finding(t, d, "Disk", "fail", "1 GiB")
+	finding(t, d, "Memory", "warn", "400 MiB")
+	finding(t, d, "Apt and dpkg", "fail", "Inspect dpkg --audit")
+	finding(t, d, "Security updates", "pass", "security origin")
+	finding(t, d, "Reboot", "warn", "requests a reboot")
+	for _, row := range d.Findings {
+		if strings.Contains(row.Message, "private-command") {
+			t.Fatal("doctor exposed sudo policy details")
+		}
+	}
+}
+
+func TestNonRootDoctorOmitsPrivilegedQueries(t *testing.T) {
+	f := systemtest.Ubuntu()
+	f.UID = 1000
+	d, err := runDoctor(t, f, doctor.Options{})
+	if err != nil || d.ExitCode != 0 {
+		t.Fatal("non-root diagnosis failed", err)
+	}
+	finding(t, d, "Root SSH", "unknown", "as root")
+	finding(t, d, "Developer sudo", "unknown", "as root")
+	for _, c := range f.Calls {
+		if c.Method == "Query" && (slices.Contains(c.Args, "sshd") || slices.Contains(c.Args, "sudo")) {
+			t.Fatal("ran a privileged inspection without root")
+		}
+	}
+}

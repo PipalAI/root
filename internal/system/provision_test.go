@@ -1,0 +1,59 @@
+package system
+
+import "testing"
+
+func TestMutationCommandPolicy(t *testing.T) {
+	for _, a := range [][]string{
+		{"apt-get", "--error-on=any", "update"},
+		{"apt-get", "install", "-o", "DPkg::Lock::Timeout=300", "--assume-yes", "--no-install-recommends", "--no-remove", "--", "git", "g++"},
+		{"apt-get", "install", "-o", "DPkg::Lock::Timeout=300", "--assume-yes", "--no-install-recommends", "--no-remove", "--", "git", "curl", "make"},
+		{"useradd", "--create-home", "--home-dir", "/home/dev", "--shell", "/bin/bash", "--user-group", "--groups", "", "--", "dev"},
+	} {
+		if !allowedExecute(a) {
+			t.Fatal(a)
+		}
+	}
+	for _, a := range [][]string{
+		{"sh", "-c", "true"}, {"/tmp/apt-get", "--error-on=any", "update"},
+		{"apt-get", "-o", "DPkg::Lock::Timeout=300", "--error-on=any", "update"},
+		{"apt-get", "install", "--assume-yes", "--no-install-recommends", "--no-remove", "--", "git"},
+		{"apt-get", "install", "-o", "DPkg::Lock::Timeout=301", "--assume-yes", "--no-install-recommends", "--no-remove", "--", "git"},
+		{"apt-get", "install", "-o", "DPkg::Lock::Timeout=300", "--assume-yes", "--no-install-recommends", "--", "git"},
+		{"apt-get", "install", "-o", "DPkg::Lock::Timeout=300", "--assume-yes", "--no-install-recommends", "--no-remove", "--", "--version"},
+		{"useradd", "--create-home", "--home-dir", "/root", "--shell", "/bin/bash", "--user-group", "--groups", "", "--", "dev"},
+	} {
+		if allowedExecute(a) {
+			t.Fatal(a)
+		}
+	}
+}
+
+func TestDeveloperCommandPolicy(t *testing.T) {
+	u := User{Name: "dev", UID: 1000, Home: "/home/dev"}
+	for _, a := range [][]string{
+		{"mkdir", "-p", "--", "/home/dev/.config/nvim"},
+		{"dd", "of=/home/dev/.config/nvim/init.lua", "conv=excl", "status=none"},
+		{"mkdir", "-m", "0700", "--", "/home/dev/.pipal-root-stage"},
+		{"mkdir", "-m", "0700", "--", "/home/dev/.ssh"},
+		{"mv", "-T", "--", "/home/dev/.pipal-root-stage/new", "/home/dev/.bashrc"},
+		{"rmdir", "--", "/home/dev/.pipal-root-stage"},
+	} {
+		if !AllowsDeveloperWrite(u, a, nil) {
+			t.Fatal(a)
+		}
+	}
+	for _, a := range [][]string{
+		{"mkdir", "-p", "--", "/home/dev"},
+		{"mkdir", "-m", "0700", "--", "/home/dev/.config/nvim"},
+		{"mkdir", "-m", "0700", "--", "/home/dev/projects/.ssh"},
+		{"dd", "of=/home/dev/../new", "conv=excl", "status=none"},
+		{"dd", "of=/home/dev/new", "conv=notrunc", "status=none"},
+		{"mv", "-T", "--", "/home/dev/new", "/home/dev/.bashrc"},
+		{"rmdir", "--", "/home/dev/.config/.pipal-root-stage"},
+		{"rmdir", "--", "/home/dev/.config"},
+	} {
+		if AllowsDeveloperWrite(u, a, nil) {
+			t.Fatal(a)
+		}
+	}
+}

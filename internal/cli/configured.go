@@ -1,0 +1,140 @@
+package cli
+
+import (
+	"context"
+	"errors"
+
+	"github.com/PipalAI/pipal-root/internal/apperr"
+	"github.com/PipalAI/pipal-root/internal/config"
+	"github.com/PipalAI/pipal-root/internal/engine"
+	"github.com/PipalAI/pipal-root/internal/output"
+	"github.com/PipalAI/pipal-root/internal/paths"
+	"github.com/PipalAI/pipal-root/internal/platform"
+	"github.com/PipalAI/pipal-root/internal/resources"
+	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/pipal-root/internal/trust"
+)
+
+func runConfiguredCommand(
+	ctx context.Context, s system.System, streams system.Streams, w output.Writer, o options,
+	extra []func(config.Config) resources.Component, declared map[string]*resources.Script,
+) (int, error) {
+	facts := system.NewReadOnly(s)
+	cfg, trusted, err := loadConfig(facts, o, len(declared) != 0)
+	if err != nil {
+		return 0, err
+	}
+	selected, err := compose(ctx, cfg, extra, o)
+	if err != nil {
+		return 0, err
+	}
+	if err := selected.bindScripts(s, declared, cfg.Developer, &streams, o, trusted); err != nil {
+		return 0, err
+	}
+	setCommandPolicy(selected.components)
+	defer system.SetCommands(nil, nil, nil)
+
+	switch o.command {
+	case "run":
+		// The engine repeats authorization under the lock. Resolve the requested path again.
+		authorize := func() error {
+			current, _, err := loadConfig(facts, o, false)
+			if err == nil && current != cfg {
+				return errors.New("configuration changed before execution")
+			}
+			return err
+		}
+		return 0, engine.Run(ctx, s, selected.scripts[o.operand], w, authorize)
+	case "apply":
+		authorize := func() error {
+			return confirm(ctx, facts, streams.In, streams.Out, w, o.yes)
+		}
+		if err := engine.Apply(ctx, s, selected.components, w, authorize); err != nil {
+			return 0, err
+		}
+		return 0, w.Text(nextSteps(cfg))
+	default: // plan, status
+		pending, err := engine.Inspect(facts, selected.components, w)
+		if err == nil && o.exitCode && len(pending) > 0 {
+			return apperr.Pending, nil
+		}
+		return 0, err
+	}
+}
+
+func nextSteps(cfg config.Config) string {
+	steps := "Next steps for " + cfg.Developer + " in the developer session" +
+		"\n  Install configured runtimes with mise install." +
+		"\n  Launch nvim once and let it finish installing plugins and parsers before you quit." +
+		"\n  Set your Git identity with git config --global --edit."
+	if cfg.Codex {
+		steps += "\n  Sign in with codex login."
+	}
+	if cfg.DockerRootless {
+		steps += "\n  Set up rootless Docker with dockerd-rootless-setuptool.sh install."
+	}
+	if cfg.SSH || cfg.Tailscale {
+		steps += "\nNext steps in the root session"
+	}
+	if cfg.SSH {
+		steps += "\n  Test a new SSH login from a second terminal before you close this session."
+	}
+	if cfg.Tailscale {
+		steps += "\n  Connect this machine with tailscale up " +
+			"--accept-dns=false --accept-routes=false --ssh=false."
+	}
+	return steps
+}
+
+// loadConfig reports whether the executable and the config it read passed the trust checks.
+// Mutations require both. Read-only commands may still inspect resources with probes disabled.
+func loadConfig(s system.Facts, o options, probes bool) (config.Config, bool, error) {
+	host := platform.Inspect(s)
+	mutation := o.command == "apply" || o.command == "secret" || o.command == "run"
+	if mutation {
+		if err := host.RequireMutation(o.experimental); err != nil {
+			return config.Config{}, false, err
+		}
+		if s.Euid() != 0 {
+			return config.Config{}, false,
+				errors.New(o.command + " requires the root administration session")
+		}
+	} else if !host.Supported(o.experimental) {
+		return config.Config{}, false, apperr.New(apperr.Unsupported,
+			"Unsupported platform. Use Ubuntu Server 26.04 on amd64 or opt into arm64 "+
+				"with --allow-experimental-platform.")
+	}
+
+	path := o.config
+	if path == "" {
+		path = paths.Config
+	}
+	const unreadable = "Cannot read the configuration. " +
+		"Run pipal-root init or choose a readable --config path."
+	trusted := false
+	if mutation || probes {
+		exe, exeErr := trust.Running(s)
+		file, fileErr := trust.Check(s, path)
+		trusted = exeErr == nil && fileErr == nil && exe.Trusted && file.Trusted
+		switch {
+		case trusted:
+			path = file.Path
+		case mutation && (exeErr != nil || !exe.Trusted):
+			return config.Config{}, false, errors.New(o.command +
+				" requires an installed executable under trusted root-owned directories")
+		case mutation && fileErr != nil:
+			return config.Config{}, false, usage(unreadable)
+		case mutation:
+			return config.Config{}, false, errors.New("untrusted configuration: " + file.Reason)
+		}
+	}
+	data, err := s.ReadFile(path)
+	if err != nil {
+		return config.Config{}, false, usage(unreadable)
+	}
+	cfg, err := config.Parse(data)
+	if err != nil {
+		return cfg, false, usage(err.Error())
+	}
+	return cfg, trusted, nil
+}

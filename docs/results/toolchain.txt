@@ -1,0 +1,186 @@
+M2 Phase A — stock Ubuntu toolchain, Neovim and PATH
+2026-12-09 UTC
+
+Both Canonical Ubuntu Server 26.04.1 LTS images reported build serial 20261129
+and kernel 7.0.0-44-generic. Each booted its own kernel under QEMU TCG inside
+a fresh isolated OrbStack guest. The Ubuntu cloud image keyring verified the
+signed manifest, then each downloaded disk matched its pinned SHA-256.
+https://cloud-images.ubuntu.com/releases/resolute/release/
+
+amd64  28e6cfe70a195c262710462f8047639f7948b48adcb4a3f1417fe1a53850ab6d
+arm64  acb311a9343b123eab094ffd2bc21ba29dea96a39d40f24f0aff3feef1492a89
+
+APT policy and transactions
+---------------------------
+APT 3.2.1ubuntu0.1 refreshed the original resolute, resolute-updates,
+resolute-security and resolute-backports sources with all four configured
+components (main, universe, restricted, multiverse). Both refreshes exited 0
+with APT::Update::Error-Mode=any. Before refresh the local lists offered no
+candidate for gh or Neovim. After refresh, apt-cache policy reported these
+candidates at priority 500 on each native architecture.
+
+Package                Installed          Candidate              Ubuntu pocket/component
+build-essential        absent             12.12ubuntu2.26.04.2   updates and security/main
+gcc, g++               absent             4:15.2.0-5ubuntu1      resolute/main
+make                   absent             4.4.1-3                resolute/main
+libc6-dev              2.43-2ubuntu2.7    2.43-2ubuntu2.8        updates and security/main
+gh                     absent             2.46.0-4               resolute/universe
+neovim, neovim-runtime absent             0.11.6-1               resolute/universe
+tree-sitter-cli        absent             0.25.9-7               resolute/universe
+
+Every install request below was a simulation. The command was
+LC_ALL=C apt-get -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= install \
+  --simulate --no-install-recommends --no-remove -- <packages>
+All exited 0. For build-essential, the full explicit list and the missing
+tools plus gh, repeating the simulation without --no-remove gave identical
+package actions. Counts come from the Inst/Remv lines and APT summaries.
+
+Requested packages                    New amd64  New arm64  Upgraded  Removed
+build-essential                              33         32         0        0
+gcc g++ make libc6-dev                       27         26         6        0
+gcc g++ make (the missing C tools)           27         26         0        0
+gcc g++ make gh                              28         27         0        0
+gh                                            1          1         0        0
+
+The explicit libc6-dev request proposed six upgrades from 2.43-2ubuntu2.7
+to 2.43-2ubuntu2.8 on both images. They were libc6-dev, libc6, libc-bin,
+libc-dev-bin, libc-gconv-modules-extra and locales. Requesting just the
+missing tools left all six at their installed versions. Adding gh introduced
+exactly one additional package, gh. The gh-only control gave the same delta.
+
+The missing C tools pulled cpp, gcc and g++ with their GCC 15 and native
+triplet packages, gcc-15-base, make, libgcc-15-dev, libstdc++-15-dev,
+libasan8, libcc1-0, libgomp1, libhwasan0, libisl23, libitm1, liblsan0,
+libmpc3, libtsan2 and libubsan1. Only amd64 added libquadmath0. The compiler
+packages gcc-15 and g++-15 were 15.2.0-16ubuntu1. Compared with this set,
+the metapackage added build-essential itself, bzip2, dpkg-dev (1.23.7ubuntu1),
+libcrypt-dev, libdpkg-perl and lto-disabled-list on both images.
+
+No simulated transaction switched coreutils providers. This build-essential
+depends on coreutils-from-uutils, already installed at 0.0.0~ubuntu25.
+The coreutils package was 9.5-1ubuntu2+0.0.0~ubuntu25. Both images already
+had rust-coreutils and gnu-coreutils installed. The active selector owned
+the command links, with ls and realpath resolving to uutils and cp to GNU.
+The installed package names, versions, Provides and command targets matched
+before and after the experiment (674 packages on amd64, 670 on arm64). The
+source files matched byte for byte. gh was never installed or invoked.
+
+Neovim baseline
+---------------
+On each image, the Neovim simulation proposed nine additions and zero upgrades
+or removals. The stock login downloaded those exact nine archives and unpacked
+them under a scratch directory. The extracted binary ran headless with its
+packaged runtime. Both returned NVIM v0.11.6, LuaJIT 2.1.1761786044,
+has('nvim-0.11.2') = 1 and type(vim.lsp.config) = table. The supported
+Tree-sitter ABI range was 13–15. The bundled Lua parser parsed a Lua statement.
+Stock Git reported 2.53.0. Initially cc and tree-sitter were absent from PATH.
+
+These results meet LazyVim's published Neovim/LuaJIT and Git minimums.
+Full plugin compatibility remains unverified. The LazyVim configuration
+examined selected nvim-treesitter revision 7caec274 for Neovim below 0.12.
+That revision's README requires Neovim 0.12.0 and tree-sitter-cli 0.26.1
+or later. Both Ubuntu candidates fall below those plugin requirements.
+https://www.lazyvim.org/
+https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/plugins/treesitter.lua
+https://github.com/nvim-treesitter/nvim-treesitter/blob/7caec274fd19c12b55902a5b795100d21531391f/README.md#requirements
+
+Developer PATH
+--------------
+Both images produced the same observations with Bash 5.3.9 and systemd 259.
+The unprivileged stock login owned the home fixtures. Its original .bashrc
+and .profile matched /etc/skel. Two inert executables returned distinct
+markers, one in $HOME/.local/bin and one in $HOME/.local/share/mise/shims.
+Each observation below required finding and executing the marker. SSH probes
+opened fresh host-key-checked connections. “Local” means only .local/bin
+worked. The login column used a real SSH login with a terminal and no command.
+
+Shell setup                       SSH login      Interactive bash -ic   SSH command
+Stock, marker dirs present        Local          Neither                Neither
+PATH hook below .bashrc return    Both           Both                   Neither
+PATH hook above .bashrc return    Both           Both                   Both
+Stock shell, environment.d loaded Local          Neither                Neither
+
+The stock .profile adds .local/bin when the directory exists. For a remote
+command, Bash entered .bashrc and returned at its noninteractive guard
+(stock line 8). A marker placed after the guard did not run. A hook above
+it reached both commands. A user service saw neither command from .bashrc.
+
+The mode-0644 fixture under $HOME/.config/environment.d tested
+PATH=${HOME}/.local/bin:${HOME}/.local/share/mise/shims:${PATH} and a separate
+constant marker. Writing the file alone gave a newly started user service
+neither command nor the marker. After systemctl --user daemon-reload, a new
+service received the marker, but still resolved neither command. The manager
+kept the same PID. A service already running retained its PID and lacked the
+marker. The cause of the failed PATH lookup remains unverified.
+
+Transient system services running as the same user received neither command
+by default. A unit Environment=PATH containing literal $HOME also resolved
+neither. Supplying both expanded absolute directories in the unit's own
+Environment=PATH resolved and executed both. Every service probe used an
+absolute Bash executable with --noprofile --norc.
+
+Both runs restored .bashrc, verified the original .profile digest and exited
+0 for both package and PATH probes. The two disposable guests were deleted.
+A final OrbStack inventory lookup confirmed both run-owned names were absent.
+
+Native arm64 user-service PATH control, 2026-12-09 UTC
+-----------------------------------------------------
+The signed-image probe above used systemd-run --user --pipe for every user
+service. It recorded command lookups and a constant marker. It did not record
+the generator or manager PATH or start a service from an installed user unit.
+
+The first native arm64 OrbStack control ran Ubuntu 26.04.1 LTS under LXC with
+systemd 259.9-0ubuntu0.1. The test started the user manager. The distribution
+file /usr/lib/environment.d/99-environment.conf resolved to /etc/environment.
+Its PATH matched the environment.d generator output, the user manager's
+show-environment and the PATH in a running user service's process environment.
+The recorder raised a duplicate-field TypeError at the first ordinary-unit
+result, before writing that result. The cleanup trap deleted this guest and
+the inventory check confirmed its absence. This attempt supplies baseline
+evidence only.
+
+Before starting the authorized replacement, an offline replay passed the
+retained baseline and all three service record shapes through the corrected
+recorder in order. The replacement used the same Ubuntu release, native arm64
+LXC topology and systemd package. It completed all six stages.
+
+The guest ran 30-systemd-environment-d-generator directly as the test user
+with the baseline manager PATH and the account's home. At each stage it read
+only PATH from systemctl --user show-environment and from the service probes.
+One ordinary oneshot unit was installed under $HOME/.config/systemd/user.
+A transient unit used systemd-run --user --pipe --wait --collect. A second
+installed oneshot set Environment=PATH explicitly. Each used absolute
+/bin/bash --noprofile --norc and executed the two markers by command name.
+
+Two PATH values occurred. The home paths below stand for literal absolute
+paths in the guest. The fixture kept six existing system directories. The
+tested names were 90-pipal-root-it-phase-a.conf and zz-pipal-root-it-phase-a.conf.
+
+Stock   /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+Home    $HOME/.local/bin:$HOME/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+User environment.d file and time           Generator  Manager  Ordinary  Transient
+Baseline                                   Stock      Stock    Stock     Stock
+90, original variable form, after reload   Stock      Stock    Stock     Stock
+90, literal absolute PATH, before reload   Stock      Stock    Stock     Stock
+90, literal absolute PATH, after reload    Stock      Stock    Stock     Stock
+zz, same file renamed, before reload       Home       Stock    Stock     Stock
+zz, same file renamed, after reload        Home       Home     Home      Home
+
+The distribution's 99-environment.conf was the last PATH assignment after
+the 90 file. Renaming only the user's mode-0644 file to sort after 99 changed
+the generator output immediately. After systemctl --user daemon-reload the
+same manager passed that PATH to both newly started services. Both executed
+both markers. Neither service resolved either marker with Stock PATH.
+The already-running service retained its original PID and Stock PATH throughout.
+
+The ordinary and transient units had no unit PATH assignment, environment
+file, drop-in, PATH unset directive or ExecSearchPath. The explicit installed
+user unit received its own absolute Environment=PATH and executed both
+markers in all six stages, including baseline. File ordering accounts for
+the failure in this native arm64 control. The original signed-image tests
+did not inspect file ordering or try the later filename.
+
+Removing the fixtures and reloading restored the manager's exact baseline
+PATH. The replacement exited 0, was deleted and was absent from the final
+inventory. These two native guests were the only starts for this follow-up.

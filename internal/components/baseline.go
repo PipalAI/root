@@ -1,0 +1,266 @@
+package components
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PipalAI/pipal-root/internal/config"
+	"github.com/PipalAI/pipal-root/internal/resources"
+	"github.com/PipalAI/pipal-root/internal/system"
+)
+
+//go:embed apt/pipal-root-tailscale.sources
+var tailscaleSource string
+
+var tailscaleAptSource = resources.RootFile{
+	Path:    "/etc/apt/sources.list.d/pipal-root-tailscale.sources",
+	Content: tailscaleSource,
+}
+
+func baseline(cfg config.Config) resources.Component {
+	c := resources.Component{Name: "baseline"}
+	if cfg.SSH {
+		c.Resources = append(c.Resources, baselineSSH{})
+		c.Query = func(a []string) bool { return slices.Equal(a, sshProjection) }
+	}
+	if cfg.Firewall {
+		ufw := resources.WithID(resources.Packages{Names: []string{"ufw"}}, "baseline/apt-packages:ufw")
+		c.Resources = append(c.Resources, ufw, baselineFirewall{})
+	}
+	if cfg.Tuning {
+		c.Resources = append(c.Resources, baselineSwap{}, resources.WithID(sysctlFile, "baseline/sysctl"))
+	}
+	if cfg.SSH || cfg.Firewall || cfg.Tuning {
+		c.Execute = func(a []string) bool {
+			return cfg.SSH && slices.Equal(a, sshReload) ||
+				cfg.Firewall && (slices.Equal(a, ufwEnable) || ufwAllow(a)) ||
+				cfg.Tuning && (slices.Equal(a, makeSwap) ||
+					slices.Equal(a, swapUnit.Then[0]) || slices.Equal(a, sysctlFile.Then[0]))
+		}
+	}
+	if !cfg.Tailscale {
+		return c
+	}
+	updates := resources.RootFile{
+		Path:    "/etc/apt/apt.conf.d/52pipal-root-tailscale",
+		Content: `Unattended-Upgrade::Origins-Pattern { "site=pkgs.tailscale.com"; };` + "\n",
+	}
+	packages := resources.Packages{Names: []string{"tailscale"}}
+	for _, r := range []resources.Resource{
+		resources.WithID(tailscaleAptSource, "baseline/tailscale-source"),
+		resources.WithID(updates, "baseline/tailscale-updates"),
+		resources.WithID(packages, "baseline/apt-packages:tailscale"),
+	} {
+		c.Resources = append(c.Resources, resources.Unless(r, foreignTailscale))
+	}
+	return c
+}
+
+const sshUndo = "rm /etc/ssh/sshd_config.d/10-pipal-root.conf && systemctl try-reload-or-restart ssh"
+
+var sshProjection = []string{
+	"sshd", "-T", "-C", "user=root",
+	"-o", "PermitRootLogin=prohibit-password",
+	"-o", "PasswordAuthentication=no",
+	"-o", "KbdInteractiveAuthentication=no",
+	"-o", "X11Forwarding=no",
+}
+var sshReload = []string{"systemctl", "try-reload-or-restart", "ssh.service"}
+var sshFile = resources.RootFile{
+	Path: "/etc/ssh/sshd_config.d/10-pipal-root.conf",
+	Content: "PermitRootLogin prohibit-password\nPasswordAuthentication no\n" +
+		"KbdInteractiveAuthentication no\nX11Forwarding no\n",
+}
+
+type baselineSSH struct{}
+
+// ID identifies the SSH baseline.
+func (baselineSSH) ID() string { return "baseline/ssh" }
+
+// Inspect checks the drop-in path and root key login before proposing SSH changes.
+func (baselineSSH) Inspect(f system.Facts) (bool, string, error) {
+	missing, message, err := sshFile.Inspect(f)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, "No sshd drop-in directory. SSH settings left unchanged.", nil
+	}
+	if err != nil || !missing {
+		return missing, message, err
+	}
+	if reason := resources.RootKeyLogin(f); reason != "" {
+		return false, reason + " SSH settings left unchanged.", nil
+	}
+	return true, message + " Root will log in by key only. Password logins and X11 forwarding " +
+		"will be turned off. Keep this session open and test a new login from a second terminal." +
+		"\n  Undo: " + sshUndo, nil
+}
+
+// Apply checks projected authentication, creates the drop-in, then reloads and checks sshd.
+func (baselineSSH) Apply(ctx context.Context, s system.System) error {
+	if r := s.Query(sshProjection...); r.Code != 0 || !hasLine(r.Out, "pubkeyauthentication yes") {
+		return errors.New("sshd projection did not confirm public key authentication. SSH settings left unchanged")
+	}
+	if err := sshFile.Apply(ctx, s); err != nil {
+		return err
+	}
+	err := resources.Command(ctx, s, time.Minute, "SSH reload", sshReload)
+	settings := resources.RootSSHSettings(s)
+	if err != nil {
+		return fmt.Errorf("%w. Undo: %s", err, sshUndo)
+	}
+	if settings["passwordauthentication"] != "no" || settings["kbdinteractiveauthentication"] != "no" {
+		return errors.New("sshd did not confirm both password methods are off. Undo: " + sshUndo)
+	}
+	return nil
+}
+
+var ufwEnable = []string{"/usr/sbin/ufw", "--force", "enable"}
+
+func ufwAllow(a []string) bool {
+	if len(a) != 3 || a[0] != "/usr/sbin/ufw" || a[1] != "allow" {
+		return false
+	}
+	port, ok := strings.CutSuffix(a[2], "/tcp")
+	return ok && port != "" && port == decimalPort(port)
+}
+
+func decimalPort(s string) string {
+	if n, err := strconv.ParseUint(s, 10, 16); err == nil && n != 0 {
+		return strconv.FormatUint(n, 10)
+	}
+	return ""
+}
+
+func sshPorts(f system.Facts) []string {
+	var ports []string
+	add := func(s string) {
+		if port := decimalPort(s); port != "" && !slices.Contains(ports, port) {
+			ports = append(ports, port)
+		}
+	}
+	if r := f.Query("sshd", "-T", "-C", "user=root"); r.Code == 0 {
+		for line := range strings.SplitSeq(r.Out, "\n") {
+			if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "port" {
+				add(fields[1])
+			}
+		}
+	}
+	conn, _ := f.Getenv("SSH_CONNECTION")
+	if fields := strings.Fields(conn); len(fields) >= 4 {
+		add(fields[3])
+	}
+	return ports
+}
+
+func hasLine(text, line string) bool { return strings.Contains("\n"+text+"\n", "\n"+line+"\n") }
+
+type baselineFirewall struct{}
+
+// ID identifies the UFW baseline.
+func (baselineFirewall) ID() string { return "baseline/firewall" }
+
+// Inspect plans the allow rules before enabling a firewall with an eligible policy.
+func (baselineFirewall) Inspect(f system.Facts) (bool, string, error) {
+	state, stateErr := f.ReadFile("/etc/ufw/ufw.conf")
+	policy, policyErr := f.ReadFile("/etc/default/ufw")
+	switch {
+	case stateErr != nil && !errors.Is(stateErr, fs.ErrNotExist),
+		policyErr != nil && !errors.Is(policyErr, fs.ErrNotExist):
+		return false, "Cannot read UFW configuration.", errors.Join(stateErr, policyErr)
+	case stateErr == nil && hasLine(string(state), "ENABLED=yes"):
+		return false, "UFW is already enabled, rules left unchanged.", nil
+	case policyErr == nil && !hasLine(string(policy), `DEFAULT_INPUT_POLICY="DROP"`):
+		return false, "UFW incoming policy is not DROP. Firewall left unchanged.", nil
+	}
+	if ports := sshPorts(f); len(ports) > 0 {
+		return true, "Allow SSH on TCP ports " + strings.Join(ports, ", ") +
+			", then enable UFW with incoming connections denied.", nil
+	}
+	return false, "No SSH port found. Firewall left unchanged.", nil
+}
+
+// Apply allows each detected SSH port before enabling UFW.
+func (baselineFirewall) Apply(ctx context.Context, s system.System) error {
+	ports := sshPorts(s)
+	if len(ports) == 0 {
+		return errors.New("no SSH port found. Firewall left unchanged")
+	}
+	for _, port := range ports {
+		rule := port + "/tcp"
+		argv := []string{"/usr/sbin/ufw", "allow", rule}
+		if err := resources.Command(ctx, s, time.Minute, "ufw allow "+rule, argv); err != nil {
+			return err
+		}
+	}
+	return resources.Command(ctx, s, time.Minute, "ufw --force enable", ufwEnable)
+}
+
+var makeSwap = []string{"/usr/sbin/mkswap", "--file", "--size", "4G", "/swapfile"}
+var swapUnit = resources.RootFile{
+	Path:    "/etc/systemd/system/swapfile.swap",
+	Content: "[Swap]\nWhat=/swapfile\n\n[Install]\nWantedBy=swap.target\n",
+	Then:    [][]string{{"systemctl", "enable", "--now", "swapfile.swap"}},
+}
+var sysctlFile = resources.RootFile{
+	Path: "/etc/sysctl.d/60-pipal-root.conf",
+	Content: "vm.swappiness = 10\n" +
+		"net.ipv4.conf.all.accept_redirects = 0\nnet.ipv4.conf.default.accept_redirects = 0\n" +
+		"net.ipv4.conf.all.send_redirects = 0\nnet.ipv4.conf.default.send_redirects = 0\n" +
+		"net.ipv6.conf.all.accept_redirects = 0\nnet.ipv6.conf.default.accept_redirects = 0\n",
+	Then: [][]string{{"/usr/sbin/sysctl", "-e", "-p", "/etc/sysctl.d/60-pipal-root.conf"}},
+}
+
+type baselineSwap struct{}
+
+// ID identifies the swap file and its systemd unit.
+func (baselineSwap) ID() string { return "baseline/swap" }
+
+// Inspect checks active swap, the file and unit paths, and available space.
+func (baselineSwap) Inspect(f system.Facts) (bool, string, error) {
+	data, err := f.ReadFile("/proc/swaps")
+	_, entries, _ := strings.Cut(string(data), "\n")
+	switch {
+	case err != nil:
+		return false, "Cannot read /proc/swaps. Swap left unchanged.", nil
+	case strings.TrimSpace(entries) != "":
+		return false, "Swap is already active.", nil
+	case exists(f, "/swapfile"):
+		return false, "/swapfile is occupied. Swap left unchanged.", nil
+	}
+	missing, message, err := swapUnit.Inspect(f)
+	if err != nil || !missing {
+		return missing, message, err
+	}
+	if free, err := f.DiskUsage("/"); err != nil {
+		return false, "Cannot check available space on /.", err
+	} else if free < 8<<30 {
+		return false, "Less than 8 GiB available on /. Swap left unchanged.", nil
+	}
+	return true, "Create a 4 GiB /swapfile. " + message, nil
+}
+
+// Apply creates the swap file, then publishes and enables its unit.
+func (baselineSwap) Apply(ctx context.Context, s system.System) error {
+	if err := resources.Command(ctx, s, 5*time.Minute, "mkswap", makeSwap); err != nil {
+		return err
+	}
+	return swapUnit.Apply(ctx, s)
+}
+
+func foreignTailscale(f system.Facts) (string, error) {
+	sourcePresent, reason, err := tailscaleAptSource.SkipIfOccupied(f)
+	if reason != "" || err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return reason, err
+	}
+	installed, _, err := system.PackageStatus(f, "tailscale")
+	if err != nil || sourcePresent || !installed && !exists(f, "/etc/apt/sources.list.d/tailscale.list") {
+		return "", err
+	}
+	return "This host has its own Tailscale. Leaving Tailscale alone.", nil
+}

@@ -1,0 +1,127 @@
+// Package cli parses Pipal Root commands and runs them against the supplied system.
+// It validates compiled components before inspecting the host and keeps their command
+// permissions scoped to one invocation.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+
+	"github.com/PipalAI/pipal-root/internal/apperr"
+	"github.com/PipalAI/pipal-root/internal/config"
+	"github.com/PipalAI/pipal-root/internal/doctor"
+	"github.com/PipalAI/pipal-root/internal/output"
+	"github.com/PipalAI/pipal-root/internal/resources"
+	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/pipal-root/internal/version"
+)
+
+// Run executes a command with the caller's streams and returns its exit code.
+// Commands that can run actions or extension probes listen for interruption while waiting to run.
+func Run(
+	args []string, s system.System, in io.Reader, out, stderr io.Writer,
+	extra ...func(config.Config) resources.Component,
+) int {
+	o, err := parse(args)
+	ctx := context.Background()
+	if err == nil && o.needsInterruptContext(len(extra) > 0) {
+		var stop context.CancelFunc
+		ctx, stop = system.InterruptContext()
+		defer stop()
+	}
+	return dispatch(ctx, o, err, s, system.Streams{In: in, Out: out, Err: stderr}, extra)
+}
+
+// MainInput runs a command with the supplied context, streams and optional component factories.
+// The caller controls cancellation.
+func MainInput(
+	ctx context.Context, args []string, s system.System, in io.Reader, out, stderr io.Writer,
+	extra ...func(config.Config) resources.Component,
+) int {
+	o, err := parse(args)
+	return dispatch(ctx, o, err, s, system.Streams{In: in, Out: out, Err: stderr}, extra)
+}
+
+// Command predicates in system are process-wide. Hold the mutex until the invocation
+// has finished using them and its deferred cleanup has run.
+var invocation sync.Mutex
+
+func dispatch(
+	ctx context.Context, o options, parseErr error, s system.System, streams system.Streams,
+	extra []func(config.Config) resources.Component,
+) int {
+	invocation.Lock()
+	defer invocation.Unlock()
+
+	// The zero-config pass validates the compiled declarations before the first host query.
+	var declared composition
+	err := errors.Join(parseErr, ctx.Err())
+	if err == nil {
+		declared, err = compose(ctx, config.Config{}, extra, o)
+	}
+	if err != nil {
+		fmt.Fprintln(streams.Err, "pipal-root:", output.Redact(err.Error()))
+		return apperr.Code(err)
+	}
+
+	messages := streams.Out
+	if o.command == "run" {
+		messages = streams.Err
+	}
+	w := output.New(s, messages, streams.Err, o.noColor)
+	code := apperr.OK
+	switch {
+	case o.help || o.command == "":
+		err = w.Text(help(o.command))
+	case o.command == "version":
+		err = w.Text(fmt.Sprintf("Pipal Root %s  (configuration schema %d)",
+			version.Version, version.ConfigSchemaVersion))
+	case o.command == "init":
+		err = initConfig(s, o, w)
+	case o.command == "doctor":
+		code, err = runDoctor(system.NewReadOnly(s), o, w)
+	case o.command == "secret":
+		if _, _, err = loadConfig(system.NewReadOnly(s), o, false); err == nil {
+			err = storeSecret(ctx, s, streams.In, w, o.operand)
+		}
+	default:
+		code, err = runConfiguredCommand(ctx, s, streams, w, o, extra, declared.scripts)
+	}
+
+	if err == nil && !o.help && len(declared.extraNames) != 0 &&
+		(o.command == "version" || o.command == "doctor") {
+		err = w.Text("Extra components: " + strings.Join(declared.extraNames, ", "))
+	}
+	if err != nil {
+		w.Error("pipal-root: " + err.Error())
+		return apperr.Code(err)
+	}
+	return code
+}
+
+func runDoctor(s system.Facts, o options, w output.Writer) (int, error) {
+	d, err := doctor.Run(s, doctor.Options{
+		ConfigPath: o.config, ConfigExplicit: o.config != "", Experimental: o.experimental,
+	})
+	if err != nil {
+		return 0, err
+	}
+	if err := w.Heading("Pipal Root  doctor"); err != nil {
+		return 0, err
+	}
+	counts := map[string]int{}
+	var text strings.Builder
+	for _, f := range d.Findings {
+		counts[f.Status]++
+		fmt.Fprintf(&text, "  %-7s  %-22s  %s\n", f.Status, f.Title, f.Message)
+	}
+	text.WriteString("\nSummary")
+	for _, status := range []string{"pass", "warn", "fail", "unknown", "skip"} {
+		fmt.Fprintf(&text, "  %d %s", counts[status], status)
+	}
+	return d.ExitCode, w.Text(text.String())
+}

@@ -1,0 +1,122 @@
+// Package resources defines the units of work that built-in and extension components declare.
+// Each resource inspects live facts for the plan. Apply rechecks pending work before changing
+// the host through the system boundary.
+package resources
+
+import (
+	"context"
+	"slices"
+
+	"github.com/PipalAI/pipal-root/internal/system"
+)
+
+// Resource describes one item in a plan. Implementations must support repeated inspection.
+type Resource interface {
+	// ID returns a stable name for use in plans, progress messages and errors.
+	ID() string
+	// Inspect reads the current state and explains what apply would do. A false result
+	// also covers items deliberately left alone. An error stops the plan.
+	Inspect(system.Facts) (missing bool, message string, err error)
+	// Apply performs the change after the engine rechecks the item under the apply lock.
+	Apply(context.Context, system.System) error
+}
+
+// Component groups resources and the command predicates they need for one invocation.
+type Component struct {
+	// Name identifies the component in plan headings and extension resource IDs.
+	Name string
+	// Resources lists the items in inspection and apply order.
+	Resources []Resource
+	// Query admits additional read-only argument vectors for this invocation.
+	Query func([]string) bool
+	// Execute admits additional root command vectors for this invocation.
+	Execute func([]string) bool
+}
+
+// Inspection describes the row for one resource. Pending work takes precedence over
+// status-only attention when both apply to a script.
+type Inspection struct {
+	// Pending reports whether apply has work to do.
+	Pending bool
+	// Attention marks a status row for a script that needs attention without an apply change.
+	Attention bool
+	// Message explains the inspection result or failure.
+	Message string
+}
+
+// Describe inspects a resource and reports its plan or status state in a single result.
+func Describe(r Resource, f system.Facts) (Inspection, error) {
+	if script, ok := r.(*Script); ok {
+		return script.describe(f)
+	}
+	pending, message, err := r.Inspect(f)
+	return Inspection{Pending: pending, Message: message}, err
+}
+
+// Replaces reports whether a declared file would replace an existing file in this row.
+func Replaces(r Resource, f system.Facts) bool {
+	switch item := r.(type) {
+	case identified:
+		return Replaces(item.Resource, f)
+	case skipped:
+		reason, err := item.skip(f)
+		return reason == "" && err == nil && Replaces(item.Resource, f)
+	case RootFile:
+		state, _, _ := item.inspect(f)
+		return state == drift
+	case *RootFile:
+		return item != nil && Replaces(*item, f)
+	case *Script:
+		return item != nil && item.scriptBinding != nil && slices.ContainsFunc(item.files, func(file RootFile) bool { return Replaces(file, f) })
+	}
+	return false
+}
+
+// WithID changes a resource's plan ID and forwards its operations and command declarations.
+func WithID(r Resource, id string) Resource {
+	return identified{r, id}
+}
+
+// Unless reports r as present while skip returns a reason. The guard runs during inspection,
+// including the engine's recheck before apply.
+func Unless(r Resource, skip func(system.Facts) (string, error)) Resource {
+	return skipped{r, skip}
+}
+
+// Vectors returns the exact root and developer command vectors declared by r.
+// A resource without command declarations returns two nil slices.
+func Vectors(r Resource) (root, dev [][]string) {
+	if declared, ok := r.(interface {
+		Vectors() ([][]string, [][]string)
+	}); ok {
+		return declared.Vectors()
+	}
+	return nil, nil
+}
+
+type identified struct {
+	Resource
+	id string
+}
+
+// ID returns the name assigned by WithID.
+func (r identified) ID() string { return r.id }
+
+// Vectors preserves the wrapped resource's command declarations under its new ID.
+func (r identified) Vectors() ([][]string, [][]string) { return Vectors(r.Resource) }
+
+type skipped struct {
+	Resource
+	skip func(system.Facts) (string, error)
+}
+
+// Inspect checks the guard before inspecting the wrapped resource.
+func (r skipped) Inspect(f system.Facts) (bool, string, error) {
+	if reason, err := r.skip(f); reason != "" || err != nil {
+		return false, reason, err
+	}
+	return r.Resource.Inspect(f)
+}
+
+// Vectors preserves the wrapped resource's declarations even when the guard skips the item.
+func (r skipped) Vectors() ([][]string, [][]string) { return Vectors(r.Resource) }

@@ -1,0 +1,94 @@
+# Build on Root
+
+Build on Root lets a separate Go module add components to Pipal Root. The module imports `github.com/PipalAI/pipal-root` as `root` and builds a static binary that runs all built-ins first, then the extra components in order. Before compiled scripts, the webapp lifecycle passed in a disposable Ubuntu arm64 guest, including developer execution through `gnuenv -C`, secret storage, owned-file repair and repeat apply. A later webapp build also passed on an amd64 provider server. [Webapp runs](results/README.md)
+
+## Author guide
+
+1. Create a module. Until Root has a public release, point the module at a checkout.
+
+   ```sh
+   go mod init example.com/webapp-root
+   go mod edit -require=github.com/PipalAI/pipal-root@v0.0.0 -replace=github.com/PipalAI/pipal-root=../pipal-root
+   go mod tidy
+   ```
+
+2. Call `root.Main(webapp)`, where `webapp` is a `func(root.Config) root.Component`. Give each component a stable, unique name. Use the constructors below or implement `ID`, `Inspect` and `Apply`. Inspect live state using `Facts` and declare the exact command vectors the resource needs.
+3. Test against `testsupport.Ubuntu()`, a fake Ubuntu 26.04 host with `root` and `dev`. Script results with `Script`, `OnQuery`, `OnExecute` and `OnDevExecute`. Use `testsupport.Run` to exercise the CLI and check `Mutations()` after plan and status. [Example tests](../examples/webapp/lifecycle_test.go)
+4. Build with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o webapp-root .`. For arm64 use `GOARCH=arm64` and pass `--allow-experimental-platform` to the commands below.
+5. Copy the binary to the server, compare its SHA-256 with your build, and install it with `install -o root -g root -m 0755 webapp-root /usr/local/bin/webapp-root`. Run `webapp-root init` if you need a configuration. The custom binary shares the stock configuration, lock and logs.
+
+## Webapp walkthrough
+
+The walkthrough with compiled scripts passed in a disposable Ubuntu 26.04 arm64 guest. A later build passed on an amd64 provider server, including binary streaming over SSH. [Webapp runs](results/README.md)
+
+The example installs PostgreSQL and Redis, preserves an existing `/etc/webapp.conf` and creates `~/projects/webapp`. The `webapp/git-init` setup checks for `.git/HEAD` and initializes the repository as the developer when needed. `webapp/health` checks the example-owned helper, `webapp/secret-ready` checks secret file and directory metadata, and `webapp/echo` runs as the developer and copies stdin to stdout. [Example component](../examples/webapp/main.go)
+
+In the root administration session, plan and apply before supplying the secret. Once publication and setup converge, `plan --exit-code` returns 0. `status --exit-code` returns 10 and the `webapp/secret-ready` line shows how to provide the secret.
+
+```sh
+webapp-root plan
+webapp-root apply
+webapp-root status --exit-code
+```
+
+Redirect a protected input file or pipe the bytes from a process that can supply them securely. Avoid typing the value into an echoing terminal. The probe checks only the directory chain and file metadata. Try the echo operation with public sample input and inspect its recorded result.
+
+```sh
+webapp-root secret webapp-token < /root/webapp-token.input
+printf 'hello\n' | webapp-root run webapp/echo
+webapp-root status --exit-code
+```
+
+The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecStart=/usr/local/bin/webapp-root run webapp/echo --allow-experimental-platform`. It also owns `webapp.timer`, which targets that service hourly. Each owned unit declares `systemctl daemon-reload` as its only follow-up, with a one-minute timeout when apply publishes the unit. The operator enables or starts the timer. [Example component](../examples/webapp/main.go)
+
+## Public API
+
+| API | Contract |
+| --- | --- |
+| `Main(extra ...func(Config) Component)` | Runs the CLI with ordered extra factories. |
+| `Config`, `Resource` | Aliases for the config and resource types. |
+| `Component` | Name, ordered resources, optional `Query` and `Execute` predicates. |
+| `Facts`, `System`, `User`, `Result` | Host boundary and values. |
+| `Tool`, `Asset` | Pinned tools and architecture-specific assets. |
+| `AptPackages(names...)` | Local ID `apt-packages`. Requests missing packages. |
+| `RootFile(path, content)` | Local ID `root-file:<path>`. Creates root:root `0644` at an absent path under existing trusted directories. |
+| `OwnedFile(path, content, mode, then ...[]string)` | Local ID `file:<path>`. Creates or replaces an eligible root-owned file when bytes or permissions differ. Runs follow-up vectors in order after publication. |
+| `Unless(resource, guard)` | A guard returning a reason marks the resource present with that reason. A guard error fails inspection. |
+| `SecretPath(name)` | Path for a name that meets the `secret NAME` validation rules. |
+| `Script` | Compiled setup, operation or check declaration with ID `component/name`. |
+| `DeveloperDir(dev, relative)` | Local ID `dev-dir:<relative>`. |
+| `DeveloperFile(dev, relative, content)` | Local ID `dev-file:<relative>`. |
+| `PinnedTool(tool)` | Local ID `tool:<tool.Name>`. Uses pinned downloads. If the asset for the selected architecture has no launchers, inspection fails with an error naming the tool and architecture. |
+| `testsupport.New()`, `testsupport.Ubuntu()`, `testsupport.Run(...)` | Construct a fake host and run the CLI against it. |
+
+Use `OwnedFile` for paths your component owns. It creates missing parent directories under trusted ancestors and defaults a zero mode to `0644`. The allowed mode bits are `0755`. Desired content may be at most 8 MiB. An eligible existing file larger than 8 MiB counts as different. A directory, symlink, non-root owner or group, or file with multiple links stays in place. Each follow-up has one minute. If a follow-up fails, apply stops and reports the failed and unrun vectors in order. The file is already in place and subsequent plans consider it present. Complete those vectors as root after correcting the failure.
+
+An `OwnedFile` written inside a custom resource's own `Apply` method is outside the engine's row-level replacement check.
+
+## Command admission
+
+A component's `Query` and `Execute` predicates continue to authorize exact vectors on their respective surfaces. Resources can also provide `Vectors() (root, dev [][]string)`. Root declarations admit `System.ExecuteContext` and developer declarations admit `System.DevExecute`. Each declaration is an exact argument vector. `OwnedFile` declares its follow-ups as root vectors. Component ID prefixes and `Unless` preserve declarations. The CLI installs the policy for one plan, apply, status or run invocation and clears it on return.
+
+`DevExecute(ctx, user, argv, timeout)` requires the root administration session and a validated developer account with UID 1000 or higher. It runs the declared program as that developer, with the developer's home as its working directory and a fixed environment. Its program string must be nonempty and free of a leading hyphen or an equals sign. Use an absolute executable path for a fixed program. On timeout or cancellation, Root kills the foreground process group and waits for its direct child. Detached sessions are outside this contract.
+
+## Compiled scripts
+
+Declare a `root.Script` in the component's ordered resources. Set `Kind` to `"setup"`, `"operation"` or `"check"`. Provide `Name`, a printable one-line `Summary`, a compiled `Body`, `As` (`"root"` or `"developer"`) and a positive `Timeout`. A setup needs a separate nonempty `Check`. An operation may supply a `Check`, and a check-only declaration uses `Body` as the probe. Each body needs an absolute system-interpreter shebang, has an 8 MiB limit and rejects NUL bytes. The script-bearing component name and the script name follow the lowercase 1–63 character grammar used for secret names. The qualified ID is `component/name`. Root validates declarations at composition and checks the configured selection against the compiled catalog. Configuration selects the developer account. [Name rules](cli.md#secret)
+
+| Kind | Apply | Status and run |
+| --- | --- | --- |
+| Setup | Publish or repair bodies, then act only on known unmet state. A passing postcheck is required | Report convergence. The setup is outside the operation namespace |
+| Operation | Publish or repair bodies | Report optional live health and last attempt. An explicit run invokes the operation even when its check is healthy |
+| Check | Publish or repair the probe body | Report its live result when available. An unhealthy result does not schedule a repair |
+
+Check probes start with closed stdin. Keep them silent, noninteractive and observational, including their subprocesses. Exit 0 for healthy or satisfied, and 1 for a known unmet state. Unexpected exits and execution failures stop inspection. An unavailable developer cannot fall back to root. The framework tests its own routing and write boundary. The author tests what the check actually does. [Script safety](security.md#compiled-scripts)
+
+Apply owns publication. Scripts run only from an exact owned-file match under trusted parents. Keep each action's work in the foreground, wait for its subprocesses and report the final result from the direct child. Setup and operation actions inherit raw stdin, stdout and stderr. The author defines any input format and keeps secrets out of output. Only `run` reserves stdout for the action. Apply retains confirmation and progress output. Plan and status display one report line per declaration. A failed or incomplete operation remains visible in `status --exit-code` until a later success, independently of apply convergence. [Run command](cli.md#run)
+
+### Timers
+
+Declare any service and timer units as owned files in the custom component. A oneshot service invokes the installed trusted custom binary with `run COMPONENT/NAME`. The unit runs that entry point in the root administration context, and Root dispatches the declared identity. Include the fixed `--allow-experimental-platform` flag for opted-in arm64 installs. A timer gets the same lock, trust checks, raw streams and last-attempt semantics as a manual run. Design the operation to handle closed stdin without prompting. Service contents, schedules and systemctl follow-ups belong to the custom module.
+
+## Pre-1.0 stability
+
+Pin Root when distributing a custom binary. Constructors, aliases and command policy may change before 1.0. Retest extensions on updates.

@@ -1,0 +1,106 @@
+# Security and trust
+
+Pipal Root runs as root on a machine you own. This page says what it defends against, what it trusts and where its protection ends. Root administers the machine. The developer works without sudo grants from Pipal Root. To report a problem, follow the [security policy](../SECURITY.md).
+
+## What it protects against
+
+Pipal Root guards against untrusted inputs, changed downloads, redirection through the developer's home, secret values in output and overlapping applies. Stock apply preserves existing files, with the opted-in Bash PATH block and UFW's own rule and state writes as exceptions. Custom builds can publish updates to extension-owned files. The `secret` command can rotate a root-only secret file. On upgrade, `install.sh` replaces its own `/opt/pipal-root/current` link after checking that it names an installed release. [Managed files](#managed-files) · [Secret storage](#secret-storage)
+
+## What it does not protect against
+
+- A compromised root account, provider, console or build machine.
+- An upstream release that was malicious when pinned. A pin proves identity, not safety.
+- Packages from the configured apt sources. Apt verifies them with the host's keys. The Docker and Tailscale switches each add the vendor's source, and apt verifies those packages with the vendor key embedded in Root. A pinned key proves who signed a package, not that it is safe. Package maintainer scripts run as root, and Tailscale's daemon runs as root.
+- Tools and agents the developer runs. They can read what the developer can read.
+- Network exposure beyond the configured policy. The operator reviews the opted-in SSH and firewall changes and verifies reachability after apply. [Host baseline](baseline.md) · [Operations](operations.md#apply-the-host-baseline)
+- Code compiled into a custom binary. Its author controls which files it manages and which programs it authorizes. Review the code and its planned changes before running it as root. [Build on Root](build-on-root.md)
+- Unsigned release archives. Verify each one against a checksum you trust.
+
+## What runs as root
+
+`init`, `apply`, `secret` and `run` require root to write. `doctor`, `plan` and `status` are read-only under the check author contract, and tests check framework writes with a recording fake. Programs use fixed argument vectors and a fixed environment. The default working directory is `/`. Declared developer commands start in the developer's home. Captured stdout and stderr are limited to 8 MiB each.
+
+| Program | Purpose | Time limit |
+| --- | --- | --- |
+| `/usr/sbin/useradd` | Create the developer | 1 minute |
+| `/usr/bin/apt-get --error-on=any update` | Refresh package lists | 15 minutes |
+| `/usr/bin/apt-get install -o DPkg::Lock::Timeout=300 --assume-yes --no-install-recommends --no-remove --` | Install missing packages | 30 minutes |
+| `/usr/bin/tar`, `/usr/bin/gzip` | Unpack a verified download | 10 minutes with the download |
+| `/usr/sbin/runuser` with the fixed home-operation vectors | Read or write as the developer through `DevQuery` or `DevRun` | 15 seconds |
+| `/usr/sbin/runuser` with `/usr/bin/gnuenv -i -C HOME` and a declared vector | Custom builds can run a command as the developer through `DevExecute` | Positive timeout supplied by the resource |
+| `/usr/sbin/modprobe nf_tables` | With `docker.rootless`, load the module the rootless setup needs | 1 minute |
+| `/usr/sbin/sshd -T -C user=root` with the four planned settings as `-o` options | With `baseline.ssh`, check the projected settings before the drop-in is written. This is a query | 15 seconds |
+| `/usr/bin/systemctl try-reload-or-restart ssh.service` | With `baseline.ssh`, load the new drop-in | 1 minute |
+| `/usr/sbin/ufw allow PORT/tcp`, `/usr/sbin/ufw --force enable` | With `baseline.firewall`, allow the SSH ports, then turn the firewall on | 1 minute each |
+| `/usr/sbin/mkswap --file --size 4G /swapfile` | With `baseline.tuning`, create the swap file | 5 minutes |
+| `/usr/bin/systemctl enable --now swapfile.swap` | With `baseline.tuning`, turn the swap file on now and at boot | 1 minute |
+| `/usr/sbin/sysctl -e -p /etc/sysctl.d/60-pipal-root.conf` | With `baseline.tuning`, load the kernel settings | 1 minute |
+
+Components reach the host through `internal/system`. Built-ins use fixed allowlists and per-component predicates for their optional vectors. `getent -- passwd`, `tar` and `gzip` are fixed vectors built inside `internal/system`. Custom builds can declare exact root and developer vectors on resources. Root declarations admit `ExecuteContext` and developer declarations admit `DevExecute`. A developer declaration alone grants no root execution, and a root declaration alone grants no developer execution. Policy lasts for one plan, apply, status or run invocation, and a matching vector is still subject to the execution method's privilege checks. [Command admission](build-on-root.md#command-admission)
+
+## Trust checks
+
+Before `apply`, `secret` or `run` can write, the command requires Ubuntu 26.04 from `/etc/os-release`, an amd64 or opted-in arm64 dpkg architecture, systemd as PID 1, and effective UID 0. The running executable must still be the same file the process started from. It and every parent directory must be root-owned with group and world write bits clear. The configuration must pass the same check after its links are resolved, and the command reads that resolved path. `secret` also completes these checks and validates the configuration before reading stdin. `doctor` only warns about an untrusted configuration.
+
+The same ownership rule is checked before each write for every directory Pipal Root writes into: `/var/lib/pipal-root`, `/opt/pipal-root`, `/usr/local/bin`, `/home` for a new account, and `/etc/pipal-root` for `init`. The Docker and Tailscale switches add `/etc/systemd/system`, `/etc/modules-load.d`, `/etc/apt/sources.list.d`, `/etc/apt/apt.conf.d` and `/var/lib/systemd/linger`.
+
+## Managed files
+
+`OwnedFile` is for explicit paths a compiled extension owns. It can create missing parent directories at `0755` under trusted ancestors. The destination must be a lexically normalized absolute path. A symlink, directory, non-root owner or group, or multiply linked file is preserved. A regular root:root file with one link is eligible for replacement when contents or mode differ. Choose a path reserved for the extension, since the file's metadata establishes eligibility and provides no proof of which program created it.
+
+Publication uses a temporary file in the destination directory. The writer sets its root:root ownership and mode, syncs it, and renames it into place. Apply asks you to run plan again if a pending row newly requires an owned-file replacement at recheck. Fresh creates use exclusive publication. Replacement checks that the destination still names the same eligible file immediately before rename. File modes can use the bits in `0755`, and `OwnedFile` defaults to `0644`. Desired content is limited to 8 MiB. An eligible existing file above the inspection limit is treated as different and can be replaced. [File resource and recovery](architecture.md#resources)
+
+## Secret storage
+
+`secret NAME` stores the exact bytes from protected stdin at `/etc/pipal-root/secrets/NAME` as root:root `0600`. It uses the same trusted-parent and atomic publication checks. The file is protected by filesystem permissions. Use a protected input file or secure pipe, with the value kept out of command arguments and an echoing terminal. [Usage and exit codes](cli.md#secret)
+
+The command takes no apply lock, opens no command log and runs no storage subprocess. The value stays out of diagnostics and call traces. An input read failure reports a generic message. Extension authors should keep secret bytes out of `Inspect`, command vectors and diagnostics. The webapp probe checks file and parent metadata without reading the bytes. [Webapp example](build-on-root.md#webapp-walkthrough)
+
+## Compiled scripts
+
+Trust the custom binary and the code it compiles in. Apply installs the declared script and check bodies as root:root `0755` owned files under trusted parents. The child starts from a fixed absolute path using only the compiled vector. Root checks that the installed bytes and metadata match the declaration. An altered owned file needs apply. A foreign entry, including a symlink or a multiply linked file, is preserved and cannot run. Keep the existing access-change opt-ins and the restrictions on downloaded code when writing a script. [Script declarations](build-on-root.md#compiled-scripts)
+
+Stock `doctor`, `plan` and `status` retain their read-only boundary. Custom probes receive closed stdin. The author must keep checks and their subprocesses observational, silent, bounded and noninteractive. The framework checks admission, trust and identity, and makes no framework writes during inspection. Those checks cannot prove the script's behavior. Plan and status take no apply lock and write no attempts or logs.
+
+Setup and operation actions inherit raw stdin, stdout and stderr from the caller. Root does not capture, discard or redact those streams. The script author controls prompts, trace messages, output and any processes it launches. Keep secret values and key text out of those streams and out of any timer journal. `run` sends Root's messages to stderr and leaves stdout to the child. `apply` keeps its normal confirmation and progress output. The private run log records only start, the fixed command vector and exit metadata. The public last-attempt file contains a timestamp and result. [Run lifecycle](architecture.md#compiled-script-lifecycle)
+
+The timeout and cancellation cover foreground work. Root observes the direct child, so the script must wait for the subprocesses it starts and return the operation's result. A process that escapes the group can outlive the child and the lock. A killed controller can leave a live child and an incomplete attempt. [Run command](cli.md#run)
+
+## Downloads
+
+Downloads use HTTPS only, with at most nine redirects that must stay on HTTPS. The response must be HTTP 200 and at most 256 MiB. Download and unpack share a 10-minute limit. The file is hashed as it is written into a new root-only directory, `/opt/pipal-root/.pipal-root-*`, and compared with the pinned SHA-256 before anything is unpacked. That directory is removed afterwards, on success or failure.
+
+`tar` runs with `--no-same-owner --no-same-permissions`. Each unpacked entry must be a directory or a regular file with one link and no setuid, setgid or sticky bit. Links and devices are refused, and modes are reset to `0644` or `0755`. The tree moves to `/opt/pipal-root/<name>-<version>` only if that path is free, then the launchers are linked.
+
+Stock apply verifies and unpacks pinned Workbench tools without executing them. The developer runs those tools with their own privileges. `mise install` and the first `nvim` launch fetch more code, also as the developer.
+
+## Writes in the developer's home
+
+Root never writes into the developer's home directly. It runs fixed GNU coreutils commands as the developer through `/usr/sbin/runuser -u dev -- /usr/bin/gnuenv -i`, with a fixed environment and programs such as `/usr/bin/gnumkdir`. Allowed are `test` with one flag, `cat --`, `mkdir -p --`, `chmod` to `0600`, `0644`, `0700` or `0755`, and `dd of=PATH conv=excl status=none` with content on standard input. The `.bashrc` edit also uses `mkdir -m 0700`, `rmdir` and `mv -T` on a private `~/.pipal-root-<run id>` stage. Every path must lie inside the home, and the account is looked up again before each command.
+
+The kernel then applies the developer's own permissions. A link the developer controls cannot redirect a write to a root-owned path, `conv=excl` refuses to overwrite, and new files belong to the developer from the start. When the developer runs `plan` or `status`, the same `test` and `cat` commands run under their own UID.
+
+`DevExecute` requires EUID 0 and a validated account with UID at least 1000. It checks the developer against the current account record and admits only an exact declared vector with a nonempty program that contains no `=` and does not start with `-`. The fixed `runuser` and `gnuenv -i -C HOME` wrapper runs it in the developer's home with a cleared environment. It sets a fixed `PATH`, locale, `HOME`, `USER` and `XDG_RUNTIME_DIR`. Timeout or cancellation kills the foreground process group. Processes that start a detached session are outside that guarantee. [Execution internals](architecture.md#running-commands)
+
+## Initial SSH keys
+
+Apply copies keys only into an account it creates in the same run. It never adds keys to an existing account or on a later run. A key file the developer deletes stays deleted.
+
+- Root's settings from `sshd -T -C user=root` must show `PubkeyAuthentication yes` and `PermitRootLogin` `yes`, `prohibit-password` or `without-password`.
+- For `AuthorizedKeysFile`, Root accepts `.ssh/authorized_keys` or `.ssh/authorized_keys2`, each with at most one `/root/` or `%h/` prefix. Root's home must be root-owned and not group- or world-writable.
+- Only plain lines are copied: a supported type and a valid key. Lines with options such as `command=` or `from=` are skipped, comments are dropped, and duplicates are copied once. Types: `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, `-nistp384`, `-nistp521`, `sk-ssh-ed25519@openssh.com` and `sk-ecdsa-sha2-nistp256@openssh.com`.
+- Key seeding runs as the developer. A single `mkdir -m 0700` must create `~/.ssh` before Root writes `authorized_keys` exclusively and sets it to `0600`. If any entry already occupies `~/.ssh`, seeding stops with manual setup instructions and leaves the entry intact. The plan shows only counts per type.
+
+## Command log and output
+
+Each apply that passes confirmation, or has nothing to confirm, writes one log in `/var/lib/pipal-root/logs`. It has one line per command vector run after confirmation, queries included, quoted like `["apt-get" "--error-on=any" "update"]`. It never holds command output, exit status, standard input, file contents or downloaded bytes. Downloads are not commands; the plan shows each URL and SHA-256.
+
+Root filters logged command vectors and its own terminal messages. Script actions inherit raw streams. In report text, the filter masks recognized key text, URL user information, authorization and cookie headers, `Bearer` and `Basic` credentials, sensitive assignments and known token formats. It preserves newlines and tabs and removes other control characters. For command logs, Root quotes the argument vector. After a recognized standalone sensitive option such as `--api-key`, it replaces the whole quoted value with `[redacted]`, even when the value contains spaces. It then applies the text filter to the full line. TOML syntax errors report only a line number.
+
+## The lock
+
+Apply and named runs share an exclusive, nonblocking `flock` on `/var/lib/pipal-root/lock`. Apply takes it before resource inspection. A competing apply or run exits 4 immediately. The lock file must be a regular, single-link `root:root` file with mode `0600`. Root creates it with that ownership even when its effective group is different. The kernel releases the lock on process exit. The file stays in place. By the time apply asks for confirmation it has created `/var/lib/pipal-root` and the lock file if absent. Declining or lacking a terminal at that point leaves those in place without a log. Other apt users are outside the lock; `apt-get install` waits up to 300 seconds for dpkg.
+
+## Supply chain
+
+Dependencies are the Go standard library and `github.com/BurntSushi/toml` v1.6.0. Tool pins and their sources are in the [workbench pins](workbench.md). A test checks the Git blob ID of each embedded starter file. Release archives build twice and must match; they are [not signed yet](testing.md#release-archives). CI actions are pinned by commit and have read-only repository access.

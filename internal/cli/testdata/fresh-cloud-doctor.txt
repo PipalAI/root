@@ -1,0 +1,14 @@
+Pipal Root  doctor
+  pass     Platform                Ubuntu 26.04 amd64.
+  pass     Systemd                 Systemd is PID 1 and reports a running system.
+  pass     Configuration           Configuration is valid and trusted.
+  pass     Developer account       Account is absent. Apply can create it.
+  skip     Developer sudo          Requires an existing developer account.
+  pass     Root SSH                PermitRootLogin prohibit-password. PasswordAuthentication no.
+  pass     Disk                    80.0 GiB available on / and 2.0 GiB on /var.
+  pass     Memory                  1024 MiB available.
+  pass     Apt and dpkg            dpkg --audit reports no problems.
+  unknown  Security updates        Periodic unattended upgrades are enabled. Verify the allowed origins cover security updates.
+  pass     Reboot                  No reboot request recorded.
+
+Summary  9 pass  0 warn  0 fail  1 unknown  1 skip
