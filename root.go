@@ -14,6 +14,7 @@
 package root
 
 import (
+	"embed"
 	"io/fs"
 	"os"
 	"slices"
@@ -63,6 +64,18 @@ type Resource = resources.Resource
 // must run silently, exiting 0 for a satisfied check or 1 for an unmet condition.
 // Actions inherit the caller's stdin, stdout and stderr.
 type Script = resources.Script
+
+// EmbeddedText returns a reader for scripts and files compiled into a component.
+// A missing file panics during declaration. Use names fixed by the component.
+func EmbeddedText(files embed.FS) func(string) string {
+	return func(name string) string {
+		data, err := files.ReadFile(name)
+		if err != nil {
+			panic(err)
+		}
+		return string(data)
+	}
+}
 
 // DeveloperOperation declares a script that runs as the configured developer only on request.
 func DeveloperOperation(name, summary string, timeout time.Duration, body string) Script {
@@ -152,4 +165,13 @@ func SecretPath(name string) string {
 // as present with that message. An error from skip stops inspection.
 func Unless(r Resource, skip func(Facts) (string, error)) Resource {
 	return resources.Unless(r, skip)
+}
+
+// NeedsRoot is an Unless guard for inspections that require root access.
+// It skips the protected resource in a developer's report.
+func NeedsRoot(f Facts) (string, error) {
+	if f.Euid() != 0 {
+		return "Inspection unavailable as developer. Check as root.", nil
+	}
+	return "", nil
 }

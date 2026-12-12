@@ -54,6 +54,8 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `RootFile(path, content)` | Local ID `root-file:<path>`. Creates root:root `0644` at an absent path under existing trusted directories. |
 | `OwnedFile(path, content, mode, then ...[]string)` | Local ID `file:<path>`. Creates or replaces an eligible root-owned file when bytes or permissions differ. Runs follow-up vectors in order after publication. |
 | `Unless(resource, guard)` | A guard returning a reason marks the resource present with that reason. A guard error fails inspection. |
+| `NeedsRoot` | Pass to `Unless` to skip inspecting a protected resource in developer reports. Root still checks it. |
+| `EmbeddedText(files)` | Returns a reader for text in an `embed.FS`. A missing file panics during declaration. |
 | `SecretPath(name)` | Path for a name that meets the `secret NAME` validation rules. |
 | `Script` | Compiled setup, operation or check declaration with ID `component/name`. |
 | `DeveloperOperation(name, summary, timeout, body)` | An on-demand `Script` for the configured developer. |
@@ -66,6 +68,8 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 Use `OwnedFile` for paths your component owns. It creates missing parent directories under trusted ancestors and defaults a zero mode to `0644`. The allowed mode bits are `0755`. Desired content may be at most 8 MiB. An eligible existing file larger than 8 MiB counts as different. A directory, symlink, non-root owner or group, or file with multiple links stays in place. Each follow-up has one minute. If a follow-up fails, apply stops and reports the failed and unrun vectors in order. The file is already in place and subsequent plans consider it present. Complete those vectors as root after correcting the failure.
 
 An `OwnedFile` written inside a custom resource's own `Apply` method is outside the engine's row-level replacement check.
+
+For components with several files, use `//go:embed scripts files` on `var files embed.FS` and declare `var text = root.EmbeddedText(files)`. For example, `root.Unless(root.OwnedFile("/usr/local/sbin/webapp-sync", text("files/webapp-sync"), 0700), root.NeedsRoot)` keeps the developer report from reading a root-only helper. The guard only controls inspection. File permissions control access. Use fixed paths for embedded files and test the component factory so a missing asset fails before deployment.
 
 ## Command admission
 
