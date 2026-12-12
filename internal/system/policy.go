@@ -18,9 +18,9 @@ func SetCommands(query, execute, dev func([]string) bool) {
 	extraQuery, extraExecute, extraDev = query, execute, dev
 }
 
-// DevOnlyVector reports whether argv is admitted for developer execution alone.
-func DevOnlyVector(argv []string) bool {
-	return admits(extraDev, argv) && !canExecute(argv)
+// RejectsRootVector reports whether an active invocation excludes argv from root execution.
+func RejectsRootVector(argv []string) bool {
+	return (extraQuery != nil || extraExecute != nil || extraDev != nil) && !canExecute(argv)
 }
 
 func canQuery(argv []string) bool   { return allowedQuery(argv) || admits(extraQuery, argv) }

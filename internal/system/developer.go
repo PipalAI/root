@@ -98,9 +98,8 @@ func developerArgv(u User, argv []string, asRoot bool) []string {
 }
 
 func homePath(u User, path string) bool {
-	return u.UID > 0 && accountName.MatchString(u.Name) && filepath.IsAbs(u.Home) &&
-		u.Home != "/" && filepath.Clean(u.Home) == u.Home && filepath.Clean(path) == path &&
-		(path == u.Home || strings.HasPrefix(path, u.Home+"/"))
+	return u.UID > 0 && accountName.MatchString(u.Name) && ValidTarget(u.Home) &&
+		(path == u.Home || strings.HasPrefix(path, u.Home+"/") && filepath.Clean(path) == path)
 }
 
 // AllowsDeveloperQuery checks the read vector and the path in the developer's home.

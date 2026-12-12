@@ -12,6 +12,19 @@ import (
 // PackageFormat requests the package name, three status columns and version from dpkg-query.
 const PackageFormat = "${Package}\t${db:Status-Abbrev}\t${Version}\n"
 
+// ValidTarget reports whether path is absolute, lexically clean and strictly below /.
+func ValidTarget(path string) bool {
+	return filepath.IsAbs(path) && path != "/" && filepath.Clean(path) == path
+}
+
+// CheckWrite requires root, a clean absolute destination and trusted parent directories.
+func CheckWrite(s Facts, path string, missingParents bool) error {
+	if !ValidTarget(path) || s.Euid() != 0 {
+		return fs.ErrPermission
+	}
+	return TrustedDirectory(s, filepath.Dir(path), missingParents)
+}
+
 // TrustedDirectory checks canonical absolute directory components. Missing trailing
 // components may be created below the last verified root-only parent.
 func TrustedDirectory(s Facts, path string, allowMissing bool) error {

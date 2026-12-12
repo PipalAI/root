@@ -20,7 +20,6 @@ var dockerAptSource = resources.RootFile{
 }
 
 var dockerUnits = []string{"docker.service", "docker.socket", "containerd.service"}
-var modprobe = []string{"/usr/sbin/modprobe", "nf_tables"}
 
 // docker masks the system units before installing packages for the developer's rootless daemon.
 func docker(cfg config.Config) resources.Component {
@@ -35,7 +34,7 @@ func docker(cfg config.Config) resources.Component {
 	modules := resources.RootFile{
 		Path:    "/etc/modules-load.d/pipal-root-docker.conf",
 		Content: "nf_tables\n",
-		Then:    [][]string{modprobe},
+		Then:    [][]string{{"/usr/sbin/modprobe", "nf_tables"}},
 	}
 	packages := resources.Packages{Names: []string{
 		"docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin",
@@ -51,7 +50,6 @@ func docker(cfg config.Config) resources.Component {
 	for i, r := range c.Resources {
 		c.Resources[i] = resources.Unless(r, foreignDocker)
 	}
-	c.Execute = func(a []string) bool { return slices.Equal(a, modprobe) }
 	return c
 }
 

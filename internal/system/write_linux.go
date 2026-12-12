@@ -15,7 +15,7 @@ import (
 
 // MkdirAll creates missing components and verifies the completed directory chain.
 func (s realSystem) MkdirAll(path string, mode fs.FileMode) error {
-	if err := s.writable(path, true); err != nil {
+	if err := CheckWrite(s, path, true); err != nil {
 		return err
 	}
 	for _, dir := range PathChain(path)[1:] {
@@ -31,7 +31,7 @@ func (s realSystem) WriteFileAtomic(path string, data []byte, mode fs.FileMode, 
 	if mode&^0755 != 0 {
 		return fs.ErrPermission
 	}
-	if err := s.writable(path, false); err != nil {
+	if err := CheckWrite(s, path, false); err != nil {
 		return err
 	}
 	var old fs.FileInfo
@@ -66,7 +66,7 @@ func (s realSystem) SymlinkAtomic(path, target string, replace bool) error {
 	if replace || !filepath.IsAbs(target) {
 		return fs.ErrPermission
 	}
-	if err := s.writable(path, false); err != nil {
+	if err := CheckWrite(s, path, false); err != nil {
 		return err
 	}
 	return os.Symlink(target, path)
@@ -74,7 +74,7 @@ func (s realSystem) SymlinkAtomic(path, target string, replace bool) error {
 
 // AcquireLock validates the open lock file and takes a nonblocking exclusive flock.
 func (s realSystem) AcquireLock(path string) (io.Closer, error) {
-	if err := s.writable(path, false); err != nil {
+	if err := CheckWrite(s, path, false); err != nil {
 		return nil, err
 	}
 	flags := os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK | syscall.O_NOCTTY
@@ -98,7 +98,7 @@ func (s realSystem) AcquireLock(path string) (io.Closer, error) {
 
 // NewLog creates a fresh root:root log with mode 0640.
 func (s realSystem) NewLog(path string) (io.WriteCloser, error) {
-	if err := s.writable(path, false); err != nil {
+	if err := CheckWrite(s, path, false); err != nil {
 		return nil, err
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -110,13 +110,6 @@ func (s realSystem) NewLog(path string) (io.WriteCloser, error) {
 		return nil, err
 	}
 	return f, nil
-}
-
-func (s realSystem) writable(path string, missingParents bool) error {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" || s.Euid() != 0 {
-		return fs.ErrPermission
-	}
-	return TrustedDirectory(s, filepath.Dir(path), missingParents)
 }
 
 // An existing entry keeps its mode. Callers check the directory chain separately.

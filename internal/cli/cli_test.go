@@ -40,8 +40,11 @@ func TestPublicCommandsAndOptions(t *testing.T) {
 	} {
 		f := systemtest.Ubuntu()
 		n, out, msg := run(f, tc.args...)
-		if n != tc.code || !strings.Contains(out+msg, tc.want) || (tc.code == 0 && msg != "") || (tc.code != 0 && out != "") || len(f.Mutations()) != 0 {
+		if n != tc.code || !strings.Contains(out+msg, tc.want) || (tc.code == 0 && msg != "") || (tc.code != 0 && out != "") {
 			t.Fatal(tc.args, n, out, msg)
+		}
+		if len(f.Calls) != 0 {
+			t.Fatalf("help, plain version and rejected arguments need no host calls: %v made %v", tc.args, f.Calls)
 		}
 	}
 }

@@ -72,10 +72,11 @@ func dispatch(
 	if o.command == "run" {
 		messages = streams.Err
 	}
-	w := output.New(s, messages, streams.Err, o.noColor)
+	showHelp := o.help || o.command == ""
+	w := output.New(s, messages, streams.Err, o.noColor || showHelp)
 	code := apperr.OK
 	switch {
-	case o.help || o.command == "":
+	case showHelp:
 		err = w.Text(help(o.command))
 	case o.command == "version":
 		err = w.Text(fmt.Sprintf("Pipal Root %s  (configuration schema %d)",
@@ -92,7 +93,7 @@ func dispatch(
 		code, err = runConfiguredCommand(ctx, s, streams, w, o, extra, declared.scripts)
 	}
 
-	if err == nil && !o.help && len(declared.extraNames) != 0 &&
+	if err == nil && !showHelp && len(declared.extraNames) != 0 &&
 		(o.command == "version" || o.command == "doctor") {
 		err = w.Text("Extra components: " + strings.Join(declared.extraNames, ", "))
 	}

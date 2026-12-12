@@ -59,7 +59,9 @@ func TestUnknownPathsAndSuggestions(t *testing.T) {
 		{"old feature", "\n[services]\ndocker=true", "services.docker: unknown key."},
 		{"array of tables", "\n[[tools]]\nname='x'", "tools: unknown key."},
 		{"unknown leaf", "\n[machine.extra]\nname='x'", "machine.extra.name: unknown key."},
+		{"literal dots in unknown path", "\n[machine.'extra.name']\n'a.b'=1", `machine."extra.name"."a.b": unknown key.`},
 		{"mistyped table", "\n[machin]", "machin: unknown key. Did you mean machine?"},
+		{"mistyped table with leaf", "\n[machin]\nname='x'", "machin.name: unknown key. Did you mean machine?"},
 		{"mistyped developer", "\nmachine.develper='dev'", "machine.develper: unknown key. Did you mean machine.developer?"},
 		{"mistyped creation", "\nmachine.create_devloper=true", "machine.create_devloper: unknown key. Did you mean machine.create_developer?"},
 	} {

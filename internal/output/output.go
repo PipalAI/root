@@ -18,8 +18,12 @@ type Writer struct {
 
 // New enables heading color only for a terminal when noColor is false and NO_COLOR is unset.
 func New(sys system.Facts, out, stderr io.Writer, noColor bool) Writer {
-	_, disabled := sys.Getenv("NO_COLOR")
-	return Writer{out: out, stderr: stderr, color: !noColor && !disabled && sys.IsTerminal(out)}
+	w := Writer{out: out, stderr: stderr}
+	if !noColor {
+		_, disabled := sys.Getenv("NO_COLOR")
+		w.color = !disabled && sys.IsTerminal(out)
+	}
+	return w
 }
 
 // Heading writes a redacted heading with the selected terminal color.

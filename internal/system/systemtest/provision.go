@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -76,11 +75,11 @@ func (f *Fake) DevExecute(
 	return result, err
 }
 
-// ExecuteContext rejects developer-only vectors and logs the root command before dispatch.
+// ExecuteContext enforces the CLI policy when present. Direct fixture calls use scripted commands.
 func (f *Fake) ExecuteContext(
 	ctx context.Context, a []string, timeout time.Duration,
 ) (system.Result, error) {
-	if system.DevOnlyVector(a) {
+	if f.UID != 0 || system.RejectsRootVector(a) {
 		return system.Result{Code: -1}, fs.ErrPermission
 	}
 	if err := ctx.Err(); err != nil {
@@ -99,10 +98,7 @@ func (f *Fake) AcquireLock(path string) (io.Closer, error) {
 	if err := f.record("AcquireLock", path); err != nil {
 		return nil, err
 	}
-	if f.UID != 0 {
-		return nil, fs.ErrPermission
-	}
-	if err := system.TrustedDirectory(f, filepath.Dir(path), false); err != nil {
+	if err := system.CheckWrite(f, path, false); err != nil {
 		return nil, err
 	}
 	n := f.Nodes[path]
@@ -133,7 +129,7 @@ func (f *Fake) NewLog(path string) (io.WriteCloser, error) {
 	if err := f.record("NewLog", path); err != nil {
 		return nil, err
 	}
-	if err := system.TrustedDirectory(f, filepath.Dir(path), false); err != nil {
+	if err := system.CheckWrite(f, path, false); err != nil {
 		return nil, err
 	}
 	if _, ok := f.Nodes[path]; ok {

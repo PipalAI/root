@@ -4,6 +4,7 @@ package system
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,10 +66,7 @@ func (s realSystem) withQueryLog(ctx context.Context) System {
 }
 
 func (s realSystem) query(argv []string) Result {
-	ctx := s.queryCtx
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx := cmp.Or(s.queryCtx, context.Background())
 	if err := LogCommand(ctx, argv); err != nil {
 		return Result{Code: -1, Err: "could not write command log"}
 	}

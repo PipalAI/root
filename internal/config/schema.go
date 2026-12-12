@@ -33,22 +33,9 @@ func Validate(values map[string]any) (Config, error) {
 			p.add("machine.developer", "required key is missing.")
 		}
 	}
-	c.readTable(values, "", c.fields(), &p)
-	if len(p) > 0 {
-		return Config{}, p
-	}
-	return c, nil
-}
 
-type field struct {
-	name     string
-	flag     *bool
-	children []field
-}
-
-// Field order breaks ties between equally close spelling suggestions.
-func (c *Config) fields() []field {
-	return []field{
+	// Field order breaks ties between equally close spelling suggestions.
+	fields := []field{
 		{name: "schema_version"},
 		{name: "machine", children: []field{
 			{name: "developer"},
@@ -64,37 +51,44 @@ func (c *Config) fields() []field {
 		}},
 		{name: "docker", children: []field{{name: "rootless", flag: &c.DockerRootless}}},
 	}
+	c.readTable(values, "", fields, &p)
+	if len(p) > 0 {
+		return Config{}, p
+	}
+	return c, nil
+}
+
+type field struct {
+	name     string
+	flag     *bool
+	children []field
 }
 
 var bareKey = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 
-func keyPath(prefix, key string) string {
+func quoteKey(key string) string {
 	if !bareKey.MatchString(key) {
-		key = strconv.Quote(key)
+		return strconv.Quote(key)
 	}
-	if prefix == "" {
-		return key
-	}
-	return prefix + "." + key
+	return key
 }
 
 func (p *Problems) add(path, message string) {
 	*p = append(*p, path+": "+message)
 }
 
-func (c *Config) readTable(table map[string]any, parent string, fields []field, p *Problems) {
+func (c *Config) readTable(table map[string]any, prefix string, fields []field, p *Problems) {
 	for _, k := range slices.Sorted(maps.Keys(table)) {
-		path, v := keyPath(parent, k), table[k]
 		i := slices.IndexFunc(fields, func(f field) bool { return f.name == k })
 		if i < 0 {
-			unknown(path, v, suggestion(fields, parent, k), p)
+			unknown(prefix+quoteKey(k), table[k], suggestion(fields, prefix, k), p)
 			continue
 		}
-		f := fields[i]
+		f, path, v := fields[i], prefix+k, table[k]
 		switch {
 		case f.children != nil:
 			if child, ok := v.(map[string]any); ok {
-				c.readTable(child, path, f.children, p)
+				c.readTable(child, path+".", f.children, p)
 			} else {
 				p.add(path, "expected a TOML table.")
 			}
@@ -121,12 +115,15 @@ func (c *Config) readTable(table map[string]any, parent string, fields []field, 
 	}
 }
 
-func suggestion(fields []field, parent, key string) string {
+func suggestion(fields []field, prefix, key string) string {
 	hint := ""
 	best := min(3, (len(key)+1)/2)
 	for _, other := range fields {
+		if len(key) > len(other.name)+best || len(other.name) > len(key)+best {
+			continue
+		}
 		if distance := editDistance(key, other.name); distance <= best {
-			hint = " Did you mean " + keyPath(parent, other.name) + "?"
+			hint = " Did you mean " + prefix + other.name + "?"
 			best = distance - 1
 		}
 	}
@@ -137,7 +134,7 @@ func suggestion(fields []field, parent, key string) string {
 func unknown(path string, value any, hint string, problems *Problems) {
 	if table, ok := value.(map[string]any); ok && len(table) > 0 {
 		for _, key := range slices.Sorted(maps.Keys(table)) {
-			unknown(keyPath(path, key), table[key], hint, problems)
+			unknown(path+"."+quoteKey(key), table[key], hint, problems)
 		}
 		return
 	}
@@ -145,9 +142,6 @@ func unknown(path string, value any, hint string, problems *Problems) {
 }
 
 func editDistance(a, b string) int {
-	if len(a) > 2*len(b)+3 {
-		return len(a)
-	}
 	row := make([]int, len(b)+1)
 	for j := range row {
 		row[j] = j

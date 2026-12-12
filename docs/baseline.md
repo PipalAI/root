@@ -73,7 +73,7 @@ The switches admit these command vectors.
 - `sysctl -e -p /etc/sysctl.d/60-pipal-root.conf`
 - `modprobe nf_tables`
 
-`ufw`, `mkswap`, `sysctl` and `modprobe` live in `/usr/sbin` and are called by absolute path. The fixed lists in `internal/system` do not grow. Each component admits its own vectors through the same per-component predicates that [Build on Root](build-on-root.md) uses, and only for the switches that are on. Package steps reuse `dpkg-query`, `apt-get --error-on=any update` and the existing install vector.
+`ufw`, `mkswap`, `sysctl` and `modprobe` live in `/usr/sbin` and are called by absolute path. The sysctl and modules-load files declare their own follow-up commands. The baseline component uses predicates for the other optional commands. Only enabled switches contribute to the [command policy](build-on-root.md#command-admission). Package steps reuse `dpkg-query`, `apt-get --error-on=any update` and the existing install vector.
 
 ## How it was verified
 

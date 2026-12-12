@@ -49,13 +49,8 @@ func (realSystem) ReadFile(path string) ([]byte, error) {
 	return data, err
 }
 
-// Stat follows the final symlink when reading file metadata.
-func (realSystem) Stat(path string) (File, error) { return fileInfo(os.Stat(path)) }
-
-// Lstat reads the final entry's own metadata.
-func (realSystem) Lstat(path string) (File, error) { return fileInfo(os.Lstat(path)) }
-
-// Readlink returns the target as stored in the link.
+func (realSystem) Stat(path string) (File, error)       { return fileInfo(os.Stat(path)) }
+func (realSystem) Lstat(path string) (File, error)      { return fileInfo(os.Lstat(path)) }
 func (realSystem) Readlink(path string) (string, error) { return os.Readlink(path) }
 
 // Resolve returns the absolute path after evaluating symlinks.
@@ -90,14 +85,9 @@ func (realSystem) DiskUsage(path string) (uint64, error) {
 	return st.Bavail * uint64(st.Bsize), nil
 }
 
-// Users lists the accounts reported by getent.
-func (s realSystem) Users() ([]User, error) { return s.passwd() }
-
-// LookupUser resolves a login name through the host's account databases.
+func (s realSystem) Users() ([]User, error)               { return s.passwd() }
 func (s realSystem) LookupUser(name string) (User, error) { return s.oneUser(name) }
-
-// LookupUID resolves a numeric user ID through the host's account databases.
-func (s realSystem) LookupUID(uid int) (User, error) { return s.oneUser(strconv.Itoa(uid)) }
+func (s realSystem) LookupUID(uid int) (User, error)      { return s.oneUser(strconv.Itoa(uid)) }
 
 // The static binary uses getent to consult the host's account databases,
 // including login shells and NSS accounts that a cgo-free os/user can miss.

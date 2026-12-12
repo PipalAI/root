@@ -93,8 +93,7 @@ const (
 )
 
 func (r RootFile) inspect(f system.Facts) (fileMatch, string, error) {
-	if !filepath.IsAbs(r.Path) || filepath.Clean(r.Path) != r.Path ||
-		r.Path == "/" || r.mode()&^0755 != 0 {
+	if !system.ValidTarget(r.Path) || r.mode()&^0755 != 0 {
 		return exact, r.Path, fs.ErrInvalid
 	}
 	if r.Replace && len(r.Content) > system.InspectionLimit {

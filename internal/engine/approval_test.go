@@ -2,6 +2,8 @@ package engine_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -41,6 +43,19 @@ func (w *progressWriter) Write(p []byte) (int, error) {
 		w.onApply()
 	}
 	return w.Buffer.Write(p)
+}
+
+func TestApplyStopsWhenCancelledBeforePublication(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := systemtest.New()
+	file := root.OwnedFile("/etc/example/settings", "new", 0644)
+	group := []root.Component{{Name: "example", Resources: []root.Resource{file}}}
+	out := &progressWriter{onApply: cancel}
+	err := engine.Apply(ctx, s, group, output.New(s, out, out, true), func() error { return nil })
+	if !errors.Is(err, context.Canceled) || s.Nodes["/etc/example"] != nil {
+		t.Fatalf("expected cancellation before creating the file's parents, got %v and %v", err, s.Mutations())
+	}
 }
 
 func checkCreationCollision(t *testing.T, r root.Resource, path string) {

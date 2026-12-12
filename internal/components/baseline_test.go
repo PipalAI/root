@@ -256,7 +256,7 @@ func TestBaselineCommandPredicates(t *testing.T) {
 		{cfg: config.Config{}},
 		{config.Config{SSH: true}, [][]string{projection}, [][]string{reloadSSH}},
 		{config.Config{Firewall: true}, nil, [][]string{enableUFW, {"/usr/sbin/ufw", "allow", "1/tcp"}, {"/usr/sbin/ufw", "allow", "65535/tcp"}}},
-		{config.Config{Tuning: true}, nil, [][]string{mkswap, enableSwap, loadSysctl}},
+		{config.Config{Tuning: true}, nil, [][]string{mkswap, enableSwap}},
 	} {
 		c := components.All(tc.cfg)[3]
 		for _, a := range [][]string{nil, projection, sshFacts, append(slices.Clone(projection), "-t")} {

@@ -161,7 +161,8 @@ func plainKey(line string) (keyType, entry string) {
 	fields := strings.FieldsFunc(strings.TrimSuffix(line, "\r"), func(r rune) bool {
 		return r == ' ' || r == '\t'
 	})
-	if len(fields) < 2 {
+	// Even Strict base64 decoding ignores line breaks inside the encoded key.
+	if len(fields) < 2 || strings.ContainsAny(fields[1], "\r\n") {
 		return "", ""
 	}
 	keyType = fields[0]
@@ -173,24 +174,20 @@ func plainKey(line string) (keyType, entry string) {
 	if string(payload.field()) != keyType {
 		return "", ""
 	}
+	var valid bool
 	switch keyType {
 	case "ssh-ed25519", "sk-ssh-ed25519@openssh.com":
-		if len(payload.field()) != 32 {
-			return "", ""
-		}
+		valid = len(payload.field()) == 32
 	case "ssh-rsa":
-		if !positiveMPInt(payload.field()) || !positiveMPInt(payload.field()) {
-			return "", ""
-		}
+		valid = positiveMPInt(payload.field()) && positiveMPInt(payload.field())
 	case "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
 		"sk-ecdsa-sha2-nistp256@openssh.com":
-		if !payload.ecdsaKey(keyType) {
-			return "", ""
-		}
-	default:
-		return "", ""
+		valid = payload.ecdsaKey(keyType)
 	}
-	if strings.HasPrefix(keyType, "sk-") && len(payload.field()) == 0 || len(payload) != 0 {
+	if strings.HasPrefix(keyType, "sk-") {
+		valid = valid && len(payload.field()) > 0
+	}
+	if !valid || len(payload) != 0 {
 		return "", ""
 	}
 	// Comments are unnecessary and may contain identifying data.

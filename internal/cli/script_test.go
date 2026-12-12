@@ -371,6 +371,34 @@ func TestScriptPrivilegedChecksAndRunGates(t *testing.T) {
 	}
 }
 
+type changingConfigHost struct{ *systemtest.Fake }
+
+func (h changingConfigHost) AcquireLock(path string) (io.Closer, error) {
+	lock, err := h.Fake.AcquireLock(path)
+	if err == nil {
+		h.Link("/etc/current.toml", "/etc/next.toml")
+	}
+	return lock, err
+}
+
+func TestRunRechecksSelectedConfigUnderLock(t *testing.T) {
+	h := changingConfigHost{systemtest.Workbench()}
+	h.Link("/etc/current.toml", paths.Config)
+	h.File("/etc/next.toml", systemtest.Minimal+"create_developer=true\n", 0, 0644)
+	op := job("operation")
+	h.File(jobPath, op.Body, 0, 0755)
+	prior := h.File(recordPath, "2026-01-01T00:00:00Z 0\n", 0, 0644)
+	out, diag := scriptCLI(t, h, component(op), 1, "run", "demo/job", "--config", "/etc/current.toml")
+	if out != "" || !strings.Contains(diag, "configuration changed") || h.Nodes[recordPath] != prior {
+		t.Fatal(out, diag, h.Nodes[recordPath])
+	}
+	for _, c := range h.Mutations() {
+		if c.Method != "MkdirAll" && c.Method != "AcquireLock" {
+			t.Fatal("run proceeded after the configuration changed", c)
+		}
+	}
+}
+
 func TestAttemptWriteAndAuditFailures(t *testing.T) {
 	for _, method := range []string{"NewLog", "AppendLog", "WriteFileAtomic " + recordPath} {
 		f := systemtest.Workbench()

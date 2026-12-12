@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/PipalAI/pipal-root/internal/apperr"
@@ -95,14 +96,9 @@ func (o *options) positional(arg string) error {
 }
 
 func (o options) validate() error {
-	if o.config != "" {
-		switch o.command {
-		case "doctor", "plan", "apply", "status", "secret", "run":
-		default:
-			return usage("--config belongs to doctor, plan, apply, status, secret and run.")
-		}
-	}
 	switch {
+	case o.config != "" && !slices.Contains([]string{"doctor", "plan", "apply", "status", "secret", "run"}, o.command):
+		return usage("--config belongs to doctor, plan, apply, status, secret and run.")
 	case o.command == "run" && o.operand == "" && !o.help:
 		return usage("run requires COMPONENT/NAME. See pipal-root run --help.")
 	case o.command == "secret" && o.operand == "" && !o.help:

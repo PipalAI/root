@@ -3,7 +3,6 @@ package doctor
 import (
 	"errors"
 	"io/fs"
-	"path/filepath"
 	"strings"
 
 	"github.com/PipalAI/pipal-root/internal/config"
@@ -49,7 +48,7 @@ func developerLogin(s system.Facts, u system.User) Finding {
 		return Finding{developerAccount, fail,
 			"Developer shell is not suitable for login. Review the account's shell."}
 	}
-	if !filepath.IsAbs(u.Home) || filepath.Clean(u.Home) != u.Home || u.Home == "/" {
+	if !system.ValidTarget(u.Home) {
 		return Finding{developerAccount, fail, "Review the developer's configured home directory."}
 	}
 	home := s.DevQuery(u, "test", "-d", u.Home)

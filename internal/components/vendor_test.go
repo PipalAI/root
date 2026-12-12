@@ -130,14 +130,22 @@ func TestForeignSetupsAreLeftAlone(t *testing.T) {
 	}
 }
 
-func TestDockerCommandPredicate(t *testing.T) {
-	c := vendor(false, true)[1]
-	for _, a := range [][]string{modprobe, {"modprobe", "nf_tables"}, {"/usr/sbin/modprobe", "nf_tables", "x"}, {"/usr/sbin/modprobe", "overlay"}, {"apt-get", "--error-on=any", "update"}} {
-		if c.Execute(a) != slices.Equal(a, modprobe) {
-			t.Error(a)
+func TestFileCommandDeclarations(t *testing.T) {
+	cs := components.All(config.Config{Tuning: true, DockerRootless: true})
+	if cs[4].Query != nil || cs[4].Execute != nil || vendor(true, false)[0].Execute != nil {
+		t.Fatal("vendor commands should come only from file declarations")
+	}
+	var commands [][]string
+	for _, c := range cs {
+		for _, r := range c.Resources {
+			root, dev := resources.Vectors(r)
+			if len(dev) != 0 {
+				t.Fatalf("%s declared unexpected developer commands %q", r.ID(), dev)
+			}
+			commands = append(commands, root...)
 		}
 	}
-	if c.Query != nil || vendor(true, false)[1].Execute != nil || vendor(true, false)[0].Execute != nil {
-		t.Fatal("only the docker switch adds a command")
+	if len(commands) != 2 || !slices.Equal(commands[0], loadSysctl) || !slices.Equal(commands[1], modprobe) {
+		t.Fatal("unexpected root command declarations", commands)
 	}
 }

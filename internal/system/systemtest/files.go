@@ -89,14 +89,11 @@ func (f *Fake) MkdirAll(path string, mode fs.FileMode) error {
 	if err := f.record("MkdirAll", path); err != nil {
 		return err
 	}
-	if f.UID != 0 || path == "/" {
-		return fs.ErrPermission
-	}
-	if err := system.TrustedDirectory(writeFacts{f}, path, true); err != nil {
+	if err := system.CheckWrite(writeFacts{f}, path, true); err != nil {
 		return err
 	}
 	f.makeDirs(path, 0, mode)
-	return nil
+	return system.TrustedDirectory(writeFacts{f}, path, false)
 }
 
 // WriteFileAtomic creates a file or replaces an eligible fixture when requested.
@@ -104,11 +101,10 @@ func (f *Fake) WriteFileAtomic(path string, data []byte, mode fs.FileMode, repla
 	if err := f.record("WriteFileAtomic", path, strconv.FormatBool(replace)); err != nil {
 		return err
 	}
-	if f.UID != 0 || !filepath.IsAbs(path) || filepath.Clean(path) != path ||
-		path == "/" || mode&^0755 != 0 {
+	if mode&^0755 != 0 {
 		return fs.ErrPermission
 	}
-	if err := system.TrustedDirectory(writeFacts{f}, filepath.Dir(path), false); err != nil {
+	if err := system.CheckWrite(writeFacts{f}, path, false); err != nil {
 		return err
 	}
 	if n := f.Nodes[path]; n != nil {
@@ -123,20 +119,21 @@ func (f *Fake) WriteFileAtomic(path string, data []byte, mode fs.FileMode, repla
 	return nil
 }
 
-// SymlinkAtomic adds a symlink and permits an occupied destination when replace is true.
+// SymlinkAtomic creates a link to an absolute target at an unoccupied path.
 func (f *Fake) SymlinkAtomic(path, target string, replace bool) error {
 	if err := f.record("SymlinkAtomic", path, target); err != nil {
 		return err
 	}
-	dir, err := f.resolve(filepath.Dir(path), true)
-	if err != nil {
+	if replace || !filepath.IsAbs(target) {
+		return fs.ErrPermission
+	}
+	if err := system.CheckWrite(writeFacts{f}, path, false); err != nil {
 		return err
 	}
-	dest := filepath.Join(dir, filepath.Base(path))
-	if f.Nodes[dest] != nil && !replace {
+	if f.Nodes[path] != nil {
 		return fs.ErrExist
 	}
-	f.Link(dest, target)
+	f.Link(path, target)
 	return nil
 }
 
@@ -152,12 +149,10 @@ func (f *Fake) put(path string, mode fs.FileMode, uid int) *Node {
 }
 
 func (f *Fake) makeDirs(path string, uid int, mode fs.FileMode) {
-	var missing []string
-	for p := path; f.Nodes[p] == nil; p = filepath.Dir(p) {
-		missing = append(missing, p)
-	}
-	for i := len(missing) - 1; i >= 0; i-- {
-		f.Dir(missing[i], uid, mode)
+	for _, dir := range system.PathChain(path) {
+		if f.Nodes[dir] == nil {
+			f.Dir(dir, uid, mode)
+		}
 	}
 }
 
@@ -213,10 +208,8 @@ func (f *Fake) nodeInfo(path string, follow bool) (system.File, error) {
 	return f.Nodes[p].File, nil
 }
 
-type writeFacts struct {
-	// Fake supplies the host facts for internal checks during a write.
-	*Fake
-}
+// Internal write checks must not appear as separate resource inspections.
+type writeFacts struct{ *Fake }
 
-// Lstat checks the nodes directly so a write records only its own call.
+func (f writeFacts) Euid() int                              { return f.UID }
 func (f writeFacts) Lstat(path string) (system.File, error) { return f.nodeInfo(path, false) }

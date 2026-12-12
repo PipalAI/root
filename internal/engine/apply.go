@@ -69,7 +69,8 @@ func applyPending(
 			}
 			host = createOnly{s}
 		}
-		if err := w.Text("Applying " + r.ID()); err != nil {
+		// Rechecking and printing progress can both block. File writes have no context.
+		if err := errors.Join(w.Text("Applying "+r.ID()), ctx.Err()); err != nil {
 			return err
 		}
 		if err := r.Apply(ctx, host); err != nil {
@@ -79,7 +80,7 @@ func applyPending(
 			return fmt.Errorf("%s: %w. See %s", r.ID(), err, logPath)
 		}
 	}
-	return nil
+	return ctx.Err()
 }
 
 // A file can appear after the recheck, before the resource's final inspection.

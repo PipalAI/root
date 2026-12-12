@@ -19,7 +19,7 @@ func (f *Fake) DevQuery(u system.User, a ...string) system.Result {
 		return unknown
 	}
 	path := a[2]
-	p, err := f.resolve(path, false)
+	p, err := f.resolve(path, a[1] != "-L")
 	if errors.Is(err, fs.ErrNotExist) && a[0] == "test" {
 		return system.Result{Code: 1}
 	}
@@ -37,11 +37,7 @@ func (f *Fake) DevQuery(u system.User, a ...string) system.Result {
 	ok := false
 	switch a[1] {
 	case "-e":
-		ok = n.Mode&fs.ModeSymlink == 0
-		if !ok {
-			_, err := f.resolve(path, true)
-			ok = err == nil
-		}
+		ok = true
 	case "-L":
 		ok = n.Mode&fs.ModeSymlink != 0
 	case "-f":
@@ -70,7 +66,7 @@ func (f *Fake) DevRun(ctx context.Context, u system.User, stdin []byte, a ...str
 	if err := f.record("DevRun", a...); err != nil {
 		return err
 	}
-	if !system.AllowsDeveloperWrite(u, a, stdin) {
+	if !system.AllowsDeveloperWrite(u, a, stdin) || f.UID != 0 || f.Accounts[u.Name] != u {
 		return fs.ErrPermission
 	}
 	argv := append([]string{"runuser", "-u", u.Name, "--"}, a...)
@@ -78,7 +74,7 @@ func (f *Fake) DevRun(ctx context.Context, u system.User, stdin []byte, a ...str
 		return err
 	}
 	home := f.Nodes[u.Home]
-	if f.UID != 0 || f.Accounts[u.Name] != u || home == nil || home.UID != u.UID || !home.Mode.IsDir() {
+	if home == nil || home.UID != u.UID || !home.Mode.IsDir() {
 		return fs.ErrPermission
 	}
 	path := a[len(a)-1]
@@ -137,9 +133,13 @@ func (f *Fake) InstallTool(_ context.Context, tool system.Tool) error {
 	if err := f.record("InstallTool", tool.Name, tool.Version); err != nil {
 		return err
 	}
-	a, ok := system.ToolAsset(tool, strings.TrimSpace(f.Query("dpkg", "--print-architecture").Out))
-	if !ok {
-		a = tool.AMD64
+	arch := f.Query("dpkg", "--print-architecture")
+	a, ok := system.ToolAsset(tool, strings.TrimSpace(arch.Out))
+	if arch.Code != 0 || !ok {
+		return system.ErrUnsupported
+	}
+	if f.UID != 0 {
+		return fs.ErrPermission
 	}
 	for name, member := range a.Launchers {
 		path := "/usr/local/bin/" + name

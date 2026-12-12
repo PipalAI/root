@@ -41,8 +41,7 @@ func baseline(cfg config.Config) resources.Component {
 		c.Execute = func(a []string) bool {
 			return cfg.SSH && slices.Equal(a, sshReload) ||
 				cfg.Firewall && (slices.Equal(a, ufwEnable) || ufwAllow(a)) ||
-				cfg.Tuning && (slices.Equal(a, makeSwap) ||
-					slices.Equal(a, swapUnit.Then[0]) || slices.Equal(a, sysctlFile.Then[0]))
+				cfg.Tuning && (slices.Equal(a, makeSwap) || slices.Equal(a, swapUnit.Then[0]))
 		}
 	}
 	if !cfg.Tailscale {

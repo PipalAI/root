@@ -109,8 +109,7 @@ func (r homeItem) pendingAccount() string {
 
 func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 	if !filepath.IsLocal(r.path) || filepath.Clean(r.path) != r.path || r.path == "." ||
-		user.UID <= 0 || !filepath.IsAbs(user.Home) ||
-		filepath.Clean(user.Home) != user.Home || user.Home == "/" {
+		user.UID <= 0 || !system.ValidTarget(user.Home) {
 		return homeState{}, errors.New("cannot establish a safe developer home")
 	}
 	target := user.Home

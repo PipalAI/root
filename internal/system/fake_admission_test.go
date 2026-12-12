@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/PipalAI/pipal-root/internal/output"
 	"github.com/PipalAI/pipal-root/internal/system"
@@ -18,6 +19,62 @@ func TestPackageStatusRequiresCompleteInstallation(t *testing.T) {
 		f.Script(system.Result{Out: out}, "dpkg-query", "-W", "-f", system.PackageFormat, "git")
 		if installed, err := system.PackageStatus(system.NewReadOnly(f), "git"); installed || err == nil {
 			t.Errorf("accepted incomplete or mismatched package status %q", out)
+		}
+	}
+}
+
+func TestFakeToolRequiresSupportedArchitecture(t *testing.T) {
+	tool := system.Tool{Name: "example", Version: "1", Format: "raw",
+		AMD64: system.Asset{Launchers: map[string]string{"example": "example"}}}
+	for _, result := range []system.Result{{Out: "other\n"}, {Code: 1, Out: "amd64\n"}} {
+		f := systemtest.Workbench()
+		f.Script(result, "dpkg", "--print-architecture")
+		if err := f.InstallTool(t.Context(), tool); !errors.Is(err, system.ErrUnsupported) || f.Nodes["/usr/local/bin/example"] != nil {
+			t.Errorf("architecture %+v: error %v, expected refusal before publication", result, err)
+		}
+	}
+}
+
+func TestFakeSymlinkChecksDestinationAndTarget(t *testing.T) {
+	f := systemtest.New()
+	original := f.File("/bin/existing", "keep", 0, 0755)
+	f.Link("/alias", "/bin")
+	if err := f.SymlinkAtomic("/bin/existing", "/tool", true); !errors.Is(err, fs.ErrPermission) || f.Nodes["/bin/existing"] != original {
+		t.Error("permitted link replacement", err)
+	}
+	if err := f.SymlinkAtomic("/bin/new", "relative", false); !errors.Is(err, fs.ErrPermission) {
+		t.Error("permitted a relative target", err)
+	}
+	if err := f.SymlinkAtomic("/alias/tool", "/tool", false); err == nil || f.Nodes["/bin/tool"] != nil {
+		t.Error("followed a linked parent", err)
+	}
+}
+
+func TestFakeRefusesWritesWithoutRoot(t *testing.T) {
+	f := systemtest.Workbench()
+	f.UID = 1000
+	_, logErr := f.NewLog("/log")
+	_, execErr := f.ExecuteContext(t.Context(), []string{"apt-get", "--error-on=any", "update"}, time.Minute)
+	for name, err := range map[string]error{
+		"NewLog": logErr, "ExecuteContext": execErr,
+		"SymlinkAtomic": f.SymlinkAtomic("/link", "/tool", false),
+		"InstallTool":   f.InstallTool(t.Context(), system.Tool{}),
+	} {
+		if !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("non-root %s: got %v, want permission denied", name, err)
+		}
+	}
+}
+
+func TestFakeDeveloperLinkChecks(t *testing.T) {
+	f := systemtest.Ubuntu()
+	u := f.Accounts["dev"]
+	const link = "/home/dev/link"
+	f.Link(link, "target")
+	f.File("/home/dev/target", "data", u.UID, 0600)
+	for _, flag := range []string{"-L", "-e", "-s", "-f", "-O"} {
+		if r := f.DevQuery(u, "test", flag, link); r.Code != 0 {
+			t.Errorf("test %s: %+v", flag, r)
 		}
 	}
 }
@@ -46,6 +103,11 @@ func TestFakeChecksDeveloperHomeAdmission(t *testing.T) {
 			}
 		})
 	}
+	f.UID = u.UID
+	if err := f.DevRun(ctx, u, nil, "mkdir", "-p", "--", "/home/dev/projects"); !errors.Is(err, fs.ErrPermission) {
+		t.Fatal("non-root developer write", err)
+	}
+	f.UID = 0
 	if log.Len() != 0 || f.Nodes["/home/dev/projects"] != nil {
 		t.Fatal("a refused operation logged a command or created a directory")
 	}

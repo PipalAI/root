@@ -36,7 +36,7 @@ Pipal Root guards against untrusted inputs, changed downloads, redirection throu
 | `/usr/bin/systemctl enable --now swapfile.swap` | With `baseline.tuning`, turn the swap file on now and at boot | 1 minute |
 | `/usr/sbin/sysctl -e -p /etc/sysctl.d/60-pipal-root.conf` | With `baseline.tuning`, load the kernel settings | 1 minute |
 
-Components reach the host through `internal/system`. Built-ins use fixed allowlists and per-component predicates for their optional vectors. `getent -- passwd`, `tar` and `gzip` are fixed vectors built inside `internal/system`. Custom builds can declare exact root and developer vectors on resources. Root declarations admit `ExecuteContext` and developer declarations admit `DevExecute`. A developer declaration alone grants no root execution, and a root declaration alone grants no developer execution. Policy lasts for one plan, apply, status or run invocation, and a matching vector is still subject to the execution method's privilege checks. [Command admission](build-on-root.md#command-admission)
+Components reach the host through `internal/system`. Built-ins use fixed allowlists, component predicates and exact follow-up commands declared on files. `getent -- passwd`, `tar` and `gzip` are fixed vectors built inside `internal/system`. Custom builds can declare exact root and developer vectors on resources. Root declarations admit `ExecuteContext` and developer declarations admit `DevExecute`. A developer declaration alone grants no root execution, and a root declaration alone grants no developer execution. Policy lasts for one plan, apply, status or run invocation, and a matching vector is still subject to the execution method's privilege checks. [Command admission](build-on-root.md#command-admission)
 
 ## Trust checks
 
@@ -88,7 +88,7 @@ Apply copies keys only into an account it creates in the same run. It never adds
 
 - Root's settings from `sshd -T -C user=root` must show `PubkeyAuthentication yes` and `PermitRootLogin` `yes`, `prohibit-password` or `without-password`.
 - For `AuthorizedKeysFile`, Root accepts `.ssh/authorized_keys` or `.ssh/authorized_keys2`, each with at most one `/root/` or `%h/` prefix. Root's home must be root-owned and not group- or world-writable.
-- Only plain lines are copied: a supported type and a valid key. Lines with options such as `command=` or `from=` are skipped, comments are dropped, and duplicates are copied once. Types: `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, `-nistp384`, `-nistp521`, `sk-ssh-ed25519@openssh.com` and `sk-ecdsa-sha2-nistp256@openssh.com`.
+- Root copies only plain lines with a supported type and a valid key. It accepts LF and CRLF line endings and rejects carriage returns inside the encoded key. It skips lines with options such as `command=` or `from=`, drops comments and copies duplicates only once. Supported types are `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, `-nistp384`, `-nistp521`, `sk-ssh-ed25519@openssh.com` and `sk-ecdsa-sha2-nistp256@openssh.com`.
 - Key seeding runs as the developer. A single `mkdir -m 0700` must create `~/.ssh` before Root writes `authorized_keys` exclusively and sets it to `0600`. If any entry already occupies `~/.ssh`, seeding stops with manual setup instructions and leaves the entry intact. The plan shows only counts per type.
 
 ## Command log and output

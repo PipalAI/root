@@ -2,7 +2,12 @@ package resources
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -38,6 +43,67 @@ func TestPlainKeys(t *testing.T) {
 				t.Fatal("unexpected public key parsing")
 			}
 		})
+	}
+}
+
+func TestPlainKeyFields(t *testing.T) {
+	check := func(valid bool, kind string, fields ...string) {
+		t.Helper()
+		var blob []byte
+		for _, field := range append([]string{kind}, fields...) {
+			blob = binary.BigEndian.AppendUint32(blob, uint32(len(field)))
+			blob = append(blob, field...)
+		}
+		line := kind + " " + base64.StdEncoding.EncodeToString(blob)
+		typ, entry := plainKey(line)
+		if valid && (typ != kind || entry != line) || !valid && (typ != "" || entry != "") {
+			t.Fatalf("%s key with %d fields, want valid=%t", kind, len(fields), valid)
+		}
+	}
+	modulus := "\x00\x80" + strings.Repeat("\x55", 255)
+	check(true, "ssh-rsa", "\x01\x00\x01", modulus)
+	for _, invalid := range []string{"", "\x00", "\x00\x01", "\x80"} {
+		check(false, "ssh-rsa", invalid, modulus)
+		check(false, "ssh-rsa", "\x01\x00\x01", invalid)
+	}
+	const sk = "sk-ssh-ed25519@openssh.com"
+	ed := strings.Repeat("\x00", 32)
+	check(true, sk, ed, "ssh:")
+	check(false, sk, ed)
+	check(false, sk, ed, "")
+	check(false, "ssh-ed25519", ed, "extra")
+	for _, curve := range []elliptic.Curve{elliptic.P256(), elliptic.P384(), elliptic.P521()} {
+		p := curve.Params()
+		point, err := (&ecdsa.PublicKey{Curve: curve, X: p.Gx, Y: p.Gy}).Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := fmt.Sprintf("nistp%d", p.BitSize)
+		check(true, "ecdsa-sha2-"+name, name, string(point))
+		check(false, "ecdsa-sha2-"+name, "other", string(point))
+		check(false, "ecdsa-sha2-"+name, name, string(point[:len(point)-1]))
+		check(p.BitSize == 256, "sk-ecdsa-sha2-"+name+"@openssh.com", name, string(point), "ssh:")
+	}
+}
+
+func TestRootKeyLineEndings(t *testing.T) {
+	f := newAccountHost()
+	file := f.Nodes[paths.AuthorizedKeys("/root")]
+	key := systemtest.TestKey()
+	file.Data = key + "\r\n"
+	if reason := RootKeyLogin(f); reason != "" {
+		t.Fatal("valid CRLF key rejected", reason)
+	}
+	file.Data = key[:len(key)-4] + "\r" + key[len(key)-4:] + "\n"
+	if reason := RootKeyLogin(f); reason == "" {
+		t.Error("a carriage return inside the key satisfied the root login check")
+	}
+	a := Account{config.Config{Developer: "dev", CreateDeveloper: true}}
+	if err := a.Apply(t.Context(), f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Nodes[paths.AuthorizedKeys("/home/dev")] != nil {
+		t.Fatal("copied the malformed key into the new account")
 	}
 }
 
