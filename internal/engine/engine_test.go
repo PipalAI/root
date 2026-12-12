@@ -2,8 +2,6 @@ package engine_test
 
 import (
 	"bytes"
-	"context"
-	"errors"
 	"io/fs"
 	"slices"
 	"strings"
@@ -16,88 +14,78 @@ import (
 	"github.com/PipalAI/pipal-root/internal/system/systemtest"
 )
 
-// A create-only resource whose entire state is the live file.
-type file struct {
-	name        string
-	onApply     func(system.System) error
-	failInspect bool
-}
-
-func (f *file) ID() string { return "example/file:" + f.name }
-func (f *file) Inspect(s system.Facts) (bool, string, error) {
-	if _, ok := s.(system.System); ok {
-		return false, "", errors.New("inspection received mutation methods")
+func filePaths(s *systemtest.Fake, method string) []string {
+	var paths []string
+	for _, call := range s.Calls {
+		if call.Method == method {
+			paths = append(paths, call.Args[0])
+		}
 	}
-	if f.failInspect {
-		return false, "check the input", fs.ErrPermission
-	}
-	_, err := s.Lstat("/example/" + f.name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return true, "create the missing file", nil
-	}
-	return false, "preserve existing contents", err
-}
-func (f *file) Apply(_ context.Context, s system.System) error {
-	if f.onApply != nil {
-		return f.onApply(s)
-	}
-	return s.WriteFileAtomic("/example/"+f.name, []byte("new"), 0644, false)
+	return paths
 }
 
 func TestApplyFailureAndRetryFromLiveState(t *testing.T) {
-	s := systemtest.Workbench()
+	s := systemtest.New()
 	s.Dir("/example", 0, 0755)
-	a, b, c := &file{name: "a"}, &file{name: "b"}, &file{name: "c"}
+	file := func(name string) resources.RootFile {
+		return resources.RootFile{Path: "/example/" + name, Content: "new"}
+	}
+	a, b, c := file("a"), file("b"), file("c")
 	group := []resources.Component{{Name: "fixture", Resources: []resources.Resource{a, b, c}}}
 	var out bytes.Buffer
 	w := output.New(s, &out, &out, true)
 	yes := func() error { return nil }
-	s.Errors["WriteFileAtomic /example/b"] = fs.ErrPermission
-	err := engine.Apply(context.Background(), s, group, w, yes)
-	if err == nil || !strings.Contains(err.Error(), b.ID()) || s.Nodes["/example/a"] == nil || s.Nodes["/example/b"] != nil || s.Nodes["/example/c"] != nil {
+	s.Errors["WriteFileAtomic "+b.Path] = fs.ErrPermission
+	err := engine.Apply(t.Context(), s, group, w, yes)
+	if err == nil || !strings.Contains(err.Error(), b.ID()) || s.Nodes[a.Path] == nil || s.Nodes[b.Path] != nil || s.Nodes[c.Path] != nil {
 		t.Fatal(err, out.String())
 	}
 	if !strings.Contains(err.Error(), "/logs/apply-") {
 		t.Fatal("missing log location", err)
 	}
-	delete(s.Errors, "WriteFileAtomic /example/b")
-	s.File("/example/a", "changed since first apply", 0, 0644)
+	delete(s.Errors, "WriteFileAtomic "+b.Path)
+	s.File(a.Path, "changed since first apply", 0, 0644)
 	s.Calls = nil
-	if err := engine.Apply(context.Background(), s, group, w, yes); err != nil {
+	if err := engine.Apply(t.Context(), s, group, w, yes); err != nil {
 		t.Fatal(err)
 	}
-	var writes []string
-	for _, call := range s.Calls {
-		if call.Method == "WriteFileAtomic" {
-			writes = append(writes, call.Args[0])
-		}
-	}
-	if !slices.Equal(writes, []string{"/example/b", "/example/c"}) || s.Nodes["/example/a"].Data != "changed since first apply" {
+	writes := filePaths(s, "WriteFileAtomic")
+	if !slices.Equal(writes, []string{b.Path, c.Path}) || s.Nodes[a.Path].Data != "changed since first apply" {
 		t.Fatal(writes)
 	}
 }
 
 func TestApplyRechecksApprovedItemsAndStopsOnInspectionFailure(t *testing.T) {
-	s := systemtest.Workbench()
+	s := systemtest.New()
 	s.Dir("/example", 0, 0755)
-	described := &file{name: "later"}
-	first := &file{name: "first", onApply: func(s system.System) error {
-		return s.WriteFileAtomic("/example/later", []byte("supplied independently"), 0644, false)
-	}}
+	const path = "/example/later"
+	first := resources.WithID(resources.RootFile{Path: path, Content: "supplied independently"}, "first")
+	failInspect := false
+	described := resources.Unless(resources.RootFile{Path: path, Content: "new"}, func(f system.Facts) (string, error) {
+		if _, ok := f.(system.System); ok {
+			t.Fatal("inspection received mutation methods")
+		}
+		if failInspect {
+			return "check the input", fs.ErrPermission
+		}
+		return "", nil
+	})
 	group := []resources.Component{{Name: "one", Resources: []resources.Resource{first}}, {Name: "two", Resources: []resources.Resource{described}}}
 	var out bytes.Buffer
 	w := output.New(s, &out, &out, true)
 	called := false
-	if err := engine.Apply(context.Background(), s, group, w, func() error { called = true; return nil }); err != nil || !called {
+	confirm := func() error { called = true; return nil }
+	if err := engine.Apply(t.Context(), s, group, w, confirm); err != nil || !called {
 		t.Fatal(err)
 	}
-	if s.Nodes["/example/later"].Data != "supplied independently" || strings.Contains(out.String(), "Applying "+described.ID()) {
+	if s.Nodes[path].Data != "supplied independently" || strings.Contains(out.String(), "Applying "+described.ID()) {
 		t.Fatal(out.String())
 	}
 	called = false
 	s.Calls = nil
-	described.failInspect = true
-	err := engine.Apply(context.Background(), s, group, w, func() error { called = true; return nil })
+	delete(s.Nodes, path)
+	failInspect = true
+	err := engine.Apply(t.Context(), s, group, w, confirm)
 	if err == nil || !strings.Contains(err.Error(), described.ID()) || !strings.Contains(out.String(), "check the input") || called {
 		t.Fatal(err, out.String())
 	}

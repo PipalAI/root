@@ -16,7 +16,7 @@ import (
 // DeveloperItem declares a path relative to the developer's home. A nil content pointer
 // requests a directory. A non-nil pointer supplies the bytes for a new file.
 func DeveloperItem(id, dev, path string, content *string) resources.Resource {
-	r := homeItem{developer: dev, path: path}
+	r := homeItem{developer: dev, path: path, kind: homeDirectory}
 	if content != nil {
 		r.kind, r.seed = homeFile, *content
 	}
@@ -29,10 +29,11 @@ var lazyvimStarter embed.FS
 type homeKind uint8
 
 const (
-	homeDirectory homeKind = iota
+	keep homeKind = iota
+	homeDirectory
 	homeFile
 	homeStarter
-	homePATH
+	homePATH // Edit an existing .bashrc. A missing one is a homeFile creation.
 )
 
 type homeItem struct {
@@ -70,7 +71,7 @@ func (r homeItem) Apply(ctx context.Context, s system.System) error {
 		return err
 	}
 	target := filepath.Join(user.Home, r.path)
-	switch r.kind {
+	switch state.action {
 	case homeDirectory:
 		return s.DevRun(ctx, user, nil, "mkdir", "-p", "--", target)
 	case homeFile:
@@ -79,29 +80,18 @@ func (r homeItem) Apply(ctx context.Context, s system.System) error {
 				return err
 			}
 		}
-		return writeNewDeveloperFile(ctx, s, user, target, []byte(r.seed))
+		return writeNewDeveloperFile(ctx, s, user, target, []byte(state.content))
 	case homeStarter:
 		return seedLazyVim(ctx, s, user, target)
 	case homePATH:
-		if state.action == create {
-			return writeNewDeveloperFile(ctx, s, user, target, []byte(pathBlock))
-		}
 		return r.editPATH(ctx, s, user, target, state.content)
 	}
 	return errors.New("unknown developer resource")
 }
 
-type homeAction uint8
-
-const (
-	keep homeAction = iota
-	create
-	prepend
-)
-
 type homeState struct {
-	action  homeAction
-	content string
+	action  homeKind
+	content string // New file bytes or the original .bashrc to recheck before editing.
 	message string
 }
 
@@ -124,27 +114,27 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 		return homeState{}, errors.New("cannot establish a safe developer home")
 	}
 	target := user.Home
-	for _, part := range strings.Split(r.path, "/") {
-		if linked, err := developerTest(f, user, "-L", target); err != nil {
-			return homeState{}, r.pathError()
+	for part := range strings.SplitSeq(r.path, "/") {
+		if linked, err := r.testAny(f, user, target, "-L"); err != nil {
+			return homeState{}, err
 		} else if linked {
 			return r.unsafeParent()
 		}
-		dir, err := developerTest(f, user, "-d", target)
+		dir, err := r.testAny(f, user, target, "-d")
 		if err != nil {
-			return homeState{}, r.pathError()
+			return homeState{}, err
 		}
 		if !dir {
-			occupied, err := developerTest(f, user, "-e", target)
+			occupied, err := r.testAny(f, user, target, "-e")
 			if err != nil {
-				return homeState{}, r.pathError()
+				return homeState{}, err
 			}
 			if occupied || target == user.Home {
 				return r.unsafeParent()
 			}
 			return r.create()
 		}
-		if ok, err := developerTest(f, user, "-x", target); err != nil || !ok {
+		if ok, err := r.testAny(f, user, target, "-x"); err != nil || !ok {
 			return homeState{}, r.pathError()
 		}
 		target = filepath.Join(target, part)
@@ -152,9 +142,9 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 	if r.kind == homePATH {
 		return r.inspectPATH(f, user, target)
 	}
-	exists, err := developerOccupied(f, user, target)
+	exists, err := r.testAny(f, user, target, "-L", "-e")
 	if err != nil {
-		return homeState{}, r.pathError()
+		return homeState{}, err
 	}
 	if exists {
 		return homeState{message: "~/" + r.path + " is present; left unchanged."}, nil
@@ -163,7 +153,7 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 }
 
 func (r homeItem) create() (homeState, error) {
-	return homeState{action: create, message: r.createMessage() + "."}, nil
+	return homeState{action: r.kind, content: r.seed, message: r.createMessage() + "."}, nil
 }
 
 func (r homeItem) unsafeParent() (homeState, error) {
@@ -174,22 +164,17 @@ func (r homeItem) unsafeParent() (homeState, error) {
 		" left unchanged because a parent is not a real directory."}, nil
 }
 
-func developerTest(f system.Facts, user system.User, flag, target string) (bool, error) {
-	result := f.DevQuery(user, "test", flag, target)
-	if result.Code == 0 {
-		return true, nil
+func (r homeItem) testAny(f system.Facts, user system.User, target string, flags ...string) (bool, error) {
+	for _, flag := range flags {
+		result := f.DevQuery(user, "test", flag, target)
+		if result.Code == 0 {
+			return true, nil
+		}
+		if result.Code != 1 || result.Err != "" {
+			return false, r.pathError()
+		}
 	}
-	if result.Code == 1 && result.Err == "" {
-		return false, nil
-	}
-	return false, errors.New("developer test failed")
-}
-
-func developerOccupied(f system.Facts, user system.User, target string) (bool, error) {
-	if linked, err := developerTest(f, user, "-L", target); linked || err != nil {
-		return linked, err
-	}
-	return developerTest(f, user, "-e", target)
+	return false, nil
 }
 
 func (r homeItem) pathError() error {
@@ -211,7 +196,7 @@ func seedLazyVim(ctx context.Context, s system.System, user system.User, target 
 		if err != nil {
 			return err
 		}
-		rel := strings.TrimPrefix(strings.TrimPrefix(p, "lazyvim"), "/")
+		_, rel, _ := strings.Cut(p, "/")
 		dest := filepath.Join(target, rel)
 		if entry.IsDir() {
 			return s.DevRun(ctx, user, nil, "mkdir", "-p", "--", dest)

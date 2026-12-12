@@ -33,20 +33,37 @@ func Validate(values map[string]any) (Config, error) {
 			p.add("machine.developer", "required key is missing.")
 		}
 	}
-	c.readTable(values, "", &p)
+	c.readTable(values, "", c.fields(), &p)
 	if len(p) > 0 {
 		return Config{}, p
 	}
 	return c, nil
 }
 
-var fields = map[string][]string{
-	"":         {"schema_version", "machine", "shell", "agents", "baseline", "docker"},
-	"machine":  {"developer", "create_developer"},
-	"shell":    {"path_block"},
-	"agents":   {"codex"},
-	"baseline": {"ssh", "firewall", "tuning", "tailscale"},
-	"docker":   {"rootless"},
+type field struct {
+	name     string
+	flag     *bool
+	children []field
+}
+
+// Field order breaks ties between equally close spelling suggestions.
+func (c *Config) fields() []field {
+	return []field{
+		{name: "schema_version"},
+		{name: "machine", children: []field{
+			{name: "developer"},
+			{name: "create_developer", flag: &c.CreateDeveloper},
+		}},
+		{name: "shell", children: []field{{name: "path_block", flag: &c.PathBlock}}},
+		{name: "agents", children: []field{{name: "codex", flag: &c.Codex}}},
+		{name: "baseline", children: []field{
+			{name: "ssh", flag: &c.SSH},
+			{name: "firewall", flag: &c.Firewall},
+			{name: "tuning", flag: &c.Tuning},
+			{name: "tailscale", flag: &c.Tailscale},
+		}},
+		{name: "docker", children: []field{{name: "rootless", flag: &c.DockerRootless}}},
+	}
 }
 
 var bareKey = regexp.MustCompile("^[A-Za-z0-9_-]+$")
@@ -65,74 +82,51 @@ func (p *Problems) add(path, message string) {
 	*p = append(*p, path+": "+message)
 }
 
-func (c *Config) readTable(table map[string]any, parent string, p *Problems) {
+func (c *Config) readTable(table map[string]any, parent string, fields []field, p *Problems) {
 	for _, k := range slices.Sorted(maps.Keys(table)) {
-		path := keyPath(parent, k)
-		v := table[k]
-		if !slices.Contains(fields[parent], k) {
-			unknown(path, v, suggestion(parent, k), p)
+		path, v := keyPath(parent, k), table[k]
+		i := slices.IndexFunc(fields, func(f field) bool { return f.name == k })
+		if i < 0 {
+			unknown(path, v, suggestion(fields, parent, k), p)
 			continue
 		}
-		if _, tableKey := fields[path]; tableKey {
+		f := fields[i]
+		switch {
+		case f.children != nil:
 			if child, ok := v.(map[string]any); ok {
-				c.readTable(child, path, p)
+				c.readTable(child, path, f.children, p)
 			} else {
 				p.add(path, "expected a TOML table.")
 			}
-			continue
-		}
-		c.readValue(path, v, p)
-	}
-}
-
-func (c *Config) readValue(path string, v any, p *Problems) {
-	switch path {
-	case "schema_version":
-		if n, ok := v.(int64); !ok || n != version.ConfigSchemaVersion {
-			p.add(path, fmt.Sprintf("expected integer %d.", version.ConfigSchemaVersion))
-		}
-	case "machine.developer":
-		name, ok := v.(string)
-		if !ok {
-			p.add(path, "expected a string.")
-		} else if err := DeveloperName(name); err != nil {
-			*p = append(*p, err.Error())
-		} else {
-			c.Developer = name
-		}
-	default:
-		b, ok := v.(bool)
-		if !ok {
-			p.add(path, "expected a boolean.")
-			return
-		}
-		switch path {
-		case "machine.create_developer":
-			c.CreateDeveloper = b
-		case "shell.path_block":
-			c.PathBlock = b
-		case "agents.codex":
-			c.Codex = b
-		case "baseline.ssh":
-			c.SSH = b
-		case "baseline.firewall":
-			c.Firewall = b
-		case "baseline.tuning":
-			c.Tuning = b
-		case "baseline.tailscale":
-			c.Tailscale = b
-		case "docker.rootless":
-			c.DockerRootless = b
+		case f.flag != nil:
+			if b, ok := v.(bool); ok {
+				*f.flag = b
+			} else {
+				p.add(path, "expected a boolean.")
+			}
+		case path == "schema_version":
+			if n, ok := v.(int64); !ok || n != version.ConfigSchemaVersion {
+				p.add(path, fmt.Sprintf("expected integer %d.", version.ConfigSchemaVersion))
+			}
+		case path == "machine.developer":
+			name, ok := v.(string)
+			if !ok {
+				p.add(path, "expected a string.")
+			} else if err := DeveloperName(name); err != nil {
+				*p = append(*p, err.Error())
+			} else {
+				c.Developer = name
+			}
 		}
 	}
 }
 
-func suggestion(parent, key string) string {
+func suggestion(fields []field, parent, key string) string {
 	hint := ""
 	best := min(3, (len(key)+1)/2)
-	for _, other := range fields[parent] {
-		if distance := editDistance(key, other); distance <= best {
-			hint = " Did you mean " + keyPath(parent, other) + "?"
+	for _, other := range fields {
+		if distance := editDistance(key, other.name); distance <= best {
+			hint = " Did you mean " + keyPath(parent, other.name) + "?"
 			best = distance - 1
 		}
 	}

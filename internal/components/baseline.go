@@ -258,7 +258,7 @@ func foreignTailscale(f system.Facts) (string, error) {
 	if reason != "" || err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return reason, err
 	}
-	installed, _, err := system.PackageStatus(f, "tailscale")
+	installed, err := system.PackageStatus(f, "tailscale")
 	if err != nil || sourcePresent || !installed && !exists(f, "/etc/apt/sources.list.d/tailscale.list") {
 		return "", err
 	}

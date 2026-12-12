@@ -2,7 +2,6 @@ package resources
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -81,9 +80,7 @@ func TestRootKeySourcePrefixes(t *testing.T) {
 				source := tc.prefix + ".ssh/" + file
 				f.Script(system.Result{Out: "permitrootlogin yes\npubkeyauthentication yes\nauthorizedkeysfile " + source + "\n"}, rootSSHQuery...)
 				reason := RootKeyLogin(f)
-				read := slices.ContainsFunc(f.Calls, func(c systemtest.Call) bool {
-					return c.Method == "ReadFile" && slices.Contains(c.Args, path)
-				})
+				read := calledWith(f, "ReadFile", path)
 				if (reason == "") != tc.allowed || read != tc.allowed || len(f.Mutations()) != 0 {
 					t.Fatalf("source %q: reason %q, stock file read %t, mutations %d", source, reason, read, len(f.Mutations()))
 				}
@@ -107,7 +104,7 @@ func TestInitialKeysWrittenOnce(t *testing.T) {
 		}
 
 		var log bytes.Buffer
-		ctx := system.WithCommandLog(context.Background(), output.CommandLog(&log))
+		ctx := system.WithCommandLog(t.Context(), output.CommandLog(&log))
 		err = a.Apply(ctx, f)
 		if !strings.Contains(log.String(), "useradd") || strings.Contains(log.String(), key) ||
 			strings.Contains(log.String(), "private-comment") {
@@ -130,35 +127,38 @@ func TestInitialKeysWrittenOnce(t *testing.T) {
 }
 
 func TestUnknownOrUnsafeRootSourceSkipsInitialKeys(t *testing.T) {
+	const manual = "effective SSH key source"
 	for _, tc := range []struct {
-		name string
-		edit func(*systemtest.Fake)
+		name, guidance string
+		edit           func(*systemtest.Fake)
 	}{
-		{"PermitRootLogin no", func(f *systemtest.Fake) {
+		{"absent directory", "Root has no .ssh directory. For the default key file", func(f *systemtest.Fake) {
+			delete(f.Nodes, paths.AuthorizedKeys("/root"))
+			delete(f.Nodes, "/root/.ssh")
+		}},
+		{"PermitRootLogin no", manual, func(f *systemtest.Fake) {
 			f.Script(system.Result{Out: "permitrootlogin no\npubkeyauthentication yes\nauthorizedkeysfile .ssh/authorized_keys\n"}, rootSSHQuery...)
 		}},
-		{"unknown settings", func(f *systemtest.Fake) { f.Script(system.Result{Code: 1}, rootSSHQuery...) }},
-		{"nonstandard source", func(f *systemtest.Fake) {
+		{"unknown settings", manual, func(f *systemtest.Fake) { f.Script(system.Result{Code: 1}, rootSSHQuery...) }},
+		{"nonstandard source", manual, func(f *systemtest.Fake) {
 			f.Script(system.Result{Out: "permitrootlogin yes\npubkeyauthentication yes\nauthorizedkeysfile /etc/ssh/keys\n"}, rootSSHQuery...)
 		}},
-		{"symlink source", func(f *systemtest.Fake) { f.Link(paths.AuthorizedKeys("/root"), "/tmp/other") }},
-		{"writable source", func(f *systemtest.Fake) { f.Nodes[paths.AuthorizedKeys("/root")].Mode = 0666 }},
+		{"symlink source", manual, func(f *systemtest.Fake) { f.Link(paths.AuthorizedKeys("/root"), "/tmp/other") }},
+		{"writable source", manual, func(f *systemtest.Fake) { f.Nodes[paths.AuthorizedKeys("/root")].Mode = 0666 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newAccountHost()
 			tc.edit(f)
 			a := Account{config.Config{Developer: "dev", CreateDeveloper: true}}
 			missing, message, err := a.Inspect(f)
-			if err != nil || !missing || !strings.Contains(message, "effective SSH key source") {
+			if err != nil || !missing || !strings.Contains(message, tc.guidance) || len(f.Mutations()) != 0 {
 				t.Fatal("expected manual SSH guidance")
 			}
-			if err := a.Apply(context.Background(), f); err != nil || f.Nodes[paths.AuthorizedKeys("/home/dev")] != nil {
+			if err := a.Apply(t.Context(), f); err != nil || f.Nodes[paths.AuthorizedKeys("/home/dev")] != nil {
 				t.Fatal("account should be created without initial keys")
 			}
-			for _, call := range f.Calls {
-				if call.Method == "ReadFile" && slices.Contains(call.Args, paths.AuthorizedKeys("/root")) {
-					t.Fatal("unsafe or unknown key source was read")
-				}
+			if calledWith(f, "ReadFile", paths.AuthorizedKeys("/root")) {
+				t.Fatal("unsafe or unknown key source was read")
 			}
 		})
 	}

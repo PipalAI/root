@@ -35,27 +35,27 @@ func (r homeItem) inspectPATH(f system.Facts, user system.User, target string) (
 	if !filepath.IsAbs(user.Shell) || filepath.Base(user.Shell) != "bash" {
 		return manualPATH("the developer login shell is not Bash")
 	}
-	if linked, err := developerTest(f, user, "-L", target); err != nil {
-		return homeState{}, r.pathError()
+	if linked, err := r.testAny(f, user, target, "-L"); err != nil {
+		return homeState{}, err
 	} else if linked {
 		return manualPATH("it is a symbolic link")
 	}
-	exists, err := developerTest(f, user, "-e", target)
+	exists, err := r.testAny(f, user, target, "-e")
 	if err != nil {
-		return homeState{}, r.pathError()
+		return homeState{}, err
 	}
 	if !exists {
 		message := r.createMessage() + " with the PATH block. If a suitable file appears first, " +
 			"prepend the block and set its mode to 0600.\n" + pathBlock
-		return homeState{action: create, message: message}, nil
+		return homeState{action: homeFile, content: pathBlock, message: message}, nil
 	}
-	if regular, err := developerTest(f, user, "-f", target); err != nil {
-		return homeState{}, r.pathError()
+	if regular, err := r.testAny(f, user, target, "-f"); err != nil {
+		return homeState{}, err
 	} else if !regular {
 		return manualPATH("it is not a regular file")
 	}
-	if owned, err := developerTest(f, user, "-O", target); err != nil {
-		return homeState{}, r.pathError()
+	if owned, err := r.testAny(f, user, target, "-O"); err != nil {
+		return homeState{}, err
 	} else if !owned {
 		return manualPATH("the developer does not own it")
 	}
@@ -71,7 +71,7 @@ func (r homeItem) inspectPATH(f system.Facts, user system.User, target string) (
 		return homeState{message: "PATH block is present at the top of ~/.bashrc."}, nil
 	}
 	return homeState{
-		action: prepend, content: cat.Out,
+		action: homePATH, content: cat.Out,
 		message: "Prepend the PATH block to ~/.bashrc and publish it with mode 0600.\n" + pathBlock,
 	}, nil
 }
@@ -97,7 +97,7 @@ func (r homeItem) editPATH(
 	if err != nil {
 		return stageError(err)
 	}
-	if current.action != prepend || current.content != original {
+	if current.action != homePATH || current.content != original {
 		return stageError(errors.New("~/.bashrc changed before publication"))
 	}
 	if err := s.DevRun(ctx, user, nil, "mv", "-T", "--", temp, target); err != nil {

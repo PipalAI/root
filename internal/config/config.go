@@ -38,8 +38,7 @@ type Config struct {
 func Parse(data []byte) (Config, error) {
 	var values map[string]any
 	if err := toml.Unmarshal(data, &values); err != nil {
-		var syntax toml.ParseError
-		if errors.As(err, &syntax) {
+		if syntax, ok := errors.AsType[toml.ParseError](err); ok {
 			return Config{}, Problems{fmt.Sprintf("config: invalid TOML at line %d.", syntax.Position.Line)}
 		}
 		return Config{}, Problems{"config: invalid TOML."}

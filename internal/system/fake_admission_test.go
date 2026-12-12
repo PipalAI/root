@@ -12,6 +12,16 @@ import (
 	"github.com/PipalAI/pipal-root/internal/system/systemtest"
 )
 
+func TestPackageStatusRequiresCompleteInstallation(t *testing.T) {
+	f := systemtest.New()
+	for _, out := range []string{"git\tii \t\n", "git\tiU \t1\n", "git\tiiR\t1\n", "other\tii \t1\n"} {
+		f.Script(system.Result{Out: out}, "dpkg-query", "-W", "-f", system.PackageFormat, "git")
+		if installed, err := system.PackageStatus(system.NewReadOnly(f), "git"); installed || err == nil {
+			t.Errorf("accepted incomplete or mismatched package status %q", out)
+		}
+	}
+}
+
 func TestFakeChecksDeveloperHomeAdmission(t *testing.T) {
 	f := systemtest.New()
 	f.Account("dev", 1000, "/home/dev", "/bin/bash")
@@ -65,5 +75,28 @@ func TestInitialSSHDirectoryReservationFake(t *testing.T) {
 	}
 	if n := f.Nodes[dir]; n == nil || n.Mode != fs.ModeDir|0750 || f.Nodes[dir+"/authorized_keys"] != nil {
 		t.Fatal("expected the occupied directory to retain its mode and the key path to remain absent")
+	}
+}
+
+func TestFakeLockRequiresRootOwnerGroupAndSingleLink(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		caller, owner, gid int
+		links              uint64
+	}{
+		{"non-root caller", 1000, 0, 0, 1},
+		{"non-root owner", 0, 1000, 0, 1},
+		{"non-root group", 0, 0, 1000, 1},
+		{"two links", 0, 0, 0, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := systemtest.New()
+			f.UID = tc.caller
+			n := f.File("/lock", "", tc.owner, 0600)
+			n.GID, n.Links = tc.gid, tc.links
+			if _, err := f.AcquireLock("/lock"); !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("got %v, want permission denied", err)
+			}
+		})
 	}
 }

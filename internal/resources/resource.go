@@ -5,7 +5,6 @@ package resources
 
 import (
 	"context"
-	"slices"
 
 	"github.com/PipalAI/pipal-root/internal/system"
 )
@@ -40,36 +39,32 @@ type Inspection struct {
 	Pending bool
 	// Attention marks a status row for a script that needs attention without an apply change.
 	Attention bool
+	// CreateOnly forbids replacing files when an owned file or script planned no replacement.
+	CreateOnly bool
 	// Message explains the inspection result or failure.
 	Message string
 }
 
 // Describe inspects a resource and reports its plan or status state in a single result.
 func Describe(r Resource, f system.Facts) (Inspection, error) {
-	if script, ok := r.(*Script); ok {
-		return script.describe(f)
+	switch item := r.(type) {
+	case identified:
+		return Describe(item.Resource, f)
+	case skipped:
+		if reason, err := item.skip(f); reason != "" || err != nil {
+			return Inspection{Message: reason}, err
+		}
+		return Describe(item.Resource, f)
+	case RootFile:
+		state, detail, err := item.inspect(f)
+		return Inspection{Pending: state == absent || state == drift, CreateOnly: state == absent, Message: detail}, err
+	case *RootFile:
+		return Describe(*item, f)
+	case *Script:
+		return item.describe(f)
 	}
 	pending, message, err := r.Inspect(f)
 	return Inspection{Pending: pending, Message: message}, err
-}
-
-// Replaces reports whether a declared file would replace an existing file in this row.
-func Replaces(r Resource, f system.Facts) bool {
-	switch item := r.(type) {
-	case identified:
-		return Replaces(item.Resource, f)
-	case skipped:
-		reason, err := item.skip(f)
-		return reason == "" && err == nil && Replaces(item.Resource, f)
-	case RootFile:
-		state, _, _ := item.inspect(f)
-		return state == drift
-	case *RootFile:
-		return item != nil && Replaces(*item, f)
-	case *Script:
-		return item != nil && item.scriptBinding != nil && slices.ContainsFunc(item.files, func(file RootFile) bool { return Replaces(file, f) })
-	}
-	return false
 }
 
 // WithID changes a resource's plan ID and forwards its operations and command declarations.
@@ -112,10 +107,8 @@ type skipped struct {
 
 // Inspect checks the guard before inspecting the wrapped resource.
 func (r skipped) Inspect(f system.Facts) (bool, string, error) {
-	if reason, err := r.skip(f); reason != "" || err != nil {
-		return false, reason, err
-	}
-	return r.Resource.Inspect(f)
+	result, err := Describe(r, f)
+	return result.Pending || result.Attention, result.Message, err
 }
 
 // Vectors preserves the wrapped resource's declarations even when the guard skips the item.

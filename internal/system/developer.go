@@ -92,7 +92,7 @@ func developerArgv(u User, argv []string, asRoot bool) []string {
 		"XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(u.UID),
 	}
 	if asRoot {
-		env = append([]string{"/usr/sbin/runuser", "-u", u.Name, "--"}, env...)
+		return slices.Concat([]string{"/usr/sbin/runuser", "-u", u.Name, "--"}, env, argv)
 	}
 	return append(env, argv...)
 }

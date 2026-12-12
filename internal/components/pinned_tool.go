@@ -29,49 +29,48 @@ func (r pinnedTool) ID() string { return "workbench/tool:" + r.Name }
 // Inspect recognizes managed launchers, preserves foreign launchers and reports partial installs.
 func (r pinnedTool) Inspect(f system.Facts) (bool, string, error) {
 	arch := f.Query("dpkg", "--print-architecture")
-	architecture := strings.TrimSpace(arch.Out)
-	asset := r.AMD64
-	switch {
-	case arch.Code != 0:
+	if arch.Code != 0 {
 		return false, "", errors.New("cannot determine target architecture")
-	case architecture == "arm64":
-		asset = r.ARM64
-	case architecture != "amd64":
+	}
+	architecture := strings.TrimSpace(arch.Out)
+	asset, ok := system.ToolAsset(r.Tool, architecture)
+	if !ok {
 		return false, "", errors.New("unsupported target architecture for workbench")
 	}
-	if len(asset.Launchers) == 0 {
+	launchers := slices.Sorted(maps.Keys(asset.Launchers))
+	if len(launchers) == 0 {
 		return false, "", fmt.Errorf("tool %s has no launchers for %s", r.Name, architecture)
 	}
 
 	dir := filepath.Join(toolRoot, r.Name+"-"+r.Version)
-	var launchers, foreign, installed []string
-	for _, name := range slices.Sorted(maps.Keys(asset.Launchers)) {
-		launcher := filepath.Join("/usr/local/bin", name)
-		launchers = append(launchers, launcher)
-		target, err := managedLauncherTarget(f, launcher)
+	var foreign, installed int
+	for i, name := range launchers {
+		launchers[i] = filepath.Join("/usr/local/bin", name)
+		target, err := managedLauncherTarget(f, launchers[i])
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
 			return false, "", err
 		case target == "":
-			foreign = append(foreign, launcher)
+			foreign++
 		default:
-			installed = append(installed, launcher+" points to "+target)
+			installed++
+			launchers[i] += " points to " + target
 		}
 	}
 
-	if len(foreign) == len(launchers) {
-		return false, strings.Join(foreign, ", ") + " is present, not installed by Root.", nil
+	if foreign == len(launchers) {
+		return false, strings.Join(launchers, ", ") + " is present, not installed by Root.", nil
 	}
-	if len(installed) == len(launchers) {
-		return false, strings.Join(installed, ", ") + ".", nil
+	if installed == len(launchers) {
+		return false, strings.Join(launchers, ", ") + ".", nil
 	}
 	info, err := f.Lstat(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, "", fmt.Errorf("cannot inspect managed installation at %s", dir)
 	}
-	if len(foreign) > 0 || len(installed) > 0 {
+	if foreign > 0 || installed > 0 {
 		return false, "", fmt.Errorf("partial launcher layout for %s", dir)
 	}
 	if err == nil {

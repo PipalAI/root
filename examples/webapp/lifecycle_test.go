@@ -22,9 +22,11 @@ const (
 
 func webHost() *testsupport.Fake {
 	f := testsupport.Ubuntu()
-	for _, name := range []string{"git", "curl", "ca-certificates", "jq", "unzip", "ripgrep", "fd-find", "fzf", "neovim", "gcc", "g++", "make", "postgresql", "redis-server"} {
+	for _, name := range []string{"git", "curl", "ca-certificates", "jq", "unzip", "ripgrep", "fd-find", "fzf", "neovim", "gcc", "g++", "make"} {
 		f.Package(name, "1")
 	}
+	f.Package("postgresql", "")
+	f.Package("redis-server", "")
 	f.Dir("/var/lib", 0, 0755)
 	f.File("/usr/bin/fdfind", "", 0, 0755)
 	f.Link("/usr/local/bin/fd", "/usr/bin/fdfind")
@@ -47,9 +49,19 @@ func TestWebappLifecycle(t *testing.T) {
 	f.Script(root.Result{Code: 1}, secretCheck)
 	f.Script(root.Result{}, healthCheck)
 	gitRuns, echoRuns, reloads, echoExit := 0, 0, 0, 0
+	apt := [][]string{
+		{"apt-get", "--error-on=any", "update"},
+		{"apt-get", "install", "-o", "DPkg::Lock::Timeout=300", "--assume-yes", "--no-install-recommends", "--no-remove", "--", "postgresql", "redis-server"},
+	}
 	syntaxChecks := 0
 	f.OnExecute = func(a []string) (root.Result, error) {
 		switch {
+		case len(apt) > 0 && slices.Equal(a, apt[0]):
+			apt = apt[1:]
+			if a[1] == "install" {
+				f.Package("postgresql", "1")
+				f.Package("redis-server", "1")
+			}
 		case slices.Equal(a, []string{"/usr/bin/dash", "-n", helperPath}):
 			syntaxChecks++
 			if helper := f.Nodes[helperPath]; helper == nil || helper.Mode != 0755 {
@@ -70,7 +82,8 @@ func TestWebappLifecycle(t *testing.T) {
 			echoRuns++
 			return root.Result{Code: echoExit}, nil
 		}
-		if !slices.Equal(a, []string{gitAction}) || f.Nodes["/home/dev/projects/webapp"] == nil {
+		home := f.Nodes["/home/dev/projects/webapp"]
+		if !slices.Equal(a, []string{gitAction}) || home == nil || home.UID != 1000 || !home.Mode.IsDir() {
 			t.Fatal("unexpected developer action", a)
 		}
 		gitRuns++
@@ -117,9 +130,15 @@ func TestWebappLifecycle(t *testing.T) {
 	}
 	for _, command := range []string{"plan", "status"} {
 		report := run(10, command, "--exit-code")
-		requireInOrder(t, report, "webapp/git-init", "Create "+helperPath, "webapp/echo", "webapp/health", "webapp/secret-ready", "Create "+unitPath, "Create "+timerPath)
+		requireInOrder(t, report, "pending  webapp/apt-packages", "pending  webapp/root-file:/etc/webapp.conf",
+			"pending  webapp/dev-dir:projects/webapp", "webapp/git-init", "Create "+helperPath, "webapp/echo", "webapp/health", "webapp/secret-ready", "Create "+unitPath, "Create "+timerPath)
 	}
 	run(0, "apply", "--yes")
+	config := f.Nodes["/etc/webapp.conf"]
+	if len(apt) != 0 || config == nil || !config.RootOwnedFile() || config.Mode != 0644 || config.Data != "mode=dev\n" {
+		t.Fatal("incomplete bootstrap", apt, config)
+	}
+	config.Data = "operator content\n"
 	if helper := f.Nodes[helperPath]; helper == nil || helper.Mode != 0755 || !helper.RootOwnedFile() ||
 		f.Nodes[gitHead] == nil || gitRuns != 1 || echoRuns != 0 || reloads != 2 || syntaxChecks != 1 {
 		t.Fatal("apply without a secret did not converge the unguarded resources")
@@ -147,6 +166,9 @@ func TestWebappLifecycle(t *testing.T) {
 	run(0, "plan", "--exit-code")
 	run(0, "apply", "--yes")
 	requireInOrder(t, run(10, "status", "--exit-code"), "webapp/echo", "exit=7")
+	if f.Nodes["/etc/webapp.conf"] != config || config.Data != "operator content\n" {
+		t.Fatal("apply replaced an existing configuration")
+	}
 	if gitRuns != 1 || echoRuns != 1 || reloads != 2 || syntaxChecks != 1 {
 		t.Fatal("converged apply reran actions", gitRuns, echoRuns, reloads, syntaxChecks)
 	}

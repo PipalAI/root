@@ -184,4 +184,25 @@ func TestReadOnlyBoundary(t *testing.T) {
 	if r := ro.DevQuery(u, "test", "-d", u.Home); r.Code != 0 || len(f.Mutations()) != 0 {
 		t.Fatal(r, f.Calls)
 	}
+
+	// A declared query may pass through. An execute declaration must stay out.
+	query := []string{"/usr/bin/systemctl", "show", "--property=LoadState", "webapp.service"}
+	execute := []string{"/usr/bin/systemctl", "is-active", "webapp.service"}
+	system.SetCommands(
+		func(a []string) bool { return slices.Equal(a, query) },
+		func(a []string) bool { return slices.Equal(a, execute) },
+		nil,
+	)
+	t.Cleanup(func() { system.SetCommands(nil, nil, nil) })
+	f.Calls = nil
+	f.Script(system.Result{Out: "ready"}, query...)
+	if r := ro.Query(query...); r.Code != 0 || r.Out != "ready" {
+		t.Fatal(r)
+	}
+	if r := ro.Query(execute...); r.Code != -1 || r.Err != system.ErrReadOnly.Error() {
+		t.Fatal(r)
+	}
+	if len(f.Calls) != 1 || f.Calls[0].Method != "Query" || len(f.Mutations()) != 0 {
+		t.Fatal(f.Calls)
+	}
 }

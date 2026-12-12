@@ -1,6 +1,30 @@
 package system
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
+
+func TestPathChainIncludesRootThroughLeaf(t *testing.T) {
+	paths := []string{"/", "/etc", "/etc/pipal-root", "/etc/pipal-root/config.toml"}
+	for i, path := range paths {
+		if got := PathChain(path); !slices.Equal(got, paths[:i+1]) {
+			t.Errorf("PathChain(%q) = %q", path, got)
+		}
+	}
+}
+
+func TestToolAssetRequiresSupportedArchitecture(t *testing.T) {
+	tool := Tool{AMD64: Asset{URL: "https://example.com/amd64"}, ARM64: Asset{URL: "https://example.com/arm64"}}
+	for _, arch := range []string{"amd64", "arm64"} {
+		if asset, ok := ToolAsset(tool, arch); !ok || asset.URL != "https://example.com/"+arch {
+			t.Errorf("unexpected asset for %s", arch)
+		}
+	}
+	if _, ok := ToolAsset(tool, "other"); ok {
+		t.Error("accepted unsupported architecture")
+	}
+}
 
 func TestMutationCommandPolicy(t *testing.T) {
 	for _, a := range [][]string{

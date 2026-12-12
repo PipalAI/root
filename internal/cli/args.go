@@ -21,17 +21,8 @@ type options struct {
 }
 
 func (o options) needsInterruptContext(hasExtras bool) bool {
-	if o.help {
-		return false
-	}
-	switch o.command {
-	case "apply", "run":
-		return true
-	case "plan", "status":
-		return hasExtras
-	default:
-		return false
-	}
+	probes := hasExtras && (o.command == "plan" || o.command == "status")
+	return !o.help && (o.command == "apply" || o.command == "run" || probes)
 }
 
 func usage(message string) error {
@@ -96,13 +87,11 @@ func (o *options) positional(arg string) error {
 	if o.command != "" {
 		return usage("Unexpected positional argument. See --help.")
 	}
-	switch arg {
-	case "version", "init", "doctor", "plan", "apply", "status", "secret", "run":
-		o.command = arg
-		return nil
-	default:
+	if _, ok := commandHelp[arg]; !ok {
 		return usage("Unknown command. See pipal-root --help.")
 	}
+	o.command = arg
+	return nil
 }
 
 func (o options) validate() error {
@@ -128,11 +117,30 @@ func (o options) validate() error {
 	return nil
 }
 
+// The parser accepts exactly the commands with a help entry.
+var commandHelp = map[string]string{
+	"version": "\n\nShow the release and configuration schema version.",
+	"init": " [--developer NAME] [--print]\n\nCreate " + paths.Config +
+		". Use --print for a read-only preview.",
+	"doctor": " [--config PATH]\n\nInspect the host and report findings.",
+	"plan": " [--config PATH] [--exit-code]\n\n" +
+		"Inspect configured resources. With --exit-code, pending changes return 10.",
+	"apply": " [--config PATH] [--yes]\n\n" +
+		"Review and apply the plan as root. Use --yes for a noninteractive run.",
+	"status": " [--config PATH] [--exit-code]\n\n" +
+		"Report resources, live checks and operation attempts. " +
+		"With --exit-code, items needing attention return 10.",
+	"secret": " NAME [--config PATH]\n\n" +
+		"Store or rotate a secret as root. Redirect a protected file or pipe 1 byte to 1 MiB " +
+		"to standard input.",
+	"run": " COMPONENT/NAME [--config PATH]\n\n" +
+		"Run one installed operation as declared. Child input and output use the calling streams.",
+}
+
 func help(cmd string) string {
-	var body string
-	switch cmd {
-	case "":
-		body = `pipal-root <command> [options]
+	body := cmd + commandHelp[cmd]
+	if cmd == "" {
+		body = `<command> [options]
 
 Commands
   version   Show release and configuration schema version
@@ -143,32 +151,8 @@ Commands
   status    Inspect current resources
   secret    Store a named secret from standard input
   run       Run a compiled operation`
-	case "version":
-		body = "pipal-root version\n\nShow the release and configuration schema version."
-	case "init":
-		body = "pipal-root init [--developer NAME] [--print]\n\nCreate " + paths.Config +
-			". Use --print for a read-only preview."
-	case "doctor":
-		body = "pipal-root doctor [--config PATH]\n\nInspect the host and report findings."
-	case "run":
-		body = "pipal-root run COMPONENT/NAME [--config PATH]\n\n" +
-			"Run one installed operation as declared. Child input and output use the calling streams."
-	case "status":
-		body = "pipal-root status [--config PATH] [--exit-code]\n\n" +
-			"Report resources, live checks and operation attempts. " +
-			"With --exit-code, items needing attention return 10."
-	case "plan":
-		body = "pipal-root plan [--config PATH] [--exit-code]\n\n" +
-			"Inspect configured resources. With --exit-code, pending changes return 10."
-	case "apply":
-		body = "pipal-root apply [--config PATH] [--yes]\n\n" +
-			"Review and apply the plan as root. Use --yes for a noninteractive run."
-	case "secret":
-		body = "pipal-root secret NAME [--config PATH]\n\n" +
-			"Store or rotate a secret as root. Redirect a protected file or pipe 1 byte to 1 MiB " +
-			"to standard input."
 	}
-	return "Usage: " + body + `
+	return "Usage: pipal-root " + body + `
 
 Shared options
   --allow-experimental-platform  Accept Ubuntu 26.04 on arm64

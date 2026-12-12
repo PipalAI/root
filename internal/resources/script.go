@@ -117,12 +117,11 @@ func (s Script) Inspect(f system.Facts) (bool, string, error) {
 func (s Script) Attention() bool { return s.command == "status" && !s.applyPending }
 
 // Recheck inspects a pending item with the apply context, including its command log for probes.
-func Recheck(ctx context.Context, r Resource, f system.Facts) (bool, string, error) {
+func Recheck(ctx context.Context, r Resource, f system.Facts) (Inspection, error) {
 	if s, ok := r.(*Script); ok {
-		result, err := s.evaluate(ctx, f, nil)
-		return result.Pending || result.Attention, result.Message, err
+		return s.evaluate(ctx, f, nil)
 	}
-	return r.Inspect(f)
+	return Describe(r, f)
 }
 
 // Apply publishes declared files and runs setup when its check is unmet.
@@ -286,6 +285,7 @@ func (s Script) evaluate(
 		result.Message += "  run setup if the check is unmet"
 	}
 	result.Pending = pending && !files.blocked
+	result.CreateOnly = !files.replaces
 	result.Attention = status && attention && !result.Pending
 	s.applyPending = result.Pending
 	return result, nil
@@ -294,6 +294,7 @@ func (s Script) evaluate(
 type scriptFiles struct {
 	detail     string
 	pending    bool
+	replaces   bool
 	blocked    bool
 	checkReady bool
 }
@@ -319,6 +320,7 @@ func (s Script) prepareFiles(f system.Facts, publish filePublisher) (scriptFiles
 			files.blocked = true
 		case publish == nil:
 			files.pending = true
+			files.replaces = files.replaces || state == drift
 		default:
 			if err := publish(file, state); err != nil {
 				return files, err

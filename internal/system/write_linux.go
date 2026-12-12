@@ -18,7 +18,7 @@ func (s realSystem) MkdirAll(path string, mode fs.FileMode) error {
 	if err := s.writable(path, true); err != nil {
 		return err
 	}
-	for _, dir := range chain(path)[1:] {
+	for _, dir := range PathChain(path)[1:] {
 		if err := mkdirIfAbsent(dir, mode); err != nil {
 			return err
 		}

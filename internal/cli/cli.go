@@ -60,7 +60,7 @@ func dispatch(
 	// The zero-config pass validates the compiled declarations before the first host query.
 	var declared composition
 	err := errors.Join(parseErr, ctx.Err())
-	if err == nil {
+	if err == nil && (len(extra) > 0 || o.command == "run") {
 		declared, err = compose(ctx, config.Config{}, extra, o)
 	}
 	if err != nil {
@@ -104,9 +104,7 @@ func dispatch(
 }
 
 func runDoctor(s system.Facts, o options, w output.Writer) (int, error) {
-	d, err := doctor.Run(s, doctor.Options{
-		ConfigPath: o.config, ConfigExplicit: o.config != "", Experimental: o.experimental,
-	})
+	d, err := doctor.Run(s, o.config, o.experimental)
 	if err != nil {
 		return 0, err
 	}

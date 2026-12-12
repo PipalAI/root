@@ -1,7 +1,6 @@
 package components_test
 
 import (
-	"context"
 	"io/fs"
 	"reflect"
 	"slices"
@@ -34,6 +33,7 @@ var (
 )
 
 func TestBaselineSSH(t *testing.T) {
+	validProjection := system.Result{Out: "pubkeyauthentication yes\n"}
 	r := components.All(config.Config{SSH: true})[3].Resources[0]
 	for _, tc := range []struct {
 		name, present, after string
@@ -59,10 +59,10 @@ func TestBaselineSSH(t *testing.T) {
 		}},
 		{name: "bad exit", project: system.Result{Code: 255, Out: "pubkeyauthentication yes\n"}, wantErr: "SSH settings left unchanged"},
 		{name: "bad projection", project: system.Result{Out: "notpubkeyauthentication yes\npubkeyauthentication yes-extra\n"}, wantErr: "SSH settings left unchanged"},
-		{name: "reload fails", project: system.Result{Out: "pubkeyauthentication yes\n"}, reload: 1, wantErr: undoSSH},
-		{name: "password still on", project: system.Result{Out: "pubkeyauthentication yes\n"}, after: "passwordauthentication yes\nkbdinteractiveauthentication no\n", wantErr: undoSSH},
-		{name: "keyboard interactive still on", project: system.Result{Out: "pubkeyauthentication yes\n"}, after: "passwordauthentication no\nkbdinteractiveauthentication yes\n", wantErr: undoSSH},
-		{name: "applied", project: system.Result{Out: "pubkeyauthentication yes\n"}, after: "passwordauthentication no\nkbdinteractiveauthentication no\n"},
+		{name: "reload fails", project: validProjection, reload: 1, wantErr: undoSSH},
+		{name: "password still on", project: validProjection, after: "passwordauthentication yes\nkbdinteractiveauthentication no\n", wantErr: undoSSH},
+		{name: "keyboard interactive still on", project: validProjection, after: "passwordauthentication no\nkbdinteractiveauthentication yes\n", wantErr: undoSSH},
+		{name: "applied", project: validProjection, after: "passwordauthentication no\nkbdinteractiveauthentication no\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := systemtest.Ubuntu()
@@ -93,7 +93,7 @@ func TestBaselineSSH(t *testing.T) {
 				return system.Result{Code: tc.reload}, nil
 			}
 			f.Calls = nil
-			err = r.Apply(context.Background(), f)
+			err = r.Apply(t.Context(), f)
 			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.HasSuffix(err.Error(), tc.wantErr)) {
 				t.Fatal(err)
 			}
@@ -168,7 +168,7 @@ func TestBaselineFirewall(t *testing.T) {
 				}
 			}
 			if tc.name == "ports" {
-				if err := r.Apply(context.Background(), f); err != nil {
+				if err := r.Apply(t.Context(), f); err != nil {
 					t.Fatal(err)
 				}
 				want := []systemtest.Call{
@@ -213,7 +213,7 @@ func TestBaselineTuning(t *testing.T) {
 			}
 			f.OnExecute = func([]string) (system.Result, error) { return system.Result{}, nil }
 			for _, r := range rs {
-				if err := r.Apply(context.Background(), f); err != nil {
+				if err := r.Apply(t.Context(), f); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -42,8 +42,8 @@ func (r RootFile) Vectors() ([][]string, [][]string) { return r.Then, nil }
 // Inspect reports absent files and eligible replacements as pending. The plan explains
 // whether an existing entry matches or will be left alone.
 func (r RootFile) Inspect(f system.Facts) (bool, string, error) {
-	state, detail, err := r.inspect(f)
-	return state == absent || state == drift, detail, err
+	result, err := Describe(r, f)
+	return result.Pending, result.Message, err
 }
 
 // SkipIfOccupied reports whether the file is present and gives a skip reason for a foreign entry.

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 
 	"github.com/PipalAI/pipal-root/internal/system"
 )
@@ -32,14 +31,7 @@ func Check(sys system.Facts, path string) (Result, error) {
 	if !filepath.IsAbs(canonical) {
 		return Result{}, errors.New("could not establish an absolute path")
 	}
-	var chain []string
-	for p := canonical; ; p = filepath.Dir(p) {
-		chain = append(chain, p)
-		if filepath.Dir(p) == p {
-			break
-		}
-	}
-	for _, p := range slices.Backward(chain) {
+	for _, p := range system.PathChain(canonical) {
 		info, err := sys.Lstat(p)
 		if err != nil {
 			return Result{}, err

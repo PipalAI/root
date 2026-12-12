@@ -2,7 +2,6 @@ package components_test
 
 import (
 	"bytes"
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -45,7 +44,7 @@ func apply(t *testing.T, f *systemtest.Fake, cs []resources.Component) (changes 
 	t.Helper()
 	f.Calls = nil
 	var out bytes.Buffer
-	if err := engine.Apply(context.Background(), f, cs, output.New(f, &out, &out, true), func() error { return nil }); err != nil {
+	if err := engine.Apply(t.Context(), f, cs, output.New(f, &out, &out, true), func() error { return nil }); err != nil {
 		t.Fatal(err, out.String())
 	}
 	for _, c := range f.Mutations() {
@@ -60,14 +59,14 @@ func TestVendorFreshHostConverges(t *testing.T) {
 	f := systemtest.Workbench()
 	f.VendorHost()
 	cs := vendor(true, true)
-	if ids, _ := inspect(t, f, cs); !slices.Equal(ids, append(slices.Clone(tailscaleIDs), dockerIDs...)) {
+	if ids, _ := inspect(t, f, cs); !slices.Equal(ids, slices.Concat(tailscaleIDs, dockerIDs)) {
 		t.Fatal(ids)
 	}
 	changes := apply(t, f, cs)
 	step := func(method, arg string) int {
 		return slices.IndexFunc(changes, func(c systemtest.Call) bool { return c.Method == method && slices.Contains(c.Args, arg) })
 	}
-	install := slices.IndexFunc(changes, func(c systemtest.Call) bool { return slices.Contains(c.Args, "docker-ce") })
+	install := step("Execute", "docker-ce")
 	if mask := step("SymlinkAtomic", "/etc/systemd/system/containerd.service"); mask < 0 || install < mask ||
 		step("Execute", modprobe[0]) < 0 || step("WriteFileAtomic", "/var/lib/systemd/linger/dev") < install {
 		t.Fatal("masks must precede the Docker packages", changes)
@@ -86,43 +85,42 @@ func TestVendorFreshHostConverges(t *testing.T) {
 }
 
 func TestForeignSetupsAreLeftAlone(t *testing.T) {
-	const source = "/etc/apt/sources.list.d/pipal-root-tailscale.sources"
 	for _, tc := range []struct {
-		name, want string
-		docker     bool
-		prepare    func(*systemtest.Fake)
+		name, product string
+		prepare       func(*systemtest.Fake)
 	}{
-		{"unit file", "This host has its own Docker", true, func(f *systemtest.Fake) { f.File("/etc/systemd/system/docker.service", "[Unit]\n", 0, 0644) }},
-		{"other link", "This host has its own Docker", true, func(f *systemtest.Fake) {
+		{"unit file", "Docker", func(f *systemtest.Fake) { f.File("/etc/systemd/system/docker.service", "[Unit]\n", 0, 0644) }},
+		{"other link", "Docker", func(f *systemtest.Fake) {
 			f.Link("/etc/systemd/system/docker.socket", "/lib/systemd/system/docker.socket")
 		}},
-		{"docker CLI only", "This host has its own Docker", true, func(f *systemtest.Fake) { f.File("/usr/bin/docker", "", 0, 0755) }},
-		{"docker CLI, one mask", "This host has its own Docker", true, func(f *systemtest.Fake) {
+		{"docker CLI only", "Docker", func(f *systemtest.Fake) { f.File("/usr/bin/docker", "", 0, 0755) }},
+		{"docker CLI, one mask", "Docker", func(f *systemtest.Fake) {
 			f.Link("/etc/systemd/system/docker.service", "/dev/null")
 			f.File("/usr/bin/docker", "", 0, 0755)
 		}},
-		{"containerd only", "This host has its own Docker", true, func(f *systemtest.Fake) { f.File("/usr/bin/containerd", "", 0, 0755) }},
-		{"docker.list", "This host has its own Docker", true, func(f *systemtest.Fake) { f.File("/etc/apt/sources.list.d/docker.list", "deb x\n", 0, 0644) }},
-		{"docker.sources", "This host has its own Docker", true, func(f *systemtest.Fake) { f.File("/etc/apt/sources.list.d/docker.sources", "Types: deb\n", 0, 0644) }},
-		{"tailscale.list", "This host has its own Tailscale", false, func(f *systemtest.Fake) { f.File("/etc/apt/sources.list.d/tailscale.list", "deb x\n", 0, 0644) }},
-		{"tailscale", "This host has its own Tailscale", false, func(f *systemtest.Fake) { f.Package("tailscale", "1") }},
-		{"occupied source", "occupied; left unchanged", false, func(f *systemtest.Fake) { f.File(source, "Types: deb\n", 0, 0644) }},
+		{"containerd only", "Docker", func(f *systemtest.Fake) { f.File("/usr/bin/containerd", "", 0, 0755) }},
+		{"docker.list", "Docker", func(f *systemtest.Fake) { f.File("/etc/apt/sources.list.d/docker.list", "deb x\n", 0, 0644) }},
+		{"docker.sources", "Docker", func(f *systemtest.Fake) { f.File("/etc/apt/sources.list.d/docker.sources", "Types: deb\n", 0, 0644) }},
+		{"tailscale.list", "Tailscale", func(f *systemtest.Fake) { f.File("/etc/apt/sources.list.d/tailscale.list", "deb x\n", 0, 0644) }},
+		{"tailscale", "Tailscale", func(f *systemtest.Fake) { f.Package("tailscale", "1") }},
+		{"tailscale without source directory", "Tailscale", func(f *systemtest.Fake) {
+			delete(f.Nodes, "/etc/apt/sources.list.d")
+			f.Package("tailscale", "1")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := systemtest.Workbench()
 			f.VendorHost()
 			tc.prepare(f)
-			cs := vendor(!tc.docker, tc.docker)
+			docker := tc.product == "Docker"
+			cs := vendor(!docker, docker)
 			ids, report := inspect(t, f, cs)
-			if tc.name == "occupied source" {
-				changes := apply(t, f, cs)
-				if slices.Contains(ids, "baseline/tailscale-source") || !strings.Contains(report, tc.want) ||
-					f.Nodes[source].Data != "Types: deb\n" || slices.ContainsFunc(changes, func(c systemtest.Call) bool { return c.Args[0] == source }) {
-					t.Fatal(ids, report, changes)
-				}
-				return
+			want := "This host has its own " + tc.product
+			wantRows := len(tailscaleIDs)
+			if docker {
+				wantRows = len(dockerIDs)
 			}
-			if len(ids) != 0 || strings.Count(report, tc.want) != len(cs[0].Resources)+len(cs[1].Resources) {
+			if len(ids) != 0 || strings.Count(report, want) != wantRows {
 				t.Fatal(ids, report)
 			}
 			if changes := apply(t, f, cs); len(changes) != 0 {

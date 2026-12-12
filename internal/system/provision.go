@@ -18,7 +18,7 @@ func TrustedDirectory(s Facts, path string, allowMissing bool) error {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return fs.ErrInvalid
 	}
-	for _, p := range chain(path) {
+	for _, p := range PathChain(path) {
 		f, err := s.Lstat(p)
 		if allowMissing && errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -33,38 +33,48 @@ func TrustedDirectory(s Facts, path string, allowMissing bool) error {
 	return nil
 }
 
-// PackageStatus reports whether pkg is installed and its version when installed.
+// PackageStatus reports whether pkg is installed.
 // It returns an error for an ambiguous response or an incomplete package state.
-func PackageStatus(s Facts, pkg string) (bool, string, error) {
+func PackageStatus(s Facts, pkg string) (bool, error) {
 	r := s.Query("dpkg-query", "-W", "-f", PackageFormat, pkg)
 	diagnostic := strings.TrimPrefix(strings.TrimSpace(r.Err), "dpkg-query: ")
 	if r.Code == 1 && diagnostic == "no packages found matching "+pkg {
-		return false, "", nil
+		return false, nil
 	}
 	fields := strings.Split(strings.TrimSuffix(r.Out, "\n"), "\t")
 	base, _, _ := strings.Cut(pkg, ":")
 	if r.Code != 0 || len(fields) != 3 ||
 		(fields[0] != pkg && fields[0] != base) || len(fields[1]) != 3 {
-		return false, "", errors.New("cannot establish installed state for " + pkg)
+		return false, errors.New("cannot establish installed state for " + pkg)
 	}
 	state, problem := fields[1][1], fields[1][2]
 	if state == 'i' && problem == ' ' && fields[2] != "" {
-		return true, fields[2], nil
+		return true, nil
 	}
 	if problem == ' ' && (state == 'n' || state == 'c') {
-		return false, "", nil
+		return false, nil
 	}
-	return false, "", errors.New("incomplete dpkg state for " + pkg)
+	return false, errors.New("incomplete dpkg state for " + pkg)
 }
 
-func chain(path string) []string {
-	var dirs []string
-	for p := path; ; p = filepath.Dir(p) {
-		dirs = append(dirs, p)
-		if p == "/" {
-			break
-		}
+// PathChain lists a canonical absolute path and its ancestors, root first.
+func PathChain(path string) []string {
+	dirs := []string{path}
+	for parent := filepath.Dir(path); parent != path; parent = filepath.Dir(path) {
+		dirs = append(dirs, parent)
+		path = parent
 	}
 	slices.Reverse(dirs)
 	return dirs
+}
+
+// ToolAsset selects the pinned asset for a supported dpkg architecture.
+func ToolAsset(t Tool, arch string) (Asset, bool) {
+	switch arch {
+	case "amd64":
+		return t.AMD64, true
+	case "arm64":
+		return t.ARM64, true
+	}
+	return Asset{}, false
 }

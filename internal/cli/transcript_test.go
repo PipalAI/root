@@ -1,7 +1,7 @@
 package cli_test
 
 import (
-	"embed"
+	_ "embed"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,8 +12,18 @@ import (
 	"github.com/PipalAI/pipal-root/internal/system/systemtest"
 )
 
-//go:embed testdata/fresh-cloud-*.txt
-var freshCloudFixtures embed.FS
+var (
+	//go:embed testdata/fresh-cloud-init.txt
+	freshInit string
+	//go:embed testdata/fresh-cloud-plan.txt
+	freshPlan string
+	//go:embed testdata/fresh-cloud-doctor.txt
+	freshDoctor string
+	//go:embed testdata/fresh-cloud-apply.txt
+	applyAfterPlan string
+	//go:embed testdata/fresh-cloud-clean-plan.txt
+	cleanPlan string
+)
 
 func TestFreshCloudTranscript(t *testing.T) {
 	f := systemtest.Workbench()
@@ -74,36 +84,37 @@ func TestFreshCloudTranscript(t *testing.T) {
 	// Keep the entire log path except for the random run ID.
 	logID := regexp.MustCompile(`(?m)^(Command log: /var/lib/pipal-root/logs/apply-[0-9]{8}T[0-9]{6}Z-)[A-Z2-7]{26}\.log$`)
 	for _, step := range []struct {
-		name string
 		args []string
+		exit int
+		want string
 	}{
-		{"init", []string{"init", "--developer", "dev"}},
-		{"plan", []string{"plan"}},
-		{"doctor", []string{"doctor"}},
-		{"status", []string{"status"}},
-		{"apply", []string{"apply", "--yes"}},
-		{"clean-plan", []string{"plan"}},
+		{[]string{"init", "--developer", "dev"}, 0, freshInit},
+		{[]string{"plan"}, 0, freshPlan},
+		{[]string{"plan", "--exit-code"}, 10, freshPlan},
+		{[]string{"doctor"}, 0, freshDoctor},
+		{[]string{"status"}, 0, freshPlan},
+		{[]string{"apply", "--yes"}, 0, freshPlan + applyAfterPlan},
+		{[]string{"plan"}, 0, cleanPlan},
+		{[]string{"status", "--exit-code"}, 0, cleanPlan},
 	} {
-		fixture := "testdata/fresh-cloud-" + step.name + ".txt"
-		want, err := freshCloudFixtures.ReadFile(fixture)
-		if err != nil {
-			t.Fatalf("%s: read fixture: %v", step.name, err)
-		}
 		f.Calls = nil
 		code, out, stderr := run(f, step.args...)
-		if code != 0 || stderr != "" {
-			t.Fatalf("%s: exit %d, stderr %q\n%s", step.name, code, stderr, out)
+		if code != step.exit || stderr != "" {
+			t.Fatalf("%v: exit %d, want %d, stderr %q\n%s", step.args, code, step.exit, stderr, out)
 		}
 		switch step.args[0] {
 		case "plan", "doctor", "status":
 			if writes := f.Mutations(); len(writes) != 0 {
-				t.Fatalf("%s made writes: %v", step.name, writes)
+				t.Fatalf("%v made writes: %v", step.args, writes)
 			}
 		case "apply":
+			if f.Nodes["/var/lib/systemd/linger/dev"] == nil {
+				t.Fatal("apply did not enable lingering for dev")
+			}
 			out = logID.ReplaceAllString(out, "${1}<run-id>.log")
 		}
-		if out != string(want) {
-			t.Fatalf("%s: stdout differs from %s\n%s", step.name, fixture, out)
+		if out != step.want {
+			t.Fatalf("%v: unexpected stdout\n%s", step.args, out)
 		}
 	}
 }

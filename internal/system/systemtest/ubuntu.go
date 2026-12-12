@@ -38,7 +38,7 @@ func Ubuntu() *Fake {
 	script("amd64\n", "dpkg", "--print-architecture")
 	script("running\n", "systemctl", "is-system-running")
 	for _, pkg := range []string{"cloud-init", "unattended-upgrades", "openssh-server"} {
-		script(pkg+"\tii \t1\n", "dpkg-query", "-W", "-f", system.PackageFormat, pkg)
+		f.Package(pkg, "1")
 	}
 	script("", "dpkg", "--audit")
 	script("APT::Periodic::Unattended-Upgrade \"1\";\n", "apt-config", "dump")

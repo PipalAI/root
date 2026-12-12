@@ -30,7 +30,7 @@ func TestOccupiedVendorSourceSkipsWholeGroup(t *testing.T) {
 				if sourceLookups != wantRows {
 					t.Fatalf("%d source lookups for %d vendor rows", sourceLookups, wantRows)
 				}
-				if len(pending) != 0 || strings.Count(report, source+" is occupied") != wantRows ||
+				if len(pending) != 0 || strings.Count(report, source+" is occupied; left unchanged") != wantRows ||
 					!strings.Contains(report, "Nothing to change.") {
 					t.Fatalf("pending %v; want every vendor row to explain the occupied source\n%s", pending, report)
 				}
@@ -65,14 +65,5 @@ func TestOccupiedTailscaleSourceWithIncompletePackage(t *testing.T) {
 		if call.Method == "Query" && slices.Equal(call.Args, query) {
 			t.Fatal("queried the Tailscale package with an occupied source")
 		}
-	}
-}
-
-func TestForeignTailscaleWithoutSourceDirectory(t *testing.T) {
-	f := systemtest.Workbench()
-	f.Package("tailscale", "1")
-	pending, report := inspect(t, f, vendor(true, false))
-	if len(pending) != 0 || strings.Count(report, "This host has its own Tailscale") != len(tailscaleIDs) {
-		t.Fatal(pending, report)
 	}
 }

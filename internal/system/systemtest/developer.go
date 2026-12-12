@@ -137,9 +137,9 @@ func (f *Fake) InstallTool(_ context.Context, tool system.Tool) error {
 	if err := f.record("InstallTool", tool.Name, tool.Version); err != nil {
 		return err
 	}
-	a := tool.AMD64
-	if strings.TrimSpace(f.Query("dpkg", "--print-architecture").Out) == "arm64" {
-		a = tool.ARM64
+	a, ok := system.ToolAsset(tool, strings.TrimSpace(f.Query("dpkg", "--print-architecture").Out))
+	if !ok {
+		a = tool.AMD64
 	}
 	for name, member := range a.Launchers {
 		path := "/usr/local/bin/" + name

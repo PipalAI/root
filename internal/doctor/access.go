@@ -99,7 +99,7 @@ func ssh(s system.Facts) Finding {
 	if s.Euid() != 0 {
 		return Finding{title, unknown, "Run doctor as root to inspect sshd settings for root."}
 	}
-	present, _, err := system.PackageStatus(s, "openssh-server")
+	present, err := system.PackageStatus(s, "openssh-server")
 	if err == nil && !present {
 		return Finding{title, skip, "OpenSSH server package is absent."}
 	}

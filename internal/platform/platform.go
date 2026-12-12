@@ -19,22 +19,16 @@ type Facts struct {
 	ID string
 	// Release is the distribution's VERSION_ID.
 	Release string
-	// Codename is the distribution's VERSION_CODENAME.
-	Codename string
 	// Arch is the architecture reported by dpkg.
 	Arch string
 	// PIDOne is the name of process 1.
 	PIDOne string
 }
 
-// UbuntuTarget reports whether the kernel and distribution match the target Ubuntu release.
-func (f Facts) UbuntuTarget() bool {
-	return f.Kernel == "linux" && f.ID == "ubuntu" && f.Release == "26.04"
-}
-
 // Supported accepts amd64 on the target release and arm64 when experimental is enabled.
 func (f Facts) Supported(experimental bool) bool {
-	return f.UbuntuTarget() && (f.Arch == "amd64" || experimental && f.Arch == "arm64")
+	return f.Kernel == "linux" && f.ID == "ubuntu" && f.Release == "26.04" &&
+		(f.Arch == "amd64" || experimental && f.Arch == "arm64")
 }
 
 // RequireMutation requires a supported platform with systemd as PID 1 before host changes.
@@ -66,8 +60,6 @@ func Inspect(sys system.Facts) Facts {
 				f.ID = token(v)
 			case "VERSION_ID":
 				f.Release = token(v)
-			case "VERSION_CODENAME":
-				f.Codename = token(v)
 			}
 		}
 	}

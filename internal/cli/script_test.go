@@ -102,26 +102,17 @@ func TestScriptSetupLifecycle(t *testing.T) {
 	health := job("check")
 	health.Name = "health"
 	rs := component(s, health)
-	met := false
-	f.OnQuery = func(a []string) (root.Result, bool) {
-		if slices.Equal(a, []string{jobPath + ".check"}) {
-			if met {
-				return root.Result{}, true
-			}
-			return root.Result{Code: 1}, true
-		}
-		return root.Result{}, false
-	}
+	f.Script(root.Result{Code: 1}, jobPath+".check")
 	f.Script(root.Result{}, paths.Scripts+"/demo/health.check")
 	runs := 0
+	f.OnQuery = func(a []string) (root.Result, bool) {
+		return root.Result{}, runs >= 2 && slices.Equal(a, []string{jobPath + ".check"})
+	}
 	f.OnDevExecute = func(u root.User, a []string) (root.Result, error) {
 		if !slices.Equal(a, []string{jobPath}) || u.Name != "dev" {
 			t.Fatal(u, a)
 		}
 		runs++
-		if runs == 2 {
-			met = true
-		}
 		return root.Result{}, nil
 	}
 	report, _ := scriptCLI(t, f, rs, 10, "plan", "--exit-code")
@@ -437,40 +428,54 @@ func TestActionDriftKeepsExactCompanionVisible(t *testing.T) {
 }
 
 func TestSetupInheritsOnlyItsOwnStreams(t *testing.T) {
-	f := systemtest.Workbench()
-	s := job("setup")
-	f.Script(root.Result{Code: 1}, jobPath+".check")
-	factory := component(root.OwnedFile("/etc/test-followup", "ok", 0644, []string{"/usr/bin/true"}), s)
-	payload, childErr := []byte("setup-input\x00\xff\n"), []byte("setup-stderr\xff")
-	var out, diag bytes.Buffer
-	var followup, setup bool
-	h := streamHost{f, func(ctx context.Context, a []string, streams *system.Streams) (root.Result, error) {
-		inherited := streams != nil
-		if slices.Equal(a, []string{"/usr/bin/true"}) {
-			if inherited {
-				t.Fatal("unrelated follow-up inherited script streams")
+	const payload = "setup-input\x00\xff\nnext line\n"
+	childErr := []byte("setup-stderr\xff")
+	for _, tc := range []struct {
+		args   []string
+		answer string
+	}{
+		{[]string{"apply", "--yes"}, ""},
+		{[]string{"apply"}, " Yes \r\n"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			f := systemtest.Workbench()
+			f.Terminal = tc.answer != ""
+			in := bytes.NewBufferString(tc.answer + payload)
+			f.Script(root.Result{Code: 1}, jobPath+".check")
+			factory := component(root.OwnedFile("/etc/test-followup", "ok", 0644, []string{"/usr/bin/true"}), job("setup"))
+			var out, diag bytes.Buffer
+			var followup, setup bool
+			h := streamHost{f, func(ctx context.Context, a []string, streams *system.Streams) (root.Result, error) {
+				if slices.Equal(a, []string{"/usr/bin/true"}) {
+					if streams != nil {
+						t.Fatal("unrelated follow-up inherited script streams")
+					}
+					followup = true
+					return root.Result{}, nil
+				}
+				if !slices.Equal(a, []string{jobPath}) || streams == nil || streams.In != in {
+					t.Fatalf("expected the setup action with the original input stream, got %q", a)
+				}
+				setup = true
+				f.Script(root.Result{}, jobPath+".check")
+				n, copyErr := io.Copy(streams.Out, streams.In)
+				if n != int64(len(payload)) {
+					t.Fatalf("setup received %d bytes, want %d", n, len(payload))
+				}
+				_, writeErr := streams.Err.Write(childErr)
+				return root.Result{}, errors.Join(copyErr, writeErr)
+			}}
+			code := cli.MainInput(t.Context(), tc.args, h, in, &out, &diag, factory)
+			if code != 0 || !followup || !setup || !strings.Contains(out.String(), payload) || bytes.Contains(out.Bytes(), childErr) ||
+				!strings.Contains(out.String(), "Applying demo/job") || !bytes.Equal(diag.Bytes(), childErr) {
+				t.Fatal(code, followup, setup, out.String(), diag.String())
 			}
-			followup = true
-			return root.Result{}, nil
-		}
-		if !slices.Equal(a, []string{jobPath}) || !inherited {
-			t.Fatalf("unexpected action %q, inherited=%t", a, inherited)
-		}
-		setup = true
-		f.Script(root.Result{}, jobPath+".check")
-		_, copyErr := io.Copy(streams.Out, streams.In)
-		_, writeErr := streams.Err.Write(childErr)
-		return root.Result{}, errors.Join(copyErr, writeErr)
-	}}
-	code := cli.MainInput(context.Background(), []string{"apply", "--yes"}, h, bytes.NewReader(payload), &out, &diag, factory)
-	if code != 0 || !followup || !setup || !bytes.Contains(out.Bytes(), payload) || bytes.Contains(out.Bytes(), childErr) ||
-		!strings.Contains(out.String(), "Applying demo/job") || !bytes.Equal(diag.Bytes(), childErr) {
-		t.Fatal(code, followup, setup, out.String(), diag.String())
-	}
-	for p, n := range f.Nodes {
-		if strings.HasPrefix(p, paths.Logs+"/apply-") && (strings.Contains(n.Data, "setup-input") || strings.Contains(n.Data, "setup-stderr")) {
-			t.Fatal(n.Data)
-		}
+			for p, n := range f.Nodes {
+				if strings.HasPrefix(p, paths.Logs+"/apply-") && (strings.Contains(n.Data, "setup-input") || strings.Contains(n.Data, "setup-stderr")) {
+					t.Fatal(n.Data)
+				}
+			}
+		})
 	}
 }
 

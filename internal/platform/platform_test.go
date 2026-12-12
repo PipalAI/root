@@ -33,7 +33,7 @@ func TestGateMatrix(t *testing.T) {
 			if f.Supported(tc.flag) != tc.want {
 				t.Errorf("%+v", f)
 			}
-			if tc.want && (f.Codename != "resolute" || f.PIDOne != "systemd") {
+			if tc.want && (f.ID != tc.id || f.Release != tc.version || f.Arch != tc.arch || f.PIDOne != "systemd") {
 				t.Fatal(f)
 			}
 		})

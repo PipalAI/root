@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,18 +18,23 @@ import (
 
 type declaredProbe struct {
 	id      string
-	dev     []string
+	dev     [][]string
 	inspect func(root.Facts)
 	apply   func(context.Context, root.System) error
 }
 
 func (p declaredProbe) ID() string                        { return p.id }
-func (p declaredProbe) Vectors() ([][]string, [][]string) { return nil, [][]string{p.dev} }
+func (p declaredProbe) Vectors() ([][]string, [][]string) { return nil, p.dev }
 func (p declaredProbe) Inspect(f root.Facts) (bool, string, error) {
 	p.inspect(f)
 	return p.apply != nil, "", nil
 }
-func (p declaredProbe) Apply(ctx context.Context, s root.System) error { return p.apply(ctx, s) }
+func (p declaredProbe) Apply(ctx context.Context, s root.System) error {
+	if p.apply == nil {
+		panic("converged policy probe must not apply")
+	}
+	return p.apply(ctx, s)
+}
 
 func TestDeclaredVectorInvocation(t *testing.T) {
 	f := systemtest.Workbench()
@@ -39,7 +43,7 @@ func TestDeclaredVectorInvocation(t *testing.T) {
 	query := []string{"/usr/bin/gnutest", "-d", "/var/lib/test-app"}
 	f.Script(root.Result{}, query...)
 	u := f.Accounts["dev"]
-	probe := declaredProbe{id: "vector-check", dev: devVector, inspect: func(ro root.Facts) {
+	probe := declaredProbe{id: "vector-check", dev: [][]string{devVector}, inspect: func(ro root.Facts) {
 		if !system.CanExecuteForTest(rootVector) || system.CanExecuteForTest(devVector) ||
 			system.DeveloperVector(u, rootVector) != nil || system.DeveloperVector(u, devVector) == nil ||
 			system.CanExecuteForTest(append(slices.Clone(rootVector), "extra")) ||
@@ -120,25 +124,8 @@ func TestDeclaredVectorInvocation(t *testing.T) {
 	}
 }
 
-type policyProbe struct {
-	inspect func(root.Facts)
-}
-
-func (policyProbe) ID() string { return "spool" }
-func (p policyProbe) Inspect(f root.Facts) (bool, string, error) {
-	p.inspect(f)
-	return false, "", nil
-}
-func (policyProbe) Apply(context.Context, root.System) error {
-	panic("converged policy probe must not apply")
-}
-
 func TestInvocationCommandIsolation(t *testing.T) {
-	f := systemtest.Ubuntu()
-	for _, pkg := range []string{"git", "curl", "ca-certificates", "jq", "unzip", "ripgrep", "fd-find", "fzf", "neovim", "gcc", "g++", "make"} {
-		f.Script(root.Result{Out: pkg + "\tii \t1\n"}, "dpkg-query", "-W", "-f", system.PackageFormat, pkg)
-	}
-	f.File("/usr/local/bin/fd", "", 0, 0755)
+	f := systemtest.Workbench()
 	query := []string{"/usr/bin/systemctl", "show", "--property=LoadState", "webapp.service"}
 	execute := []string{"/usr/bin/systemctl", "is-active", "webapp.service"}
 	f.Script(root.Result{Out: "loaded"}, query...)
@@ -154,7 +141,7 @@ func TestInvocationCommandIsolation(t *testing.T) {
 			Execute: func(a []string) bool {
 				return cfg.Developer == "dev" && slices.Equal(a, execute)
 			},
-			Resources: []root.Resource{policyProbe{func(f root.Facts) {
+			Resources: []root.Resource{declaredProbe{id: "spool", inspect: func(f root.Facts) {
 				called++
 				if _, ok := f.(root.System); ok {
 					t.Fatal("inspection exposes execute surface")
@@ -175,7 +162,7 @@ func TestInvocationCommandIsolation(t *testing.T) {
 			t.Fatalf("%s exited %d: %s", command, code, &stderr)
 		}
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		run("plan", extra)
 		if !strings.Contains(out.String(), "webapp/spool") {
 			t.Fatal(out.String())
@@ -185,7 +172,7 @@ func TestInvocationCommandIsolation(t *testing.T) {
 			t.Fatal("stock admitted a custom vector after custom invocation")
 		}
 	}
-	if called != 2 || !reflect.DeepEqual(built, []string{"", "dev", "", "dev"}) {
+	if called != 2 || !slices.Equal(built, []string{"", "dev", "", "dev"}) {
 		t.Fatalf("inspections=%d configs=%v", called, built)
 	}
 }

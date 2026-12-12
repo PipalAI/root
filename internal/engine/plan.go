@@ -11,29 +11,18 @@ import (
 	"github.com/PipalAI/pipal-root/internal/system"
 )
 
-// pendingRow keeps a resource with the replacement decision recorded for apply.
-type pendingRow struct {
-	resource resources.Resource
-	replaces bool
+// PendingRow keeps the resource and the replacement permission shown in its plan.
+type PendingRow struct {
+	resources.Resource
+	createOnly bool
 }
 
 // Inspect prints the ordered plan and returns the resources marked pending or needing attention.
 // An inspection or output error stops the report at that resource.
 func Inspect(
 	s system.Facts, components []resources.Component, w output.Writer,
-) ([]resources.Resource, error) {
-	rows, err := inspect(s, components, w, false)
-	var pending []resources.Resource
-	for _, row := range rows {
-		pending = append(pending, row.resource)
-	}
-	return pending, err
-}
-
-func inspect(
-	s system.Facts, components []resources.Component, w output.Writer, forApply bool,
-) ([]pendingRow, error) {
-	var pending []pendingRow
+) ([]PendingRow, error) {
+	var pending []PendingRow
 	var attention bool
 	for _, c := range components {
 		if len(c.Resources) == 0 {
@@ -61,10 +50,7 @@ func inspect(
 				label, attention = "attention", true
 			}
 			if result.Pending || result.Attention {
-				pending = append(pending, pendingRow{
-					resource: r,
-					replaces: forApply && resources.Replaces(r, s),
-				})
+				pending = append(pending, PendingRow{r, result.CreateOnly})
 			}
 			if err := w.Text(row(label, r.ID(), result.Message)); err != nil {
 				return nil, err

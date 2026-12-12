@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -105,10 +106,7 @@ func loadConfig(s system.Facts, o options, probes bool) (config.Config, bool, er
 				"with --allow-experimental-platform.")
 	}
 
-	path := o.config
-	if path == "" {
-		path = paths.Config
-	}
+	path := cmp.Or(o.config, paths.Config)
 	const unreadable = "Cannot read the configuration. " +
 		"Run pipal-root init or choose a readable --config path."
 	trusted := false

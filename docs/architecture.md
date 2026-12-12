@@ -77,7 +77,7 @@ The packages below make up the stock binary, its test support and the release bu
 | `internal/cli` | Arguments, composition, dispatch, confirmation, `init`, secret storage | `args.go` parses options. `cli.go` dispatches commands. `compose.go` binds components and command permissions. `configured.go` loads configuration and routes plan, status, apply and run. `confirmation.go`, `init.go` and `secret.go` handle their respective inputs |
 | `internal/engine` | Plan, status, apply and run | `plan.go` reports inspection results. `apply.go` applies confirmed work. `run.go` executes named operations. Both mutations use `acquireLock` and `openLog` |
 | `internal/components` | Built-in registry and workbench resources | `registry.go` orders the components. `core.go`, `baseline.go`, `docker.go` and `workbench.go` compose them. `pins.go` holds `workbenchTools`, `pinned_tool.go` inspects launchers, `home.go` manages home items and the embedded `lazyvim/` seed, and `bashrc.go` handles the PATH edit |
-| `internal/resources` | Resource interfaces, inspection and publication | `resource.go` defines `Resource`, `Component`, `Describe`, `Replaces`, `WithID`, `Unless` and `Vectors`. `rootfile.go` publishes files. `script.go` binds scripts, checks their health and reads their last attempts. `packages.go` implements `Packages`. `account.go`, `keys.go` and `symlink.go` handle accounts, initial keys and links |
+| `internal/resources` | Resource interfaces, inspection and publication | `resource.go` defines `Resource`, `Component`, `Inspection`, `Describe`, `WithID`, `Unless` and `Vectors`. `rootfile.go` publishes files. `script.go` binds scripts, checks their health and reads their last attempts. `packages.go` implements `Packages`. `account.go`, `keys.go` and `symlink.go` handle accounts, initial keys and links |
 | `internal/doctor` | Read-only health report | `doctor.go`: `Run`, `Diagnosis`, `Finding`; `access.go`; `health.go` |
 | `internal/config` | Strict TOML schema 1 | `config.go`: `Config`, `Parse`, `Starter`, `DeveloperName`; `schema.go`: `Validate`, `Problems` |
 | `internal/trust` | Ownership and mode checks on a resolved path | `trust.go`: `Check`, `Running` |
@@ -182,7 +182,7 @@ Outside `internal/system`, `TestOnlySystemAccessesHost` parses the module-root p
 
 ### Platform gate
 
-`platform.Inspect` reads `OS`, `/etc/os-release` (`ID`, `VERSION_ID`, `VERSION_CODENAME`), `dpkg --print-architecture` and `/proc/1/comm`. `Supported` accepts Ubuntu 26.04 on amd64, or arm64 with `--allow-experimental-platform`. `RequireMutation`, used by `apply`, `init`, `secret` and `run`, also requires systemd as PID 1. Both failures exit 3 before any write. `doctor`, `plan` and `status` use `Supported` only.
+`platform.Inspect` reads `OS`, `/etc/os-release` (`ID`, `VERSION_ID`), `dpkg --print-architecture` and `/proc/1/comm`. `Supported` accepts Ubuntu 26.04 on amd64, or arm64 with `--allow-experimental-platform`. `RequireMutation`, used by `apply`, `init`, `secret` and `run`, also requires systemd as PID 1. Both failures exit 3 before any write. `doctor`, `plan` and `status` use `Supported` only.
 
 ## Facts
 
@@ -270,11 +270,11 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 
 1. Check `/var/lib/pipal-root/logs` and its parents with `TrustedDirectory`, allowing missing parts. Create `/var/lib/pipal-root` (0755) if absent.
 2. `AcquireLock("/var/lib/pipal-root/lock")`. A held lock returns `apperr.Locked` (exit 4) at once. There is no wait.
-3. Inspect each resource on read-only facts. For each pending row, apply records whether `resources.Replaces` finds an owned file needing replacement. `Replaces` follows `WithID` and `Unless` wrappers. A bound script's body and companion check share one row. An inspection error stops apply.
+3. Inspect each resource on read-only facts. `resources.Describe` follows `WithID` and `Unless` wrappers. The same inspection that produces the plan message records whether the row permits only file creation. A bound script's body and companion check share one row. An inspection error stops apply.
 4. If anything is pending, call `confirm`. A decline or failure stops here.
 5. Create the logs directory (0755) and `NewLog` at `logs/apply-<UTC yyyymmddThhmmssZ>-<RunID>.log`. Print its path. A converged run still opens a log.
 6. Attach the log with `WithCommandLog` and `WithQueryLog`.
-7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. If the row now needs an owned-file replacement and none was planned for that row, stop and ask the operator to run plan again. Otherwise print `Applying ID` and call `Apply`. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
+7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. If the row now needs an owned-file replacement and none was planned for that row, stop and ask the operator to run plan again. Otherwise print `Applying ID` and call `Apply`. For an owned file or script row planned without replacement, `createOnly` also blocks replacement at publication if a file appeared after the recheck. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
 8. Close the log, then release the lock.
 
 After apply, `nextSteps` prints the developer's runtime, editor and Git setup. Enabled switches add instructions for Codex sign-in, rootless Docker setup, a fresh SSH login or Tailscale enrolment.
@@ -286,7 +286,7 @@ After apply, `nextSteps` prints the developer's runtime, editor and Git setup. E
 `Run` and `MainInput` both parse the arguments and pass the result to `dispatch`. It holds the `invocation` mutex through command selection, execution and policy cleanup.
 
 1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `secret NAME`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
-2. A zero-config `compose` pass validates extension names and freezes the script declarations before the CLI reads through the supplied `System` interface.
+2. For custom builds and `run`, `compose` validates extension names, script declarations and any operation selector with a zero `Config` before the first host query.
 3. `output.New` enables colour only for a terminal without `NO_COLOR` or `--no-color`.
 4. Dispatch:
 
@@ -447,12 +447,12 @@ Project notes report foreground timeout and cancellation checks, root-only secre
 
 ## Where to make a change
 
-- **Add a core package.** Add the name in `internal/components/core.go`. Update the lists in `components_test.go`, `internal/system/systemtest/workbench.go`, `invocation_test.go`, `internal/cli/extension_test.go` and scenario 04. Verify the package on both architectures. Update [CLI and configuration](cli.md).
+- **Add a core package.** Add the name in `internal/components/core.go`. Update the lists in `components_test.go`, `internal/system/systemtest/workbench.go`, `examples/webapp/lifecycle_test.go` and scenario 04. Verify the package on both architectures. Update [CLI and configuration](cli.md).
 - **Add or bump a pinned tool.** Edit `workbenchTools` in `internal/components/pins.go`. Take the URL and SHA-256 from upstream and check the archive member path. Update [workbench pins](workbench.md), scenario 04 and, for a new tool, `stock_ids_test.go`. Notices cover embedded content only, not downloads. A bump does not replace an installed older version: an existing root-owned launcher to a trusted managed executable counts as present.
 - **Add a resource type.** Implement `Resource` in `internal/resources`, or privately in a component file. `Inspect` uses only `Facts`. Apply the resource only while its planned change is pending. Use a `<component>/<type>:<key>` ID. Add a `System` method in `internal/system` if no existing one fits. Test that inspection makes no `Mutations`.
 - **Add a built-in component.** Add a file in `internal/components`, append it in `All` in `registry.go`, add a row to the [registry](#component-registry), and update `TestBuiltInOrderAndIDs` and `TestStockResourceIDs`.
 - **Add a permitted command vector.** Edit `allowedQuery` or `allowedExecute` in `policy.go`, or `AllowsDeveloperQuery` or `AllowsDeveloperWrite` in `developer.go`. Add accepted and refused cases to `TestMutationCommandPolicy`, `TestDeveloperCommandPolicy` or `TestReadOnlyBoundary`. Check program resolution in `command_linux.go`. Extensions use predicates instead.
-- **Add a configuration key.** Requires the maintainer's approval. Edit `Config` in `config.go`, `fields` and `readTable` in `schema.go`, and `Starter` if `init` writes it. Regenerate `examples/minimal.toml`. Extend `config_test.go`, record the decision in [decisions](decisions.md) and document it in [CLI and configuration](cli.md).
+- **Add a configuration key.** Requires the maintainer's approval. Add the switch to `Config` in `config.go` and map its key to the field in `fields` in `schema.go`. Edit `Starter` if `init` writes it. Regenerate `examples/minimal.toml`. Extend `config_test.go`, record the decision in [decisions](decisions.md) and document it in [CLI and configuration](cli.md).
 - **Add a doctor check.** Write a function returning `Finding` in `internal/doctor` and add it to the list in `doctor.Run`. Admit any new query vector as above. Extend `doctor_test.go` and the finding count in [CLI and configuration](cli.md).
 
 ## Deliberately absent

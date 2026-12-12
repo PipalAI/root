@@ -2,7 +2,6 @@ package config_test
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -10,9 +9,7 @@ import (
 	"github.com/PipalAI/pipal-root/internal/config"
 )
 
-func valid() map[string]any {
-	return map[string]any{"schema_version": int64(1), "machine": map[string]any{"developer": "dev"}}
-}
+const minimal = "schema_version=1\nmachine.developer='dev'"
 
 func TestValidation(t *testing.T) {
 	for _, tc := range []struct {
@@ -21,8 +18,8 @@ func TestValidation(t *testing.T) {
 	}{
 		{"missing schema", "[machine]\ndeveloper='dev'", []string{"schema_version"}},
 		{"missing developer", "schema_version=1", []string{"machine.developer"}},
-		{"wrong tables", "schema_version=true\nmachine=3\ndevelopment=[]", []string{"schema_version", "machine", "development"}},
-		{"all problems", "schema_version=2\n[machine]\ndevelper='dev'\n[development]\ncore=0\nextra=true", []string{"schema_version", "machine.developer", "machine.develper", "development.core", "development.extra"}},
+		{"wrong tables", "schema_version=true\nmachine=3\ndevelopment=[]", []string{"development", "machine", "schema_version"}},
+		{"all problems", "schema_version=2\n[machine]\ndevelper='dev'\n[development]\ncore=0\nextra=true", []string{"machine.developer", "development.core", "development.extra", "machine.develper", "schema_version"}},
 		{"float schema", "schema_version=1.0\n[machine]\ndeveloper='dev'", []string{"schema_version"}},
 		{"root", "schema_version=1\n[machine]\ndeveloper='root'", []string{"machine.developer"}},
 		{"wrong Codex type", "schema_version=1\nmachine.developer='dev'\nagents.codex=1", []string{"agents.codex"}},
@@ -37,19 +34,17 @@ func TestValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := config.Parse([]byte(tc.toml))
-			var p config.Problems
-			if !errors.As(err, &p) || len(p) != len(tc.problems) {
-				t.Fatalf("%v", err)
+			p, ok := errors.AsType[config.Problems](err)
+			if !ok {
+				t.Fatalf("expected configuration problems, got %v", err)
 			}
 			var keys []string
 			for _, v := range p {
 				k, _, _ := strings.Cut(v, ":")
 				keys = append(keys, k)
 			}
-			for _, want := range tc.problems {
-				if !slices.Contains(keys, want) {
-					t.Errorf("missing %s in %v", want, p)
-				}
+			if !slices.Equal(keys, tc.problems) {
+				t.Errorf("got %v, want %v", keys, tc.problems)
 			}
 		})
 	}
@@ -69,7 +64,7 @@ func TestUnknownPathsAndSuggestions(t *testing.T) {
 		{"mistyped creation", "\nmachine.create_devloper=true", "machine.create_devloper: unknown key. Did you mean machine.create_developer?"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := config.Parse([]byte("schema_version=1\nmachine.developer='dev'" + tc.extra))
+			_, err := config.Parse([]byte(minimal + tc.extra))
 			if err == nil || err.Error() != tc.want {
 				t.Fatal(err)
 			}
@@ -91,7 +86,7 @@ func TestDeveloperName(t *testing.T) {
 }
 
 func TestDefaultsAndStarters(t *testing.T) {
-	c, err := config.Validate(valid())
+	c, err := config.Parse([]byte(minimal))
 	if err != nil || c != (config.Config{Developer: "dev"}) {
 		t.Fatal(c, err)
 	}
@@ -117,14 +112,23 @@ func TestErrorsDoNotEchoValues(t *testing.T) {
 }
 
 func TestIndependentConfigSwitches(t *testing.T) {
-	for _, pathBlock := range []bool{false, true} {
-		for _, codex := range []bool{false, true} {
-			doc := fmt.Sprintf("schema_version=1\nmachine.developer='dev'\nshell.path_block=%t\nagents.codex=%t\nbaseline.tailscale=%[2]t\nbaseline.ssh=%[1]t\nbaseline.firewall=%[2]t\nbaseline.tuning=%[1]t\ndocker.rootless=%[1]t", pathBlock, codex)
-			got, err := config.Parse([]byte(doc))
-			want := config.Config{Developer: "dev", PathBlock: pathBlock, Codex: codex, Tailscale: codex, DockerRootless: pathBlock, SSH: pathBlock, Firewall: codex, Tuning: pathBlock}
-			if err != nil || got != want {
-				t.Fatal(got, err)
-			}
+	for _, tc := range []struct {
+		key  string
+		want config.Config
+	}{
+		{"machine.create_developer", config.Config{CreateDeveloper: true}},
+		{"shell.path_block", config.Config{PathBlock: true}},
+		{"agents.codex", config.Config{Codex: true}},
+		{"baseline.ssh", config.Config{SSH: true}},
+		{"baseline.firewall", config.Config{Firewall: true}},
+		{"baseline.tuning", config.Config{Tuning: true}},
+		{"baseline.tailscale", config.Config{Tailscale: true}},
+		{"docker.rootless", config.Config{DockerRootless: true}},
+	} {
+		tc.want.Developer = "dev"
+		doc := minimal + "\n" + tc.key + "=true"
+		if got, err := config.Parse([]byte(doc)); err != nil || got != tc.want {
+			t.Errorf("%s: got %+v, want %+v, error %v", tc.key, got, tc.want, err)
 		}
 	}
 }

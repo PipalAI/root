@@ -22,16 +22,8 @@ import (
 // InstallTool selects the pinned asset and checks the roots used to publish it.
 func (s realSystem) InstallTool(ctx context.Context, t Tool) error {
 	arch := s.Query("dpkg", "--print-architecture")
-	if arch.Code != 0 {
-		return ErrUnsupported
-	}
-	var asset Asset
-	switch strings.TrimSpace(arch.Out) {
-	case "amd64":
-		asset = t.AMD64
-	case "arm64":
-		asset = t.ARM64
-	default:
+	asset, ok := ToolAsset(t, strings.TrimSpace(arch.Out))
+	if arch.Code != 0 || !ok {
 		return ErrUnsupported
 	}
 	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {

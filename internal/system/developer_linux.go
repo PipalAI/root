@@ -62,14 +62,13 @@ func (s realSystem) developer(u User) bool {
 }
 
 func devCommand(u User, a []string) []string {
-	cmd := slices.Clone(a)
-	cmd[0] = "/usr/bin/gnu" + cmd[0]
+	var env []string
 	if os.Geteuid() == 0 {
-		cmd = append([]string{
+		env = []string{
 			"/usr/sbin/runuser", "-u", u.Name, "--", "/usr/bin/gnuenv", "-i",
 			"PATH=" + commandPath, "LANG=C.UTF-8", "LC_ALL=C.UTF-8",
 			"HOME=" + u.Home, "USER=" + u.Name,
-		}, cmd...)
+		}
 	}
-	return cmd
+	return slices.Concat(env, []string{"/usr/bin/gnu" + a[0]}, a[1:])
 }

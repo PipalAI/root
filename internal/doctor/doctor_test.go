@@ -13,14 +13,14 @@ import (
 	"github.com/PipalAI/pipal-root/internal/system/systemtest"
 )
 
-func runDoctor(t *testing.T, f *systemtest.Fake, opts doctor.Options) (doctor.Diagnosis, error) {
+func runDoctor(t *testing.T, f *systemtest.Fake, configPath string) (doctor.Diagnosis, error) {
 	t.Helper()
-	d, err := doctor.Run(system.NewReadOnly(f), opts)
+	d, err := doctor.Run(system.NewReadOnly(f), configPath, false)
 	if len(f.Mutations()) != 0 {
 		t.Fatal("doctor attempted to mutate the host")
 	}
-	if len(d.Findings) > 12 {
-		t.Fatal("doctor exceeds the lean finding budget")
+	if err == nil && d.ExitCode != apperr.Unsupported && len(d.Findings) != 11 {
+		t.Fatalf("doctor returned %d findings, want 11", len(d.Findings))
 	}
 	return d, err
 }
@@ -40,27 +40,27 @@ func finding(t *testing.T, d doctor.Diagnosis, title, status, text string) {
 
 func TestConfigDistinctionsAndContinuedDiagnosis(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		explicit bool
-		setup    func(*systemtest.Fake)
-		code     int
-		finding  string
-		detail   string
+		name    string
+		path    string
+		setup   func(*systemtest.Fake)
+		code    int
+		finding string
+		detail  string
 	}{
-		{"healthy", false, func(*systemtest.Fake) {}, 0, "pass", "valid and trusted"},
-		{"unsafe", false, func(f *systemtest.Fake) { f.Nodes[paths.Config].Mode = 0666 }, 0, "warn", "root-owned"},
-		{"invalid readable", true, func(f *systemtest.Fake) {
+		{"healthy", "", func(*systemtest.Fake) {}, 0, "pass", "valid and trusted"},
+		{"unsafe", "", func(f *systemtest.Fake) { f.Nodes[paths.Config].Mode = 0666 }, 0, "warn", "root-owned"},
+		{"invalid readable", paths.Config, func(f *systemtest.Fake) {
 			f.File(paths.Config, "invalid contents with private-marker", 0, 0644)
 		}, 1, "fail", "Invalid configuration"},
-		{"absent default", false, func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 0, "skip", "pipal-root init"},
-		{"unreadable default", false, func(f *systemtest.Fake) { f.Errors["ReadFile "+paths.Config] = fs.ErrPermission }, 0, "unknown", "Cannot read"},
-		{"absent explicit", true, func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 2, "", ""},
-		{"unreadable explicit", true, func(f *systemtest.Fake) { f.Errors["ReadFile "+paths.Config] = fs.ErrPermission }, 2, "", ""},
+		{"absent default", "", func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 0, "skip", "pipal-root init"},
+		{"unreadable default", "", func(f *systemtest.Fake) { f.Errors["ReadFile "+paths.Config] = fs.ErrPermission }, 0, "unknown", "Cannot read"},
+		{"absent explicit", paths.Config, func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 2, "", ""},
+		{"unreadable explicit", paths.Config, func(f *systemtest.Fake) { f.Errors["ReadFile "+paths.Config] = fs.ErrPermission }, 2, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := systemtest.Ubuntu()
 			tc.setup(f)
-			d, err := runDoctor(t, f, doctor.Options{ConfigPath: paths.Config, ConfigExplicit: tc.explicit})
+			d, err := runDoctor(t, f, tc.path)
 			if tc.code == apperr.Invalid {
 				if apperr.Code(err) != tc.code {
 					t.Fatal("expected an explicit config usage error", err)
@@ -84,7 +84,7 @@ func TestConfigDistinctionsAndContinuedDiagnosis(t *testing.T) {
 func TestUnsupportedPlatformStopsBeforeHostChecks(t *testing.T) {
 	f := systemtest.New()
 	f.Kernel = "darwin"
-	d, err := runDoctor(t, f, doctor.Options{})
+	d, err := runDoctor(t, f, "")
 	if err != nil || d.ExitCode != apperr.Unsupported || len(d.Findings) != 1 {
 		t.Fatal("expected only a platform failure", err)
 	}
@@ -106,7 +106,7 @@ func TestActionableHostFindings(t *testing.T) {
 	f.File(paths.Meminfo, "MemAvailable: 409600 kB\n", 0, 0444)
 	f.File(paths.Reboot, "", 0, 0644)
 	f.Free["/var"] = 0
-	d, err := runDoctor(t, f, doctor.Options{})
+	d, err := runDoctor(t, f, "")
 	if err != nil || d.ExitCode != apperr.Failure {
 		t.Fatal("expected failed diagnosis", err)
 	}
@@ -129,7 +129,7 @@ func TestActionableHostFindings(t *testing.T) {
 func TestNonRootDoctorOmitsPrivilegedQueries(t *testing.T) {
 	f := systemtest.Ubuntu()
 	f.UID = 1000
-	d, err := runDoctor(t, f, doctor.Options{})
+	d, err := runDoctor(t, f, "")
 	if err != nil || d.ExitCode != 0 {
 		t.Fatal("non-root diagnosis failed", err)
 	}

@@ -77,7 +77,7 @@ func Command(
 func missingPackages(s system.Facts, names []string) ([]string, error) {
 	var missing []string
 	for _, name := range names {
-		installed, _, err := system.PackageStatus(s, name)
+		installed, err := system.PackageStatus(s, name)
 		if err != nil {
 			return nil, fmt.Errorf("%w. Inspect dpkg --audit", err)
 		}

@@ -2,7 +2,7 @@ package engine_test
 
 import (
 	"bytes"
-	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,41 +18,90 @@ import (
 func TestApplyRefusesNewOwnedFileReplacement(t *testing.T) {
 	const path = "/etc/example/settings"
 	file := root.OwnedFile(path, "desired", 0644)
-	checkConfirmationCollision(t, file, path)
+	checkCreationCollision(t, file, path)
 }
 
 func TestApplyRefusesNewScriptFileReplacement(t *testing.T) {
 	job := root.Script{Kind: "operation", Name: "job", As: "root", Summary: "Example job",
 		Body: "#!/bin/sh\n", Check: "#!/bin/sh\n", Timeout: time.Minute}
-	file, err := resources.BindScript(job, "example", context.Background(), "apply", false)
+	file, err := resources.BindScript(job, "example", t.Context(), "apply", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkConfirmationCollision(t, file, paths.Scripts+"/example/job.check")
+	checkCreationCollision(t, file, paths.Scripts+"/example/job.check")
 }
 
-func checkConfirmationCollision(t *testing.T, r root.Resource, path string) {
+type progressWriter struct {
+	bytes.Buffer
+	onApply func()
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	if bytes.HasPrefix(p, []byte("Applying ")) {
+		w.onApply()
+	}
+	return w.Buffer.Write(p)
+}
+
+func checkCreationCollision(t *testing.T, r root.Resource, path string) {
 	t.Helper()
-	s := systemtest.Workbench()
-	var out bytes.Buffer
-	group := []root.Component{{Name: "example", Resources: []root.Resource{r}}}
-	err := engine.Apply(context.Background(), s, group, output.New(s, &out, &out, true), func() error {
-		if !strings.Contains(out.String(), "Create "+path+" (root:root ") {
-			t.Fatal(out.String())
+	for _, stage := range []string{"confirmation", "after recheck"} {
+		t.Run(stage, func(t *testing.T) {
+			s := systemtest.New()
+			if script, ok := r.(*root.Script); ok && stage == "after recheck" {
+				s.File(paths.Scripts+"/"+r.ID(), script.Body, 0, 0755)
+			}
+			compete := func(at string) {
+				if stage == at {
+					s.File(path, "supplied independently", 0, 0640)
+				}
+			}
+			out := &progressWriter{onApply: func() { compete("after recheck") }}
+			group := []root.Component{{Name: "example", Resources: []root.Resource{r}}}
+			err := engine.Apply(t.Context(), s, group, output.New(s, out, out, true), func() error {
+				if !strings.Contains(out.String(), "Create "+path+" (root:root ") {
+					t.Fatal(out.String())
+				}
+				compete("confirmation")
+				return nil
+			})
+			want := r.ID() + ": a file now exists where the plan showed a creation. Run plan again."
+			if err == nil || err.Error() != want {
+				t.Fatalf("error = %v, want %q", err, want)
+			}
+			if n := s.Nodes[path]; n == nil || n.Data != "supplied independently" || n.Mode != 0640 {
+				t.Fatalf("competing entry changed: %v", n)
+			}
+			if writes := filePaths(s, "WriteFileAtomic"); len(writes) != 0 {
+				t.Fatalf("files written after the collision: %v", writes)
+			}
+		})
+	}
+}
+
+func TestApplyInspectsGuardAndOwnedFileOncePerPass(t *testing.T) {
+	const path = "/etc/example/settings"
+	s := systemtest.New()
+	s.File(path, "old", 0, 0644)
+	guards := 0
+	file := root.Unless(root.OwnedFile(path, "new", 0644), func(root.Facts) (string, error) {
+		guards++
+		return "", nil
+	})
+	check := func(wantGuards int, wantReads ...string) {
+		t.Helper()
+		if reads := filePaths(s, "ReadFile"); guards != wantGuards || !slices.Equal(reads, wantReads) {
+			t.Fatalf("guards=%d, reads=%v, want %d and %v", guards, reads, wantGuards, wantReads)
 		}
-		s.File(path, "supplied independently", 0, 0640)
+	}
+	out := &progressWriter{onApply: func() { check(2, path, path) }}
+	group := []root.Component{{Name: "example", Resources: []root.Resource{file}}}
+	err := engine.Apply(t.Context(), s, group, output.New(s, out, out, true), func() error {
+		check(1, path)
 		return nil
 	})
-	want := r.ID() + ": a file now exists where the plan showed a creation. Run plan again."
-	if err == nil || err.Error() != want {
-		t.Fatalf("error = %v, want %q", err, want)
+	if err != nil || s.Nodes[path].Data != "new" {
+		t.Fatal(err, out.String())
 	}
-	if n := s.Nodes[path]; n == nil || n.Data != "supplied independently" || n.Mode != 0640 {
-		t.Fatalf("competing entry changed: %v", n)
-	}
-	for _, call := range s.Mutations() {
-		if call.Method == "WriteFileAtomic" {
-			t.Fatalf("file written after the collision: %v", call.Args)
-		}
-	}
+	check(2, path, path, path) // Publication still checks the destination again.
 }

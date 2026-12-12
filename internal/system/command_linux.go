@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -144,8 +145,8 @@ func commandResult(
 	}
 	code := 0
 	if err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		if !ok {
 			return Result{Code: -1, Err: "command could not complete"}
 		}
 		code = exit.ExitCode()
@@ -157,7 +158,7 @@ func commandResult(
 }
 
 type limitedBuffer struct {
-	buf       bytes.Buffer
+	buf       strings.Builder
 	truncated bool
 }
 

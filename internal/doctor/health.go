@@ -71,7 +71,7 @@ func dpkg(s system.Facts) Finding {
 const updatesTitle = "Security updates"
 
 func unattended(s system.Facts) Finding {
-	present, _, err := system.PackageStatus(s, "unattended-upgrades")
+	present, err := system.PackageStatus(s, "unattended-upgrades")
 	if err != nil {
 		return Finding{updatesTitle, unknown, "Cannot inspect the unattended-upgrades package."}
 	}

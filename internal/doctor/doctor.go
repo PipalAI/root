@@ -3,6 +3,7 @@
 package doctor
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"strings"
@@ -14,16 +15,6 @@ import (
 	"github.com/PipalAI/pipal-root/internal/system"
 	"github.com/PipalAI/pipal-root/internal/trust"
 )
-
-// Options selects the configuration and architecture policy for a diagnosis.
-type Options struct {
-	// ConfigPath defaults to the system configuration when empty.
-	ConfigPath string
-	// ConfigExplicit makes an unreadable configuration a usage error.
-	ConfigExplicit bool
-	// Experimental permits inspection on the experimental arm64 platform.
-	Experimental bool
-}
 
 // Diagnosis is the ordered report returned by Run.
 type Diagnosis struct {
@@ -44,15 +35,15 @@ type Finding struct {
 }
 
 // Run inspects the host and reports any failed checks in the diagnosis.
-// An unsupported platform ends inspection after the platform finding.
-func Run(s system.Facts, opts Options) (Diagnosis, error) {
+// An empty config path selects the optional default. An explicit path must be readable.
+func Run(s system.Facts, configPath string, experimental bool) (Diagnosis, error) {
 	host := platform.Inspect(s)
 	const target = "Use Ubuntu Server 26.04 on amd64. Arm64 requires --allow-experimental-platform."
-	if !host.Supported(opts.Experimental) {
+	if !host.Supported(experimental) {
 		finding := Finding{"Platform", fail, "Unsupported platform. " + target}
 		return Diagnosis{Findings: []Finding{finding}, ExitCode: apperr.Unsupported}, nil
 	}
-	cfg, configStatus, err := configuration(s, opts)
+	cfg, configStatus, err := configuration(s, configPath)
 	if err != nil {
 		return Diagnosis{}, err
 	}
@@ -83,15 +74,12 @@ const (
 	skip    = "skip"
 )
 
-func configuration(s system.Facts, opts Options) (config.Config, Finding, error) {
+func configuration(s system.Facts, configPath string) (config.Config, Finding, error) {
 	const title = "Configuration"
-	path := opts.ConfigPath
-	if path == "" {
-		path = paths.Config
-	}
+	path := cmp.Or(configPath, paths.Config)
 	data, err := s.ReadFile(path)
 	switch {
-	case err != nil && opts.ConfigExplicit:
+	case err != nil && configPath != "":
 		message := "Cannot read the file selected with --config."
 		if errors.Is(err, fs.ErrNotExist) {
 			message = "The file selected with --config does not exist."

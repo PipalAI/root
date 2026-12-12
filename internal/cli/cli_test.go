@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PipalAI/pipal-root/internal/apperr"
 	"github.com/PipalAI/pipal-root/internal/cli"
 	"github.com/PipalAI/pipal-root/internal/config"
 	"github.com/PipalAI/pipal-root/internal/paths"
@@ -32,6 +33,7 @@ func TestPublicCommandsAndOptions(t *testing.T) {
 		{[]string{"--json", "version"}, 2, "Unknown option"}, {[]string{"doctor", "--offline"}, 2, "Unknown option"},
 		{[]string{"apply", "--lock-timeout=0"}, 2, "Unknown option"}, {[]string{"init", "--config=/other"}, 2, "--config"},
 		{[]string{"--config", "/other", "version"}, 2, "--config"}, {[]string{"backup"}, 2, "Unknown command"},
+		{[]string{""}, 2, "Unknown command"}, {[]string{"run", "demo/job"}, 2, "Unknown operation"},
 		{[]string{"doctor", "other"}, 2, "Unexpected positional"}, {[]string{"--config"}, 2, "requires a value"},
 		{[]string{"init", "--developer="}, 2, "requires a value"}, {[]string{"--print", "doctor"}, 2, "belong to init"},
 		{[]string{"doctor", "--exit-code"}, 2, "belongs to plan"}, {[]string{"--yes", "plan"}, 2, "belongs to apply"},
@@ -93,6 +95,13 @@ func TestInitSelection(t *testing.T) {
 			if len(f.Mutations()) != 0 {
 				t.Fatal(f.Mutations())
 			}
+			if f.UID == 0 {
+				delete(f.Nodes, paths.Config)
+				code, _, err := run(f, append([]string{"init"}, tc.args...)...)
+				if code != 0 || err != "" || f.Nodes[paths.Config].Data != out {
+					t.Fatal("written starter differs from preview", code, err)
+				}
+			}
 		})
 	}
 }
@@ -118,6 +127,30 @@ func TestInitWritesOnceAndExplainsCreation(t *testing.T) {
 	code, out, err = run(f, "init", "--developer", "root")
 	if code != 0 || !strings.Contains(out, "already exists") || file != f.Nodes[paths.Config] || len(f.Mutations()) != 0 {
 		t.Fatal(code, out, err)
+	}
+}
+
+func TestInitPreviewRefusesRedactedConfiguration(t *testing.T) {
+	f := systemtest.Ubuntu()
+	delete(f.Nodes, paths.Config)
+	// This synthetic account name matches the output filter.
+	name := "dev-sk-" + strings.Repeat("x", 16)
+	code, out, stderr := run(f, "init", "--print", "--developer", name)
+	if code != apperr.Invalid || out != "" ||
+		stderr != "pipal-root: Cannot print the starter configuration without redacting it.\n" {
+		t.Fatalf("preview returned %d, stdout length %d, stderr %q", code, len(out), stderr)
+	}
+	if writes := f.Mutations(); len(writes) != 0 {
+		t.Fatalf("preview made %d writes", len(writes))
+	}
+
+	code, _, stderr = run(f, "init", "--developer", name)
+	if code != 0 || stderr != "" {
+		t.Fatalf("init exited %d: %s", code, stderr)
+	}
+	cfg, err := config.Parse([]byte(f.Nodes[paths.Config].Data))
+	if err != nil || cfg.Developer != name {
+		t.Fatal("init did not store the requested account in a usable configuration")
 	}
 }
 

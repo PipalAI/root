@@ -12,11 +12,7 @@ import (
 )
 
 func TestExtraComponents(t *testing.T) {
-	f := systemtest.Ubuntu()
-	for _, pkg := range []string{"git", "curl", "ca-certificates", "jq", "unzip", "ripgrep", "fd-find", "fzf", "neovim", "gcc", "g++", "make"} {
-		f.Script(root.Result{Out: pkg + "\tii \t1\n"}, "dpkg-query", "-W", "-f", "${Package}\t${db:Status-Abbrev}\t${Version}\n", pkg)
-	}
-	f.File("/usr/local/bin/fd", "", 0, 0755)
+	f := systemtest.Workbench()
 	for _, name := range []string{"mise", "tree-sitter", "gh", "hc"} {
 		f.File("/usr/local/bin/"+name, "", 0, 0755)
 	}
@@ -74,35 +70,24 @@ func TestExtraComponents(t *testing.T) {
 	run(0, "status", "--exit-code")
 }
 
-func TestDuplicateBuiltInRejectedBeforeHostUse(t *testing.T) {
-	for _, args := range [][]string{{"version"}, {"--help"}, {"init", "--print"}, {"plan"}} {
-		f := systemtest.New()
-		var out, stderr bytes.Buffer
-		code := cli.MainInput(context.Background(), args, f, nil, &out, &stderr,
-			func(root.Config) root.Component { return root.Component{Name: "core"} })
-		if code != 2 || len(f.Calls) != 0 || out.Len() != 0 || !strings.Contains(stderr.String(), "duplicate extension name: core") {
-			t.Fatalf("%v: code %d calls %v stdout %q stderr %q", args, code, f.Calls, &out, &stderr)
-		}
-	}
-}
-
 func TestExtensionNameValidation(t *testing.T) {
-	for _, command := range []string{"version", "doctor", "plan", "apply"} {
-		for _, names := range [][]string{{""}, {"webapp", "webapp"}, {"workbench"}} {
+	for _, args := range [][]string{{"version"}, {"--help"}, {"init", "--print"}, {"doctor"}, {"plan"}, {"apply"}} {
+		for _, names := range [][]string{{""}, {"webapp", "webapp"}, {"workbench"}, {"core"}} {
 			f := systemtest.Ubuntu()
 			var out, stderr bytes.Buffer
 			var factories []func(root.Config) root.Component
 			for _, name := range names {
 				factories = append(factories, func(cfg root.Config) root.Component {
 					if cfg.Developer != "" {
-						t.Fatalf("%s used wrong configuration: %+v", command, cfg)
+						t.Fatalf("%v used wrong configuration: %+v", args, cfg)
 					}
 					return root.Component{Name: name}
 				})
 			}
-			code := cli.MainInput(context.Background(), []string{command}, f, nil, &out, &stderr, factories...)
-			if code != 2 || len(f.Calls) != 0 || !strings.Contains(stderr.String(), "Invalid or duplicate extension name") {
-				t.Fatalf("%s %q: code=%d stderr=%q mutations=%v", command, names, code, &stderr, f.Mutations())
+			code := cli.MainInput(context.Background(), args, f, nil, &out, &stderr, factories...)
+			want := "Invalid or duplicate extension name: " + names[len(names)-1]
+			if code != 2 || len(f.Calls) != 0 || out.Len() != 0 || !strings.Contains(stderr.String(), want) {
+				t.Fatalf("%v %q: code=%d stdout=%q stderr=%q calls=%v", args, names, code, &out, &stderr, f.Calls)
 			}
 		}
 	}

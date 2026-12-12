@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -26,22 +27,13 @@ func TestWorkbenchPlansAndApplies(t *testing.T) {
 				f := systemtest.Workbench()
 				f.Script(system.Result{Out: arch + "\n"}, "dpkg", "--print-architecture")
 				c := workbench(config.Config{Developer: "dev", Codex: enabled, PathBlock: enabled})
+				plans := make(map[string]string)
 				for _, r := range c.Resources {
 					missing, plan, err := r.Inspect(system.NewReadOnly(f))
 					if err != nil || !missing {
 						t.Fatalf("fresh plan for %s: missing=%t, %q, %v", r.ID(), missing, plan, err)
 					}
-					if tool, ok := r.(pinnedTool); ok {
-						asset := tool.AMD64
-						if arch == "arm64" {
-							asset = tool.ARM64
-						}
-						for _, field := range []string{arch, tool.Version, asset.URL, asset.SHA256} {
-							if !strings.Contains(plan, field) {
-								t.Errorf("%s plan omits %q", r.ID(), field)
-							}
-						}
-					}
+					plans[r.ID()] = plan
 				}
 				if len(f.Mutations()) != 0 {
 					t.Fatal("inspection attempted mutations")
@@ -76,7 +68,7 @@ func TestWorkbenchPlansAndApplies(t *testing.T) {
 				const wantCodex = "Create a commit, push or tag only when the owner explicitly asks. Follow the repository's own commit convention; where it has none, use a lowercase type, an optional scope and an imperative subject.\n"
 				for name, content := range map[string]string{
 					"/home/dev/.codex/AGENTS.md": wantCodex,
-					"/home/dev/.bashrc":          pathBlock,
+					bashrc:                       pathBlock,
 					"/usr/local/bin/codex":       "",
 				} {
 					node := f.Nodes[name]
@@ -92,6 +84,11 @@ func TestWorkbenchPlansAndApplies(t *testing.T) {
 					if arch == "arm64" {
 						asset = tool.ARM64
 					}
+					for _, field := range []string{arch, tool.Version, asset.URL, asset.SHA256} {
+						if !strings.Contains(plans["workbench/tool:"+tool.Name], field) {
+							t.Errorf("%s plan omits %q", tool.Name, field)
+						}
+					}
 					for name, member := range asset.Launchers {
 						target := "/opt/pipal-root/" + tool.Name + "-" + tool.Version + "/" + member
 						if node := f.Nodes["/usr/local/bin/"+name]; node == nil || node.Target != target {
@@ -99,22 +96,7 @@ func TestWorkbenchPlansAndApplies(t *testing.T) {
 						}
 					}
 				}
-				if err := fs.WalkDir(lazyvimStarter, "lazyvim", func(p string, e fs.DirEntry, err error) error {
-					if err != nil || e.IsDir() {
-						return err
-					}
-					expected, err := lazyvimStarter.ReadFile(p)
-					if err != nil {
-						return err
-					}
-					n := f.Nodes["/home/dev/.config/nvim/"+strings.TrimPrefix(p, "lazyvim/")]
-					if n == nil || n.Data != string(expected) || n.UID != 1000 {
-						t.Errorf("wrong starter file at %s", p)
-					}
-					return nil
-				}); err != nil {
-					t.Fatal(err)
-				}
+				checkLazyVimStarter(t, f)
 				f.Calls = nil
 				applyWorkbench(t, f, c)
 				if len(f.Mutations()) != 0 {
@@ -128,7 +110,7 @@ func TestWorkbenchPlansAndApplies(t *testing.T) {
 func applyWorkbench(t *testing.T, f system.System, c resources.Component) {
 	t.Helper()
 	for _, r := range c.Resources {
-		if err := r.Apply(context.Background(), f); err != nil {
+		if err := r.Apply(t.Context(), f); err != nil {
 			t.Fatalf("apply %s: %v", r.ID(), err)
 		}
 	}
@@ -143,7 +125,7 @@ func TestDeveloperFileDirectChild(t *testing.T) {
 	if pending, _, err := r.Inspect(system.NewReadOnly(f)); err != nil || !pending {
 		t.Fatalf("fresh inspection returned pending=%t, err=%v", pending, err)
 	}
-	if err := r.Apply(context.Background(), f); err != nil {
+	if err := r.Apply(t.Context(), f); err != nil {
 		t.Fatal(err)
 	}
 	calls := f.Mutations()
@@ -155,7 +137,7 @@ func TestDeveloperFileDirectChild(t *testing.T) {
 		t.Fatalf("unexpected file at %s: %+v", target, node)
 	}
 	f.Calls = nil
-	if err := r.Apply(context.Background(), f); err != nil || len(f.Mutations()) != 0 || f.Nodes[target] != node {
+	if err := r.Apply(t.Context(), f); err != nil || len(f.Mutations()) != 0 || f.Nodes[target] != node {
 		t.Fatalf("repeat apply returned %v with mutations %v", err, f.Mutations())
 	}
 }
@@ -188,8 +170,8 @@ func TestWorkbenchPlansHomeAfterAccountCreation(t *testing.T) {
 		if err != nil || !missing || !strings.Contains(plan, "after the developer account exists") {
 			t.Errorf("%s: missing=%t, %q, %v", r.ID(), missing, plan, err)
 		}
-		bashrc := "Add the PATH block to ~/.bashrc after the developer account exists. An existing file is rewritten with mode 0600.\n" + pathBlock
-		if (r.ID() == "workbench/home:.bashrc") != (plan == bashrc) {
+		const wantBashrc = "Add the PATH block to ~/.bashrc after the developer account exists. An existing file is rewritten with mode 0600.\n" + pathBlock
+		if (r.ID() == "workbench/home:.bashrc") != (plan == wantBashrc) {
 			t.Errorf("%s: unexpected PATH wording %q", r.ID(), plan)
 		}
 	}
@@ -202,103 +184,73 @@ func TestWorkbenchPlansHomeAfterAccountCreation(t *testing.T) {
 
 func TestWorkbenchPreservesForeignPaths(t *testing.T) {
 	f := systemtest.Workbench()
-	launcher := f.File("/usr/local/bin/mise", "foreign tool", 0, 0755)
+	f.File("/usr/local/bin/mise", "foreign tool", 0, 0755)
 	f.Link("/home/dev/projects", "/example/missing")
-	miseConfig := f.File("/home/dev/.config/mise/config.toml", "existing config", 1000, 0600)
-	starter := f.Dir("/home/dev/.config/nvim", 1000, 0700)
-	instructions := f.File("/home/dev/.codex/AGENTS.md", "existing instructions", 1000, 0600)
-	c := workbench(config.Config{Developer: "dev", Codex: true})
-	for _, r := range c.Resources {
-		if r.ID() == "workbench/tool:mise" {
-			missing, plan, err := r.Inspect(f)
-			if err != nil || missing || !strings.Contains(plan, "present, not installed by Root") {
-				t.Fatalf("foreign launcher: missing=%t, %q, %v", missing, plan, err)
-			}
-		}
-	}
-	applyWorkbench(t, f, c)
-	for name, node := range map[string]*systemtest.Node{
-		"/usr/local/bin/mise":                launcher,
-		"/home/dev/.config/mise/config.toml": miseConfig,
-		"/home/dev/.config/nvim":             starter,
-		"/home/dev/.codex/AGENTS.md":         instructions,
-	} {
+	f.Link("/home/dev/.local", "/example/missing")
+	f.File("/home/dev/.config/mise/config.toml", "existing config", 1000, 0600)
+	f.Dir("/home/dev/.config/nvim", 1000, 0700)
+	f.File("/home/dev/.codex/AGENTS.md", "existing instructions", 1000, 0600)
+	existing := maps.Clone(f.Nodes)
+	applyWorkbench(t, f, workbench(config.Config{Developer: "dev", Codex: true}))
+	for name, node := range existing {
 		if f.Nodes[name] != node {
 			t.Errorf("replaced existing path %s", name)
 		}
 	}
-	if f.Nodes["/home/dev/projects"].Target != "/example/missing" || f.Nodes["/home/dev/.config/nvim/init.lua"] != nil {
+	if f.Nodes["/home/dev/projects"].Target != "/example/missing" || f.Nodes["/home/dev/.local/bin"] != nil ||
+		f.Nodes["/home/dev/.config/nvim/init.lua"] != nil {
 		t.Fatal("changed an occupied developer path")
 	}
 }
 
-func TestWorkbenchKeepsEarlierManagedTool(t *testing.T) {
-	r := pinnedTool{workbenchTools[0]}
-	f := systemtest.Workbench()
-	const launcher = "/usr/local/bin/mise"
-	const target = "/opt/pipal-root/mise-2026.12.5/mise"
-	f.File(target, "", 0, 0755)
-	f.Link(launcher, target)
-	missing, message, err := r.Inspect(f)
-	if err != nil || missing || message != launcher+" points to "+target+"." {
-		t.Fatalf("earlier managed launcher: missing=%t, %q, %v", missing, message, err)
-	}
-	if err := r.Apply(context.Background(), f); err != nil || len(f.Mutations()) != 0 {
-		t.Fatalf("earlier managed launcher should stay untouched: %v, %v", err, f.Mutations())
-	}
-}
-
 func TestWorkbenchRefusesPartialTool(t *testing.T) {
+	const dir, launcher = "/opt/pipal-root/mise-2026.12.6", "/usr/local/bin/mise"
+	const occupied = "unexpected entry at managed installation path " + dir
+	const incomplete = "incomplete or unsafe managed installation at " + dir + ". Remove that directory and run apply again."
 	r := pinnedTool{workbenchTools[0]}
-	for _, layout := range []string{"unlinked tree", "version file", "version symlink", "failed directory inspection", "dangling launcher", "dangling earlier launcher", "wrong member", "untrusted member"} {
-		t.Run(layout, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		setup      func(*systemtest.Fake)
+	}{
+		{"unlinked tree", incomplete, func(f *systemtest.Fake) { f.Dir(dir, 0, 0755) }},
+		{"version file", occupied, func(f *systemtest.Fake) { f.File(dir, "", 0, 0644) }},
+		{"version symlink", occupied, func(f *systemtest.Fake) { f.Link(dir, "/example/missing") }},
+		{"failed directory inspection", "cannot inspect managed installation at " + dir, func(f *systemtest.Fake) {
+			f.Errors["Lstat "+dir] = fs.ErrPermission
+		}},
+		{"dangling launcher", "", func(f *systemtest.Fake) { f.Link(launcher, dir+"/mise") }},
+		{"dangling earlier launcher", "", func(f *systemtest.Fake) { f.Link(launcher, "/opt/pipal-root/mise-2026.12.5/mise") }},
+		{"wrong member", "", func(f *systemtest.Fake) { f.Link(launcher, dir+"/other") }},
+		{"untrusted member", "", func(f *systemtest.Fake) {
+			f.File(dir+"/mise", "", 1000, 0755)
+			f.Link(launcher, dir+"/mise")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			f := systemtest.Workbench()
-			dir := "/opt/pipal-root/mise-2026.12.6"
-			switch layout {
-			case "unlinked tree":
-				f.Dir(dir, 0, 0755)
-			case "version file":
-				f.File(dir, "", 0, 0644)
-			case "version symlink":
-				f.Link(dir, "/example/missing")
-			case "failed directory inspection":
-				f.Errors["Lstat "+dir] = fs.ErrPermission
-			case "dangling launcher":
-				f.Link("/usr/local/bin/mise", dir+"/mise")
-			case "dangling earlier launcher":
-				f.Link("/usr/local/bin/mise", "/opt/pipal-root/mise-2026.12.5/mise")
-			case "wrong member":
-				f.Link("/usr/local/bin/mise", dir+"/other")
-			case "untrusted member":
-				f.File(dir+"/mise", "", 1000, 0755)
-				f.Link("/usr/local/bin/mise", dir+"/mise")
-			}
+			tc.setup(f)
 			missing, _, err := r.Inspect(f)
-			if err == nil || missing {
-				t.Fatal("inspection accepted partial installation")
+			if err == nil || missing || tc.want != "" && err.Error() != tc.want {
+				t.Fatalf("partial installation: missing=%t, error=%v, want refusal %q", missing, err, tc.want)
 			}
-			if layout == "unlinked tree" && !strings.Contains(err.Error(), dir+". Remove that directory and run apply again.") {
-				t.Fatal("missing manual recovery instructions", err)
-			}
-			if strings.HasPrefix(layout, "version ") && err.Error() != "unexpected entry at managed installation path "+dir {
-				t.Fatal("expected an unexpected entry report without deletion instructions", err)
-			}
-			if layout == "failed directory inspection" && err.Error() != "cannot inspect managed installation at "+dir {
-				t.Fatal("expected inspection failure without deletion instructions", err)
-			}
-			if err := r.Apply(context.Background(), f); err == nil || len(f.Mutations()) > 0 {
+			if err := r.Apply(t.Context(), f); err == nil || len(f.Mutations()) > 0 {
 				t.Fatal("apply accepted partial installation")
 			}
 		})
 	}
 }
 
+const (
+	bashrc        = "/home/dev/.bashrc"
+	bashrcFixture = "sensitive-value-fixture"
+)
+
+var bashrcItem = homeItem{developer: "dev", path: ".bashrc", kind: homePATH}
+
 func TestWorkbenchPlansForBashrcAppearingDuringConfirmation(t *testing.T) {
-	const path = "/home/dev/.bashrc"
 	const original = "# developer settings\n"
 	f := systemtest.Workbench()
-	r := homeItem{developer: "dev", path: ".bashrc", kind: homePATH}
-	cs := []resources.Component{{Name: "workbench", Resources: []resources.Resource{r}}}
+	cs := []resources.Component{{Name: "workbench", Resources: []resources.Resource{bashrcItem}}}
 	var plan bytes.Buffer
 	err := engine.Apply(t.Context(), f, cs, output.New(f, &plan, &plan, true), func() error {
 		const want = "Create ~/.bashrc with the PATH block. If a suitable file appears first, " +
@@ -306,35 +258,32 @@ func TestWorkbenchPlansForBashrcAppearingDuringConfirmation(t *testing.T) {
 		if !strings.Contains(plan.String(), want) {
 			t.Errorf("plan omits the possible PATH edit:\n%s", plan.String())
 		}
-		f.File(path, original, 1000, 0644)
+		f.File(bashrc, original, 1000, 0644)
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := f.Nodes[path]; got.Data != pathBlock+original || got.Mode != 0600 {
+	if got := f.Nodes[bashrc]; got.Data != pathBlock+original || got.Mode != 0600 {
 		t.Fatalf("unexpected .bashrc contents or mode: %q, %v", got.Data, got.Mode)
 	}
 }
 
 func TestWorkbenchEditsBashrcAsDeveloper(t *testing.T) {
-	const bashrc = "/home/dev/.bashrc"
-	const secret = "sensitive-value-fixture"
-	original := "# comment\r\nexport SAMPLE=" + secret
+	original := "# comment\r\nexport SAMPLE=" + bashrcFixture
 	f := systemtest.Workbench()
 	f.File(bashrc, original, 1000, 0640)
-	r := homeItem{developer: "dev", path: ".bashrc", kind: homePATH}
 	f.UID = 1000
-	missing, plan, err := r.Inspect(system.NewReadOnly(f))
-	if err != nil || !missing || strings.Contains(plan, secret) || !strings.Contains(plan, pathBlock) || !strings.Contains(plan, "0600") {
+	missing, plan, err := bashrcItem.Inspect(system.NewReadOnly(f))
+	if err != nil || !missing || strings.Contains(plan, bashrcFixture) || !strings.Contains(plan, pathBlock) || !strings.Contains(plan, "0600") {
 		t.Fatal("developer plan did not safely show the exact Bash action", err)
 	}
 	f.UID = 0
 	var log bytes.Buffer
-	if err := r.Apply(system.WithCommandLog(context.Background(), output.CommandLog(&log)), f); err != nil {
+	if err := bashrcItem.Apply(system.WithCommandLog(t.Context(), output.CommandLog(&log)), f); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(log.String(), secret) || !strings.Contains(log.String(), `"runuser" "-u" "dev" "--"`) {
+	if strings.Contains(log.String(), bashrcFixture) || !strings.Contains(log.String(), `"runuser" "-u" "dev" "--"`) {
 		t.Fatal("command log must show developer execution without shell contents")
 	}
 	got := f.Nodes[bashrc]
@@ -347,7 +296,7 @@ func TestWorkbenchEditsBashrcAsDeveloper(t *testing.T) {
 		}
 	}
 	for _, call := range f.Calls {
-		if strings.Contains(strings.Join(call.Args, " "), secret) {
+		if strings.Contains(strings.Join(call.Args, " "), bashrcFixture) {
 			t.Fatalf("secret entered command arguments for %s", call.Method)
 		}
 		if call.Method == "ReadFile" || call.Method == "WriteFileAtomic" {
@@ -355,34 +304,31 @@ func TestWorkbenchEditsBashrcAsDeveloper(t *testing.T) {
 		}
 	}
 	f.Calls = nil
-	if err := r.Apply(context.Background(), f); err != nil || len(f.Mutations()) != 0 {
+	if err := bashrcItem.Apply(t.Context(), f); err != nil || len(f.Mutations()) != 0 {
 		t.Fatal("repeat PATH apply changed the existing block", err)
 	}
 }
 
 func TestWorkbenchSkipsUnsuitableBashrc(t *testing.T) {
-	const fixture = "sensitive-value-fixture"
-	const bashrc = "/home/dev/.bashrc"
-	r := homeItem{developer: "dev", path: ".bashrc", kind: homePATH}
 	for name, setup := range map[string]func(*systemtest.Fake){
 		"link":        func(f *systemtest.Fake) { f.Link(bashrc, "/example/missing") },
 		"directory":   func(f *systemtest.Fake) { f.Dir(bashrc, 1000, 0700) },
-		"wrong owner": func(f *systemtest.Fake) { f.File(bashrc, fixture, 0, 0644) },
-		"markers":     func(f *systemtest.Fake) { f.File(bashrc, fixture+"\n"+pathBlock, 1000, 0600) },
-		"duplicate":   func(f *systemtest.Fake) { f.File(bashrc, pathBlock+fixture+"\n"+pathBlock, 1000, 0600) },
+		"wrong owner": func(f *systemtest.Fake) { f.File(bashrc, bashrcFixture, 0, 0644) },
+		"markers":     func(f *systemtest.Fake) { f.File(bashrc, bashrcFixture+"\n"+pathBlock, 1000, 0600) },
+		"duplicate":   func(f *systemtest.Fake) { f.File(bashrc, pathBlock+bashrcFixture+"\n"+pathBlock, 1000, 0600) },
 		"non-Bash":    func(f *systemtest.Fake) { f.Account("dev", 1000, "/home/dev", "/bin/zsh") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := systemtest.Workbench()
 			setup(f)
-			missing, message, err := r.Inspect(system.NewReadOnly(f))
+			missing, message, err := bashrcItem.Inspect(system.NewReadOnly(f))
 			if err != nil || missing || !strings.Contains(message, "left unchanged") ||
-				!strings.HasSuffix(message, pathBlock) || strings.Contains(message, fixture) {
+				!strings.HasSuffix(message, pathBlock) || strings.Contains(message, bashrcFixture) {
 				t.Fatal("expected the manual PATH block without a pending action or private contents")
 			}
 			original := f.Nodes[bashrc]
 			projects := homeItem{developer: "dev", path: "projects", kind: homeDirectory}
-			applyWorkbench(t, f, resources.Component{Resources: []resources.Resource{r, projects}})
+			applyWorkbench(t, f, resources.Component{Resources: []resources.Resource{bashrcItem, projects}})
 			if f.Nodes[bashrc] != original || f.Nodes["/home/dev/projects"] == nil || len(f.Mutations()) != 1 {
 				t.Fatal("unsafe .bashrc was edited or unrelated work did not proceed")
 			}
@@ -397,15 +343,13 @@ type failedPATHQuery struct {
 }
 
 func (f failedPATHQuery) DevQuery(u system.User, a ...string) system.Result {
-	if a[0] == "test" && a[1] == f.flag && a[2] == "/home/dev/.bashrc" {
+	if a[0] == "test" && a[1] == f.flag && a[2] == bashrc {
 		return f.result
 	}
 	return f.Fake.DevQuery(u, a...)
 }
 
 func TestWorkbenchStopsOnBashrcInspectionErrors(t *testing.T) {
-	const fixture = "sensitive-value-fixture"
-	r := homeItem{developer: "dev", path: ".bashrc", kind: homePATH}
 	for _, flag := range []string{"", "-L", "-e", "-f", "-O"} {
 		t.Run(flag, func(t *testing.T) {
 			f := systemtest.Workbench()
@@ -413,16 +357,16 @@ func TestWorkbenchStopsOnBashrcInspectionErrors(t *testing.T) {
 			if flag == "" {
 				mode = 0 // cat fails after the file passes the suitability tests.
 			}
-			f.File("/home/dev/.bashrc", fixture, 1000, mode)
-			sys := failedPATHQuery{f, flag, system.Result{Code: -1, Err: fixture}}
+			f.File(bashrc, bashrcFixture, 1000, mode)
+			sys := failedPATHQuery{f, flag, system.Result{Code: -1, Err: bashrcFixture}}
 			if flag == "-O" {
 				sys.result.Code = 1 // A command diagnostic is distinct from a false test.
 			}
-			missing, message, err := r.Inspect(system.NewReadOnly(sys))
-			if missing || err == nil || strings.Contains(message+err.Error(), fixture) {
+			missing, message, err := bashrcItem.Inspect(system.NewReadOnly(sys))
+			if missing || err == nil || strings.Contains(message+err.Error(), bashrcFixture) {
 				t.Fatal("expected a redacted inspection error")
 			}
-			if err := r.Apply(context.Background(), sys); err == nil || len(f.Mutations()) != 0 {
+			if err := bashrcItem.Apply(t.Context(), sys); err == nil || len(f.Mutations()) != 0 {
 				t.Fatal("apply proceeded after failed inspection")
 			}
 		})
@@ -433,20 +377,19 @@ type editingDeveloper struct{ *systemtest.Fake }
 
 func (f editingDeveloper) DevRun(ctx context.Context, u system.User, input []byte, a ...string) error {
 	if a[0] == "chmod" {
-		f.Nodes["/home/dev/.bashrc"].Data = "concurrent edit\n"
+		f.Nodes[bashrc].Data = "concurrent edit\n"
 	}
 	return f.Fake.DevRun(ctx, u, input, a...)
 }
 
 func TestWorkbenchLeavesStageOnConcurrentBashrcEdit(t *testing.T) {
 	f := systemtest.Workbench()
-	f.File("/home/dev/.bashrc", "before\n", 1000, 0600)
-	r := homeItem{developer: "dev", path: ".bashrc", kind: homePATH}
-	err := r.Apply(context.Background(), editingDeveloper{f})
+	f.File(bashrc, "before\n", 1000, 0600)
+	err := bashrcItem.Apply(t.Context(), editingDeveloper{f})
 	if err == nil || !strings.Contains(err.Error(), "changed before publication") || !strings.Contains(err.Error(), "/home/dev/.pipal-root-") {
 		t.Fatalf("concurrent edit was not reported with its staging directory: %v", err)
 	}
-	if f.Nodes["/home/dev/.bashrc"].Data != "concurrent edit\n" {
+	if f.Nodes[bashrc].Data != "concurrent edit\n" {
 		t.Fatal("concurrent edit lost")
 	}
 	for name, n := range f.Nodes {
@@ -457,7 +400,8 @@ func TestWorkbenchLeavesStageOnConcurrentBashrcEdit(t *testing.T) {
 	t.Fatal("failed edit did not retain private staging directory")
 }
 
-func TestLazyVimStarterMatchesPinnedTree(t *testing.T) {
+func checkLazyVimStarter(t *testing.T, f *systemtest.Fake) {
+	t.Helper()
 	blobs := map[string]string{
 		".gitignore":              "cc5457ab807fad274a186d863d5b7c225948363d",
 		".neoconf.json":           "7c480874658bdf329eb36d3e5aabd9bf9e0636a6",
@@ -478,11 +422,11 @@ func TestLazyVimStarterMatchesPinnedTree(t *testing.T) {
 	gitObject := func(kind string, body []byte) [sha1.Size]byte {
 		return sha1.Sum(append(fmt.Appendf(nil, "%s %d\x00", kind, len(body)), body...))
 	}
-	var tree func(string) ([sha1.Size]byte, error)
-	tree = func(dir string) ([sha1.Size]byte, error) {
+	var tree func(string) [sha1.Size]byte
+	tree = func(dir string) [sha1.Size]byte {
 		entries, err := fs.ReadDir(starter, dir)
 		if err != nil {
-			return [sha1.Size]byte{}, err
+			t.Fatal(err)
 		}
 		var data bytes.Buffer
 		for _, e := range entries {
@@ -491,28 +435,28 @@ func TestLazyVimStarterMatchesPinnedTree(t *testing.T) {
 			mode := "100644"
 			if e.IsDir() {
 				mode = "40000"
-				digest, err = tree(p)
+				digest = tree(p)
 			} else {
-				var content []byte
-				content, err = fs.ReadFile(starter, p)
+				content, err := fs.ReadFile(starter, p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				n := f.Nodes["/home/dev/.config/nvim/"+p]
+				if n == nil || n.Data != string(content) || n.UID != 1000 {
+					t.Errorf("wrong starter file at %s", p)
+				}
 				digest = gitObject("blob", content)
 				if fmt.Sprintf("%x", digest) != blobs[p] {
-					return digest, fmt.Errorf("unexpected Git blob for %s", p)
+					t.Fatalf("unexpected Git blob for %s", p)
 				}
 				delete(blobs, p)
-			}
-			if err != nil {
-				return digest, err
 			}
 			fmt.Fprintf(&data, "%s %s\x00", mode, e.Name())
 			data.Write(digest[:])
 		}
-		return gitObject("tree", data.Bytes()), nil
+		return gitObject("tree", data.Bytes())
 	}
-	digest, err := tree(".")
-	if err != nil {
-		t.Fatal(err)
-	}
+	digest := tree(".")
 	if len(blobs) != 0 || fmt.Sprintf("%x", digest) != "40894316c01237389aab089ca65cd8ec1b27500b" {
 		t.Fatalf("wrong LazyVim tree %x, with %d missing blobs", digest, len(blobs))
 	}

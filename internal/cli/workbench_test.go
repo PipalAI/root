@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/PipalAI/pipal-root/internal/cli"
-	"github.com/PipalAI/pipal-root/internal/config"
 	"github.com/PipalAI/pipal-root/internal/paths"
 	"github.com/PipalAI/pipal-root/internal/system"
 	"github.com/PipalAI/pipal-root/internal/system/systemtest"
@@ -199,11 +198,7 @@ func TestApplyAndStatelessRepeat(t *testing.T) {
 		f.Terminal = true
 		delete(f.Nodes, paths.AuthorizedKeys("/home/dev"))
 		if withSwitches {
-			cfg, err := config.Starter("dev", false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.File(paths.Config, strings.NewReplacer("rootless = true", "rootless = false", "ssh = true", "ssh = false", "firewall = true", "firewall = false", "tuning = true", "tuning = false").Replace(cfg), 0, 0644)
+			f.File(paths.Config, systemtest.Minimal+"[shell]\npath_block=true\n[agents]\ncodex=true\n", 0, 0644)
 		}
 		f.File("/home/dev/projects/keep.txt", "keep me", 1000, 0600)
 		f.Dir("/home/dev/projects", 1000, 0755)
@@ -320,56 +315,6 @@ func TestExperimentalFlagAtEntry(t *testing.T) {
 	}
 	code, out, msg := run(f, "--allow-experimental-platform", "plan", "--exit-code")
 	if code != 10 || !strings.Contains(out, "workbench") || len(f.Mutations()) != 0 {
-		t.Fatal(code, out, msg, f.Mutations())
-	}
-}
-
-func TestInitPlanAndApplyForAbsentDeveloper(t *testing.T) {
-	f := systemtest.Workbench()
-	f.VendorHost()
-	f.Dir("/etc/sysctl.d", 0, 0755)
-	f.Package("ufw", "1")
-	f.File("/etc/ufw/ufw.conf", "ENABLED=yes\n", 0, 0644)
-	f.File("/etc/default/ufw", "DEFAULT_INPUT_POLICY=\"DROP\"\n", 0, 0644)
-	delete(f.Accounts, "dev")
-	delete(f.Nodes, paths.Config)
-	for path := range f.Nodes {
-		if path == "/home/dev" || strings.HasPrefix(path, "/home/dev/") {
-			delete(f.Nodes, path)
-		}
-	}
-	code, out, msg := run(f, "init", "--developer", "dev")
-	if code != 0 || msg != "" {
-		t.Fatal(code, out, msg)
-	}
-	f.Calls = nil
-	code, out, msg = run(f, "plan", "--exit-code")
-	if code != 10 || msg != "" || len(f.Mutations()) != 0 {
-		t.Fatal(code, out, msg, f.Mutations())
-	}
-	for _, id := range []string{"account/user-account:dev", "workbench/tool:codex", "workbench/home:.bashrc", "docker/apt-packages"} {
-		if !strings.Contains(out, "pending  "+id) {
-			t.Errorf("missing proposal %s in %s", id, out)
-		}
-	}
-	if !strings.Contains(out, "mode 0600.\n           # >>> pipal-root PATH >>>\n           case ") {
-		t.Errorf("PATH block does not align with the resource ID:\n%s", out)
-	}
-	install := f.OnExecute
-	f.OnExecute = func(argv []string) (system.Result, error) {
-		if argv[0] == "useradd" {
-			f.Account("dev", 1000, "/home/dev", "/bin/bash")
-		}
-		return install(argv)
-	}
-	code, out, msg = run(f, "apply", "--yes")
-	if code != 0 || msg != "" || !strings.Contains(out, "codex login") || !strings.Contains(out, "dockerd-rootless-setuptool.sh install") ||
-		strings.Contains(out, "tailscale up") || f.Nodes["/var/lib/systemd/linger/dev"] == nil {
-		t.Fatal(code, out, msg)
-	}
-	f.Calls = nil
-	code, out, msg = run(f, "status", "--exit-code")
-	if code != 0 || msg != "" || !strings.Contains(out, "Nothing to change.") || len(f.Mutations()) != 0 {
 		t.Fatal(code, out, msg, f.Mutations())
 	}
 }

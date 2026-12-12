@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 
 	"github.com/PipalAI/pipal-root/internal/apperr"
@@ -26,7 +27,7 @@ func Apply(
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
 
-	pending, err := inspect(system.NewReadOnly(s), components, w, true)
+	pending, err := Inspect(system.NewReadOnly(s), components, w)
 	if err == nil && len(pending) > 0 {
 		err = confirm()
 	}
@@ -43,32 +44,35 @@ func Apply(
 }
 
 func applyPending(
-	ctx context.Context, s system.System, pending []pendingRow, w output.Writer, logPath string,
+	ctx context.Context, s system.System, pending []PendingRow, w output.Writer, logPath string,
 ) error {
 	ro := system.NewReadOnly(s)
-	for _, item := range pending {
+	for _, r := range pending {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		// An earlier resource (or the developer) may have supplied this item.
-		r := item.resource
-		missing, message, err := resources.Recheck(ctx, r, ro)
+		result, err := resources.Recheck(ctx, r.Resource, ro)
 		if err != nil {
-			return fmt.Errorf("%s: %s %w", r.ID(), message, err)
+			return fmt.Errorf("%s: %s %w", r.ID(), result.Message, err)
 		}
-		if !missing {
-			if err := w.Text(row("present", r.ID(), message)); err != nil {
+		if !result.Pending {
+			if err := w.Text(row("present", r.ID(), result.Message)); err != nil {
 				return err
 			}
 			continue
 		}
-		if !item.replaces && resources.Replaces(r, ro) {
-			return fmt.Errorf("%s: %w", r.ID(), resources.ErrCreationConflict)
+		host := s
+		if r.createOnly {
+			if !result.CreateOnly {
+				return fmt.Errorf("%s: %w", r.ID(), resources.ErrCreationConflict)
+			}
+			host = createOnly{s}
 		}
 		if err := w.Text("Applying " + r.ID()); err != nil {
 			return err
 		}
-		if err := r.Apply(ctx, s); err != nil {
+		if err := r.Apply(ctx, host); err != nil {
 			if errors.Is(err, resources.ErrCreationConflict) {
 				return fmt.Errorf("%s: %w", r.ID(), resources.ErrCreationConflict)
 			}
@@ -76,6 +80,16 @@ func applyPending(
 		}
 	}
 	return nil
+}
+
+// A file can appear after the recheck, before the resource's final inspection.
+type createOnly struct{ system.System }
+
+func (s createOnly) WriteFileAtomic(path string, data []byte, mode fs.FileMode, replace bool) error {
+	if replace {
+		return resources.ErrCreationConflict
+	}
+	return s.System.WriteFileAtomic(path, data, mode, false)
 }
 
 func acquireLock(s system.System) (io.Closer, error) {
