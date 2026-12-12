@@ -32,6 +32,19 @@ Download over HTTPS into root-only staging under `/opt/pipal-root`, with one tim
 Create only absent `~/projects`, `~/.local/bin`, and `~/.config` and seed the developer's `~/.config/mise/config.toml` with Node `26.15.0`. The developer runs `mise install`. When Codex is enabled, seed an absent `~/.codex/AGENTS.md` with exactly:
 
 > Create a commit, push or tag only when the owner explicitly asks. Follow the repository's own commit convention; where it has none, use a lowercase type, an optional scope and an imperative subject.
+>
+> For server tasks, prefer the host's Pipal Root skill. Use the installed binary for doctor, plan --exit-code, status --exit-code and run --help. Changes and named operations require an explicit request and an authorized session.
+
+The [operator skill](../.agents/skills/pipal-root/SKILL.md) lives in the checkout. To use it from other projects, run the following as the developer from the root of a trusted checkout on Ubuntu. Choose the line pair for each agent you use. The links follow local edits and branch changes. Existing destinations are preserved.
+
+```sh
+mkdir -p ~/.agents/skills
+ln -sT "$PWD/.agents/skills/pipal-root" ~/.agents/skills/pipal-root
+mkdir -p ~/.claude/skills
+ln -sT "$PWD/.agents/skills/pipal-root" ~/.claude/skills/pipal-root
+```
+
+Open a fresh session in another project. Ask the agent to check for a Codex update without installing it. Expect a preview using `upgrade codex --latest`. If the machine runs a custom build, use its server instructions and installed binary.
 
 Seed the eleven-file Apache-2.0 LazyVim starter only at an absent `~/.config/nvim`. Verify embedded Git blob IDs and retain the licence. Include `THIRD-PARTY-NOTICES.md` at the source and release archive roots. The developer's first `nvim` launch fetches plugins. A seeded starter does not establish a working plugin stack. [Pinned starter](../THIRD-PARTY-NOTICES.md) · [Stock guest observations](results/toolchain.txt)
 

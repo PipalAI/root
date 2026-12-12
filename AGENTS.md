@@ -4,6 +4,8 @@ Pipal Root is a small, open-source tool that turns a fresh Ubuntu server into on
 
 ## Read first
 
+For questions about operating an installed server, use the [pipal-root skill](.agents/skills/pipal-root/SKILL.md). Inspect with the installed binary. A custom build may have its own operator skill and named operations. The development restrictions below still apply when working in this checkout.
+
 1. [docs/architecture.md](docs/architecture.md): the engineering contract. Principles, layout, the system boundary, the privilege model, resources and apply.
 2. [docs/cli.md](docs/cli.md): commands, options, exit codes, output and configuration.
 3. [docs/security.md](docs/security.md): the safety rules. They are not negotiable.

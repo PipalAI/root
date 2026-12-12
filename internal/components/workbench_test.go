@@ -65,7 +65,8 @@ func TestWorkbenchPlansAndApplies(t *testing.T) {
 				if file := f.Nodes["/home/dev/.config/mise/config.toml"]; file == nil || file.Data != "[tools]\nnode = \"26.15.0\"\n" || file.UID != 1000 {
 					t.Fatal("Node pin missing or owned by the wrong user")
 				}
-				const wantCodex = "Create a commit, push or tag only when the owner explicitly asks. Follow the repository's own commit convention; where it has none, use a lowercase type, an optional scope and an imperative subject.\n"
+				const wantCodex = "Create a commit, push or tag only when the owner explicitly asks. Follow the repository's own commit convention; where it has none, use a lowercase type, an optional scope and an imperative subject.\n\n" +
+					"For server tasks, prefer the host's Pipal Root skill. Use the installed binary for doctor, plan --exit-code, status --exit-code and run --help. Changes and named operations require an explicit request and an authorized session.\n"
 				for name, content := range map[string]string{
 					"/home/dev/.codex/AGENTS.md": wantCodex,
 					bashrc:                       pathBlock,

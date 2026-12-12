@@ -134,6 +134,10 @@ dockerd-rootless-setuptool.sh install   # only when rootless Docker is enabled
 
 [What to expect on first login](docs/operations.md#first-login-as-the-developer)
 
+## Ask an agent
+
+In this checkout, ask Codex with `$pipal-root` or Claude Code with `/pipal-root`. Try “What would change if I applied the current configuration?” or “Check for a Codex update without installing it.” The [skill](.agents/skills/pipal-root/SKILL.md) uses the installed CLI. The developer can inspect and preview. Changes require an authorized administration session. [Use the skill from other projects](docs/workbench.md#publication-and-setup)
+
 ## Upgrade a Workbench tool
 
 Preview the latest stable Codex release with `pipal-root upgrade codex --latest`. Run `pipal-root upgrade codex --latest --yes` as root to verify and switch the launcher without rebuilding Root. The previous release stays available. Omit `--latest` to target the compiled pin. Ordinary apply leaves existing launchers in place. [Supported tools and checks](docs/cli.md#upgrade)

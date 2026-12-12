@@ -32,7 +32,9 @@ with (h/".config/mise/config.toml").open("rb") as f:
     assert tomllib.load(f)["tools"]["node"] == "26.15.0"
 assert (h/".codex/AGENTS.md").read_text().strip() == (
     "Create a commit, push or tag only when the owner explicitly asks. Follow the repository's own commit "
-    "convention; where it has none, use a lowercase type, an optional scope and an imperative subject.")
+    "convention; where it has none, use a lowercase type, an optional scope and an imperative subject.\n\n"
+    "For server tasks, prefer the host's Pipal Root skill. Use the installed binary for doctor, plan --exit-code, "
+    "status --exit-code and run --help. Changes and named operations require an explicit request and an authorized session.")
 PY
 # Hash the seeded tree as its owner, using an unrelated temporary index and object store.
 tree=$(as_dev bash -ceu '
