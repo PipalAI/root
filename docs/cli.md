@@ -103,6 +103,8 @@ Only components with resources get a heading. Each resource entry shows its stat
 - `attention` in status means a script needs attention without a pending apply change.
 - An inspection error prints the ID and message, stops the report and exits 1.
 
+On a script row, `check=` describes the current probe and `last=` describes the most recent operation attempt. For example, `check=healthy` and `last=2026-01-01T12:00:00Z exit=1` mean the probe passed during this inspection and the previous operation returned 1. Check that operation's report to interpret the code. Running `status` again leaves the record in place.
+
 Plan ends with `N pending.` or `Nothing to change.` Status uses the same summaries unless a script is marked `attention`. In that case, `N need attention.` counts both `pending` and `attention` entries. Most resource IDs use the stable `component/type:key` form.
 
 Compiled scripts use stable `component/name` IDs. Their status line can include live check results and the latest operation attempt. Plain `status` exits 0 when inspection succeeds. With `--exit-code`, unhealthy or unavailable checks and failed or incomplete attempts also return 10. Apply leaves the attempt record in place. A later successful `run` clears attention from the failed or incomplete attempt. A never-run operation alone needs no attention. Inspection errors take precedence and exit 1. `plan --exit-code` counts work for apply. [Script kinds](build-on-root.md#compiled-scripts)

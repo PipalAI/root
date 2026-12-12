@@ -30,6 +30,7 @@ func TestPublicCommandsAndOptions(t *testing.T) {
 		{nil, 0, "Commands"}, {[]string{"--help"}, 0, "--no-color"}, {[]string{"--no-color", "version"}, 0, "0.1.0-dev"},
 		{[]string{"init", "--help"}, 0, "--developer"}, {[]string{"doctor", "-h"}, 0, "--config PATH"},
 		{[]string{"plan", "--help"}, 0, "--exit-code"}, {[]string{"--help", "status"}, 0, "--exit-code"}, {[]string{"--help", "apply"}, 0, "--yes"},
+		{[]string{"status", "--help"}, 0, "check= shows current health and last= shows the most recent attempt"},
 		{[]string{"apply", "--help"}, 0, "--compact"}, {[]string{"version", "--compact"}, 2, "--compact belongs"},
 		{[]string{"run", "demo/job", "--compact"}, 2, "--compact belongs"},
 		{[]string{"upgrade", "--help"}, 0, "codex"}, {[]string{"upgrade"}, 2, "requires one"},

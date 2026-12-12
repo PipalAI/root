@@ -146,8 +146,8 @@ var commandHelp = map[string]string{
 		"Use --yes as root to verify the download and switch the launcher.\n" +
 		"Tools: codex, gh, herdr-core, mise, tree-sitter.",
 	"status": " [--config PATH] [--exit-code] [--compact]\n\n" +
-		"Report resources, live checks and operation attempts. " +
-		"With --exit-code, items needing attention return 10.\n" +
+		"Report resource state. On script rows, check= shows current health and last= shows the most recent attempt.\n" +
+		"With --exit-code, pending changes or items needing attention return 10.\n" +
 		"Use --compact to show only pending resources and items needing attention.",
 	"secret": " NAME [--config PATH]\n\n" +
 		"Store or rotate a secret as root. Redirect a protected file or pipe 1 byte to 1 MiB " +
