@@ -20,31 +20,14 @@ const (
 	secretCheck = scriptDir + "secret-ready.check"
 )
 
-func webHost() *testsupport.Fake {
-	f := testsupport.Ubuntu()
-	for _, name := range []string{"git", "curl", "ca-certificates", "jq", "unzip", "ripgrep", "fd-find", "fzf", "neovim", "gcc", "g++", "make"} {
-		f.Package(name, "1")
-	}
-	f.Package("postgresql", "")
-	f.Package("redis-server", "")
-	f.Dir("/var/lib", 0, 0755)
-	f.File("/usr/bin/fdfind", "", 0, 0755)
-	f.Link("/usr/local/bin/fd", "/usr/bin/fdfind")
-	for _, name := range []string{"mise", "tree-sitter", "gh", "hc"} {
-		f.File("/usr/local/bin/"+name, "", 0, 0755)
-	}
-	for _, dir := range []string{"projects", ".local/bin", ".config", ".config/nvim"} {
-		f.Dir("/home/dev/"+dir, 1000, 0755)
-	}
-	f.File("/home/dev/.config/mise/config.toml", "", 1000, 0644)
-	return f
-}
-
 func TestWebappLifecycle(t *testing.T) {
 	originalRevision := exampleRevision
 	t.Cleanup(func() { exampleRevision = originalRevision })
 	exampleRevision = "v1"
-	f := webHost()
+	f := testsupport.Workbench()
+	f.Package("postgresql", "")
+	f.Package("redis-server", "")
+	f.Dir("/var/lib", 0, 0755)
 	f.Script(root.Result{Code: 1}, gitAction+".check")
 	f.Script(root.Result{Code: 1}, secretCheck)
 	f.Script(root.Result{}, healthCheck)

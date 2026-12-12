@@ -12,7 +12,7 @@ import (
 )
 
 // Fake records host calls while keeping files, accounts and command results in memory.
-// Use [New] or [Ubuntu] to initialize a fixture and Mutations to inspect attempted writes.
+// Use [New], [Ubuntu] or [Workbench] to initialize a fixture and Mutations to inspect attempted writes.
 type Fake = systemtest.Fake
 
 // New returns a Linux fake with an empty root directory and initialized fixture maps.
@@ -24,6 +24,20 @@ func New() *Fake {
 // configuration and scripted system queries.
 func Ubuntu() *Fake {
 	return systemtest.Ubuntu()
+}
+
+// Workbench returns an [Ubuntu] fake with no pending changes under its minimal
+// configuration. Existing launchers and home entries let tests focus on extensions.
+func Workbench() *Fake {
+	f := systemtest.Workbench()
+	for _, name := range []string{"mise", "tree-sitter", "gh", "hc"} {
+		f.File("/usr/local/bin/"+name, "", 0, 0755)
+	}
+	for _, dir := range []string{"projects", ".local/bin", ".config", ".config/nvim"} {
+		f.Dir("/home/dev/"+dir, 1000, 0755)
+	}
+	f.File("/home/dev/.config/mise/config.toml", "", 1000, 0644)
+	return f
 }
 
 // Run invokes the CLI on f with the supplied streams and returns its exit code.

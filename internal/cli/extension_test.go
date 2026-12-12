@@ -8,18 +8,11 @@ import (
 
 	"github.com/PipalAI/pipal-root"
 	"github.com/PipalAI/pipal-root/internal/cli"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/pipal-root/testsupport"
 )
 
 func TestExtraComponents(t *testing.T) {
-	f := systemtest.Workbench()
-	for _, name := range []string{"mise", "tree-sitter", "gh", "hc"} {
-		f.File("/usr/local/bin/"+name, "", 0, 0755)
-	}
-	for _, dir := range []string{"projects", ".local/bin", ".config", ".config/nvim"} {
-		f.Dir("/home/dev/"+dir, 1000, 0755)
-	}
-	f.File("/home/dev/.config/mise/config.toml", "", 1000, 0644)
+	f := testsupport.Workbench()
 
 	built := func(name string) func(root.Config) root.Component {
 		return func(cfg root.Config) root.Component {
@@ -46,7 +39,9 @@ func TestExtraComponents(t *testing.T) {
 	}
 	for _, command := range []string{"plan", "status"} {
 		report := run(10, command, "--exit-code", "--no-color")
-		if !strings.Contains(report, "webapp/dev-dir:projects/webapp") {
+		if strings.Count(report, "  pending  ") != 2 ||
+			!strings.Contains(report, "pending  webapp/dev-dir:projects/webapp") ||
+			!strings.Contains(report, "pending  other/dev-dir:projects/other") {
 			t.Fatal(report)
 		}
 		last := -1
@@ -73,7 +68,7 @@ func TestExtraComponents(t *testing.T) {
 func TestExtensionNameValidation(t *testing.T) {
 	for _, args := range [][]string{{"version"}, {"--help"}, {"init", "--print"}, {"doctor"}, {"plan"}, {"apply"}} {
 		for _, names := range [][]string{{""}, {"webapp", "webapp"}, {"workbench"}, {"core"}} {
-			f := systemtest.Ubuntu()
+			f := testsupport.Ubuntu()
 			var out, stderr bytes.Buffer
 			var factories []func(root.Config) root.Component
 			for _, name := range names {
@@ -95,7 +90,7 @@ func TestExtensionNameValidation(t *testing.T) {
 
 func TestActualExtensionNameValidation(t *testing.T) {
 	for _, command := range []string{"plan", "apply"} {
-		f := systemtest.Ubuntu()
+		f := testsupport.Ubuntu()
 		var out, stderr bytes.Buffer
 		code := cli.MainInput(context.Background(), []string{command}, f, nil, &out, &stderr,
 			func(cfg root.Config) root.Component {

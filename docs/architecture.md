@@ -88,7 +88,7 @@ The packages below make up the stock binary, its test support and the release bu
 | `internal/version` | Release identity | `Version`, `ConfigSchemaVersion` (1) |
 | `internal/system` | The only host boundary | `system.go`, `host.go`, `real_linux.go`, `command_linux.go`, `write_linux.go`, `developer.go`, `developer_linux.go`, `download_linux.go`, `provision.go`, `policy.go`, `audit.go`, `account.go`, `stub.go`, `terminal_*.go` |
 | `internal/system/systemtest` | In-memory fake host (test helper) | `fake.go` records calls. `files.go` models nodes and files, `developer.go` models home operations, and `provision.go` models privileged commands, locks and logs. `ubuntu.go` and `workbench.go` supply host and tool fixtures |
-| `testsupport` | Public fake and CLI test entry point | `fake.go`: `New`, `Ubuntu`, `Run` |
+| `testsupport` | Public fake and CLI test entry point | `fake.go`: `New`, `Ubuntu`, `Workbench`, `Run` |
 | `packaging` | Reproducible release builder (`package main`) | `build-release.go` |
 
 `examples/webapp` is a separate module (`example.com/webapp-root`) that imports Root through `replace github.com/PipalAI/pipal-root => ../..`.

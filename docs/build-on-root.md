@@ -13,7 +13,7 @@ Build on Root lets a separate Go module add components to Pipal Root. The module
    ```
 
 2. Call `root.Main(webapp)`, where `webapp` is a `func(root.Config) root.Component`. Give each component a stable, unique name. Use the constructors below or implement `ID`, `Inspect` and `Apply`. Inspect live state using `Facts` and declare the exact command vectors the resource needs.
-3. Test against `testsupport.Ubuntu()`, a fake Ubuntu 26.04 host with `root` and `dev`. Script results with `Script`, `OnQuery`, `OnExecute` and `OnDevExecute`. Use `testsupport.Run` to exercise the CLI and check `Mutations()` after plan and status. [Example tests](../examples/webapp/lifecycle_test.go)
+3. Use `testsupport.Workbench()` to test an extension on a fake Ubuntu 26.04 host where the minimal configuration has no pending changes. Start with `testsupport.Ubuntu()` to supply your own package, launcher and home fixtures. Both provide `root` and `dev`. Script results with `Script`, `OnQuery`, `OnExecute` and `OnDevExecute`. Use `testsupport.Run` to exercise the CLI and check `Mutations()` after plan and status. [Example tests](../examples/webapp/lifecycle_test.go)
 4. Build with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o webapp-root .`. For arm64 use `GOARCH=arm64` and pass `--allow-experimental-platform` to the commands below.
 5. Copy the binary to the server, compare its SHA-256 with your build, and install it with `install -o root -g root -m 0755 webapp-root /usr/local/bin/webapp-root`. Run `webapp-root init` if you need a configuration. The custom binary shares the stock configuration, lock and logs.
 
@@ -63,7 +63,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `DeveloperDir(dev, relative)` | Local ID `dev-dir:<relative>`. |
 | `DeveloperFile(dev, relative, content)` | Local ID `dev-file:<relative>`. |
 | `PinnedTool(tool)` | Local ID `tool:<tool.Name>`. Uses pinned downloads. If the asset for the selected architecture has no launchers, inspection fails with an error naming the tool and architecture. |
-| `testsupport.New()`, `testsupport.Ubuntu()`, `testsupport.Run(...)` | Construct a fake host and run the CLI against it. |
+| `testsupport.New()`, `testsupport.Ubuntu()`, `testsupport.Workbench()`, `testsupport.Run(...)` | Construct a fake host and run the CLI against it. |
 
 Use `OwnedFile` for paths your component owns. It creates missing parent directories under trusted ancestors and defaults a zero mode to `0644`. The allowed mode bits are `0755`. Desired content may be at most 8 MiB. An eligible existing file larger than 8 MiB counts as different. A directory, symlink, non-root owner or group, or file with multiple links stays in place. Each follow-up has one minute. If a follow-up fails, apply stops and reports the failed and unrun vectors in order. The file is already in place and subsequent plans consider it present. Complete those vectors as root after correcting the failure.
 
