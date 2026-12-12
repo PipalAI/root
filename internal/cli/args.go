@@ -18,12 +18,17 @@ type options struct {
 	experimental bool
 	preview      bool
 	exitCode     bool
+	latest       bool
 	yes          bool
 }
 
 func (o options) needsInterruptContext(hasExtras bool) bool {
 	probes := hasExtras && (o.command == "plan" || o.command == "status")
-	return !o.help && (o.command == "apply" || o.command == "run" || probes)
+	return !o.help && (o.writesUnderLock() || o.latest || probes)
+}
+
+func (o options) writesUnderLock() bool {
+	return o.command == "apply" || o.command == "run" || o.command == "upgrade" && o.yes
 }
 
 func usage(message string) error {
@@ -67,6 +72,8 @@ func parse(args []string) (options, error) {
 			o.preview = true
 		case "--exit-code":
 			o.exitCode = true
+		case "--latest":
+			o.latest = true
 		case "--yes":
 			o.yes = true
 		default:
@@ -77,7 +84,7 @@ func parse(args []string) (options, error) {
 }
 
 func (o *options) positional(arg string) error {
-	if arg != "" && o.operand == "" && (o.command == "secret" || o.command == "run") {
+	if arg != "" && o.operand == "" && (o.command == "secret" || o.command == "run" || o.command == "upgrade") {
 		if o.command == "secret" && !paths.ValidName(arg) {
 			return usage("Invalid secret name. Use 1–63 lowercase letters, digits or hyphens, " +
 				"starting with a letter or digit.")
@@ -97,16 +104,20 @@ func (o *options) positional(arg string) error {
 
 func (o options) validate() error {
 	switch {
-	case o.config != "" && !slices.Contains([]string{"doctor", "plan", "apply", "status", "secret", "run"}, o.command):
-		return usage("--config belongs to doctor, plan, apply, status, secret and run.")
+	case o.config != "" && !slices.Contains([]string{"doctor", "plan", "apply", "status", "secret", "run", "upgrade"}, o.command):
+		return usage("--config belongs to doctor, plan, apply, status, secret, run and upgrade.")
+	case o.command == "upgrade" && (!o.help || o.operand != "") && !paths.ValidName(o.operand):
+		return usage("upgrade requires one Workbench tool name. See pipal-root upgrade --help.")
+	case o.latest && o.command != "upgrade":
+		return usage("--latest belongs to upgrade.")
 	case o.command == "run" && o.operand == "" && !o.help:
 		return usage("run requires COMPONENT/NAME. See pipal-root run --help.")
 	case o.command == "secret" && o.operand == "" && !o.help:
 		return usage("secret requires NAME. See pipal-root secret --help.")
 	case (o.preview || o.developer != "") && o.command != "init":
 		return usage("--print and --developer belong to init.")
-	case o.yes && o.command != "apply":
-		return usage("--yes belongs to apply.")
+	case o.yes && o.command != "apply" && o.command != "upgrade":
+		return usage("--yes belongs to apply and upgrade.")
 	case o.exitCode && o.command != "plan" && o.command != "status":
 		return usage("--exit-code belongs to plan and status.")
 	}
@@ -123,6 +134,10 @@ var commandHelp = map[string]string{
 		"Inspect configured resources. With --exit-code, pending changes return 10.",
 	"apply": " [--config PATH] [--yes]\n\n" +
 		"Review and apply the plan as root. Use --yes for a noninteractive run.",
+	"upgrade": " TOOL [--latest] [--config PATH] [--yes]\n\n" +
+		"Preview the compiled pin or use --latest to look up the publisher's stable release.\n" +
+		"Use --yes as root to verify the download and switch the launcher.\n" +
+		"Tools: codex, gh, herdr-core, mise, tree-sitter.",
 	"status": " [--config PATH] [--exit-code]\n\n" +
 		"Report resources, live checks and operation attempts. " +
 		"With --exit-code, items needing attention return 10.",
@@ -144,6 +159,7 @@ Commands
   doctor    Check the host
   plan      Show configured resources and proposed changes
   apply     Confirm and apply planned changes
+  upgrade   Preview or apply one Workbench tool upgrade
   status    Inspect current resources
   secret    Store a named secret from standard input
   run       Run a compiled operation`

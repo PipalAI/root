@@ -128,6 +128,25 @@ func (f *Fake) DevRun(ctx context.Context, u system.User, stdin []byte, a ...str
 	return nil
 }
 
+// UpgradeTool models publication and a single launcher switch, keeping the old tree.
+func (f *Fake) UpgradeTool(ctx context.Context, u system.ToolUpgrade) error {
+	if err := f.record("UpgradeTool", u.Name, u.Version); err != nil {
+		return err
+	}
+	if f.UID != 0 {
+		return fs.ErrPermission
+	}
+	if err := u.Recheck(f); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.File(u.To, "", 0, 0755)
+	f.Link(u.Launcher, u.To)
+	return nil
+}
+
 // InstallTool adds absent launchers and models their executable targets in memory.
 func (f *Fake) InstallTool(_ context.Context, tool system.Tool) error {
 	if err := f.record("InstallTool", tool.Name, tool.Version); err != nil {

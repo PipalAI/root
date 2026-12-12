@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/PipalAI/pipal-root/internal/apperr"
+	"github.com/PipalAI/pipal-root/internal/components"
 	"github.com/PipalAI/pipal-root/internal/config"
 	"github.com/PipalAI/pipal-root/internal/engine"
 	"github.com/PipalAI/pipal-root/internal/output"
@@ -25,6 +26,32 @@ func runConfiguredCommand(
 	if err != nil {
 		return 0, err
 	}
+	// Check the same executable and configuration again after acquiring the lock.
+	revalidate := func() error {
+		current, _, err := loadConfig(facts, o, false)
+		if err == nil && current != cfg {
+			return errors.New("configuration changed before execution")
+		}
+		return err
+	}
+	if o.command == "upgrade" {
+		tool, ok := components.WorkbenchTool(cfg, o.operand)
+		if !ok {
+			return 0, usage("Unknown or disabled Workbench tool: " + o.operand)
+		}
+		if o.latest {
+			tool, err = system.LatestTool(ctx, s, tool)
+			if err != nil {
+				return 0, err
+			}
+		}
+		only := []resources.Component{components.WorkbenchUpgrade(tool)}
+		if !o.yes {
+			_, err := engine.Inspect(facts, only, w)
+			return 0, err
+		}
+		return 0, engine.Apply(ctx, s, only, w, revalidate)
+	}
 	selected, err := compose(ctx, cfg, extra, o)
 	if err != nil {
 		return 0, err
@@ -37,15 +64,7 @@ func runConfiguredCommand(
 
 	switch o.command {
 	case "run":
-		// The engine repeats authorization under the lock. Resolve the requested path again.
-		authorize := func() error {
-			current, _, err := loadConfig(facts, o, false)
-			if err == nil && current != cfg {
-				return errors.New("configuration changed before execution")
-			}
-			return err
-		}
-		return 0, engine.Run(ctx, s, selected.scripts[o.operand], w, authorize)
+		return 0, engine.Run(ctx, s, selected.scripts[o.operand], w, revalidate)
 	case "apply":
 		authorize := func() error {
 			return confirm(ctx, facts, streams.In, streams.Out, w, o.yes)
@@ -91,7 +110,7 @@ func nextSteps(cfg config.Config) string {
 // Mutations require both. Read-only commands may still inspect resources with probes disabled.
 func loadConfig(s system.Facts, o options, probes bool) (config.Config, bool, error) {
 	host := platform.Inspect(s)
-	mutation := o.command == "apply" || o.command == "secret" || o.command == "run"
+	mutation := o.writesUnderLock() || o.command == "secret"
 	if mutation {
 		if err := host.RequireMutation(o.experimental); err != nil {
 			return config.Config{}, false, err

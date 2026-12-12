@@ -91,3 +91,24 @@ func ToolAsset(t Tool, arch string) (Asset, bool) {
 	}
 	return Asset{}, false
 }
+
+func validTool(t Tool, a Asset) bool {
+	if !safeName(t.Name) || !safeName(t.Version) || len(a.Launchers) == 0 ||
+		!slices.Contains([]string{"raw", "gz", "tar.gz"}, t.Format) ||
+		t.Format != "tar.gz" && len(a.Launchers) != 1 {
+		return false
+	}
+	for name, member := range a.Launchers {
+		if !safeName(name) || !filepath.IsLocal(member) || member == "." ||
+			filepath.Clean(member) != member ||
+			t.Format != "tar.gz" && filepath.Base(member) != member {
+			return false
+		}
+	}
+	return true
+}
+
+func safeName(s string) bool {
+	const allowed = "abcdefghijklmnopqrstuvwxyz0123456789.-_"
+	return s != "." && s != ".." && s != "" && strings.Trim(s, allowed) == ""
+}

@@ -17,6 +17,8 @@
 
 | Decision | Status | Rationale |
 | --- | --- | --- |
+| Upgrade one managed Workbench tool explicitly | Adopted | 2026-12-12. Ordinary apply keeps existing installations. `upgrade TOOL` previews the compiled pin and `--yes` switches a verified launcher under the existing lock. Keeping the old tree avoids overwriting running code. [CLI](cli.md#upgrade) |
+| Resolve a newer release on request | Adopted | 2026-12-12. `upgrade TOOL --latest` uses fixed publisher metadata to pin a stable version and SHA-256 for one invocation. This keeps setup reproducible and lets the operator update an installed tool without shipping another Root binary. [Trust boundary](security.md#downloads) |
 | Keep Core and Workbench small | Owner, size limits superseded 2026-12-10 | 2026-12-09. Cap non-test Go at 4,500 lines, aim for 4,000 including packaging, and exclude seeds, pins and test helpers. Inspect current facts, create absent items, and retry by running apply again |
 | Use the Core and Workbench design | Reviewed | 2026-12-09. Ordered account/core/workbench, immediate flock and a plain command log, fixed developer runuser operations, root-owned verified tools, and one opted-in Bash edit. Drop persistent state, journals, JSON, schema export, `--offline`, and `--lock-timeout`. The maintainer accepted it on 2026-12-10 after the first provider run |
 | Mask the value after a standalone sensitive option | Reviewed | 2026-12-11. Mask the complete next quoted value, including spaces, before applying the ordinary text filter to the line. Execution receives the original argument vector. [Command log and output](security.md#command-log-and-output) |

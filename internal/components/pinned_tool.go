@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/PipalAI/pipal-root/internal/config"
 	"github.com/PipalAI/pipal-root/internal/resources"
 	"github.com/PipalAI/pipal-root/internal/system"
 )
@@ -22,6 +23,60 @@ func PinnedTool(tool system.Tool) resources.Resource {
 const toolRoot = "/opt/pipal-root"
 
 type pinnedTool struct{ system.Tool }
+
+// WorkbenchTool returns the compiled pin for one enabled stock tool.
+func WorkbenchTool(cfg config.Config, name string) (system.Tool, bool) {
+	for _, r := range workbench(cfg).Resources {
+		if t, ok := r.(pinnedTool); ok && t.Name == name {
+			return t.Tool, true
+		}
+	}
+	return system.Tool{}, false
+}
+
+// WorkbenchUpgrade limits the plan to the selected release. Ordinary apply stays create-only.
+func WorkbenchUpgrade(t system.Tool) resources.Component {
+	return resources.Component{Name: "workbench", Resources: []resources.Resource{
+		&upgrade{pinnedTool: pinnedTool{t}},
+	}}
+}
+
+type upgrade struct {
+	pinnedTool
+	plan system.ToolUpgrade
+}
+
+func (r *upgrade) Inspect(f system.Facts) (bool, string, error) {
+	if r.plan.From == "" {
+		u, err := system.InspectUpgrade(f, r.Tool)
+		if err != nil {
+			return false, "", err
+		}
+		if u.From == u.To {
+			return false, u.Launcher + " already points to " + u.To, nil
+		}
+		r.plan = u
+	} else if err := r.plan.Recheck(f); err != nil {
+		return false, "", err
+	}
+	u := r.plan
+	return true, fmt.Sprintf("Switch %s from %s to %s. Keep the previous release.\n%s\nSHA-256 %s",
+		u.Launcher, u.From, u.To, u.URL, u.SHA256), nil
+}
+
+func (r *upgrade) Apply(ctx context.Context, s system.System) error {
+	host, ok := s.(interface {
+		UpgradeTool(context.Context, system.ToolUpgrade) error
+	})
+	if !ok {
+		return system.ErrUnsupported
+	}
+	if err := host.UpgradeTool(ctx, r.plan); err != nil {
+		return err
+	}
+	r.plan = system.ToolUpgrade{}
+	return nil
+}
 
 // ID identifies a stock tool in the workbench plan.
 func (r pinnedTool) ID() string { return "workbench/tool:" + r.Name }

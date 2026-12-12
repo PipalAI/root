@@ -47,6 +47,44 @@ Use the persistent terminal to keep sessions alive through client disconnects. F
 
 Monitor disk space and security updates, including whether the host needs a reboot. Schedule reboots and OS maintenance explicitly. See the [security rules](security.md) before changing access or network policy.
 
+## Upgrade one Workbench tool
+
+Preview the latest stable release, then run the confirmed command in a root administration session. This works without a new Root binary. Omit `--latest` from both commands to select the compiled pin.
+
+```sh
+pipal-root upgrade codex --latest
+pipal-root upgrade codex --latest --yes
+```
+
+Check `command -v codex` and `codex --version` in the developer session. A user installation earlier on PATH can hide `/usr/local/bin/codex`. An ordinary apply preserves existing tools. The [upgrade command](cli.md#upgrade) accepts one enabled Workbench tool and leaves the previous release on disk.
+
+If an upgrade fails, inspect the launcher with `readlink /usr/local/bin/codex` before retrying. A failed download or checksum leaves the old link in place. An interruption after publication can leave a new directory with no launcher. Confirm that it is unused and move it aside before retrying. Root refuses to reuse an occupied directory, replace a foreign link or downgrade a newer release.
+
+### Restore the previous Codex launcher
+
+If the new executable has a regression, use the two exact paths printed by the completed upgrade. Set `previous` to its source and `current` to its destination. Inspect both with `namei -l`. Proceed only with the original trusted release trees under `/opt/pipal-root`, owned by root and writable only by root. Check the older executable's version as the developer. This manual switch affects new invocations and leaves both trees in place.
+
+In a root Bash session, substitute the actual paths before running this example.
+
+```bash
+previous=/opt/pipal-root/codex-0.175.0/bin/codex
+current=/opt/pipal-root/codex-0.177.3/bin/codex
+(
+  set -eu
+  flock -n 9
+  cd /usr/local/bin
+  test "$(readlink codex)" = "$current"
+  test "$(realpath -e "$previous")" = "$previous"
+  test "$(stat -c '%u:%g:%a:%h' "$previous")" = 0:0:755:1
+  stage=$(mktemp -d .codex-switch.XXXXXXXX)
+  ln -s "$previous" "$stage/codex"
+  mv -T "$stage/codex" codex
+  rmdir "$stage"
+) 9</var/lib/pipal-root/lock
+```
+
+Check `codex --version` as the developer afterwards. To return to the retained newer release, verify the same paths and swap the assignments. The switch leaves application data and running processes alone.
+
 ## Verify developer SSH access
 
 Keep the current root session and rescue access open. The [account check](architecture.md#account-and-core) gives a manual SSH setup step when it cannot seed a new account or confirm that an existing account's default key file is nonempty. That file check alone does not establish that sshd uses the file or that the intended key works.
@@ -101,7 +139,7 @@ Keep an independent SSH session and console or rescue access before network chan
 
 Each apply that reaches the log step prints `Command log: PATH`, even when nothing is pending. Logs are root:root `0640` files in `/var/lib/pipal-root/logs`, named by UTC start time. `ls -t /var/lib/pipal-root/logs` lists the newest first. A log lists the commands apply ran, one per line, without their output. The terminal shows the error. Apply keeps every log. Delete old ones by hand. [Log contents](security.md#command-log-and-output)
 
-`/var/lib/pipal-root/lock` is an empty file. Leave it in place: deleting it while apply runs would let a second apply start. The lock is released when the apply or named run holding it exits.
+`/var/lib/pipal-root/lock` is an empty file. Leave it in place: deleting it while apply runs would let a second apply start. The lock is released when the apply, confirmed upgrade or named run holding it exits.
 
 ### When a command stops
 
@@ -110,7 +148,7 @@ Each apply that reaches the log step prints `Command log: PATH`, even when nothi
 | 2 | `Cannot read the configuration` | Run `pipal-root init`, or pass a readable `--config` path |
 | 2 | A key name, such as `machine.developer:` | Fix every listed key. All problems are listed at once |
 | 3 | `Unsupported platform` | Nothing changed. Use Ubuntu 26.04 on amd64 with systemd, or add `--allow-experimental-platform` on arm64 |
-| 4 | `Another apply or run holds the lock` | Wait for the command holding the lock to finish, then retry |
+| 4 | `Another apply, upgrade or run holds the lock` | Wait for the command holding the lock to finish, then retry |
 | 1 | `apply requires the root administration session` | Run apply as root |
 | 1 | `apply requires an installed executable` | Install with `install.sh`. Do not run apply from a checkout, `go run` or a home directory |
 | 1 | `untrusted configuration:` | The message names a path. Make it `root:root` and remove group and world write access |

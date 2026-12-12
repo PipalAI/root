@@ -86,7 +86,7 @@ func (f *Fake) Mutations() []Call {
 	for _, c := range f.Calls {
 		switch c.Method {
 		case "Execute", "WriteFileAtomic", "SymlinkAtomic", "MkdirAll", "AcquireLock",
-			"CreateAuthorizedKeys", "NewLog", "AppendLog", "DevRun", "DevExecute", "InstallTool":
+			"CreateAuthorizedKeys", "NewLog", "AppendLog", "DevRun", "DevExecute", "InstallTool", "UpgradeTool":
 			calls = append(calls, c)
 		}
 	}

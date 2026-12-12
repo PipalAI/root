@@ -56,6 +56,8 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `Unless(resource, guard)` | A guard returning a reason marks the resource present with that reason. A guard error fails inspection. |
 | `SecretPath(name)` | Path for a name that meets the `secret NAME` validation rules. |
 | `Script` | Compiled setup, operation or check declaration with ID `component/name`. |
+| `DeveloperOperation(name, summary, timeout, body)` | An on-demand `Script` for the configured developer. |
+| `RootOperation(name, summary, timeout, body)` | An on-demand `Script` for a task that requires root. |
 | `DeveloperDir(dev, relative)` | Local ID `dev-dir:<relative>`. |
 | `DeveloperFile(dev, relative, content)` | Local ID `dev-file:<relative>`. |
 | `PinnedTool(tool)` | Local ID `tool:<tool.Name>`. Uses pinned downloads. If the asset for the selected architecture has no launchers, inspection fails with an error naming the tool and architecture. |
@@ -72,6 +74,19 @@ A component's `Query` and `Execute` predicates continue to authorize exact vecto
 `DevExecute(ctx, user, argv, timeout)` requires the root administration session and a validated developer account with UID 1000 or higher. It runs the declared program as that developer, with the developer's home as its working directory and a fixed environment. Its program string must be nonempty and free of a leading hyphen or an equals sign. Use an absolute executable path for a fixed program. On timeout or cancellation, Root kills the foreground process group and waits for its direct child. Detached sessions are outside this contract.
 
 ## Compiled scripts
+
+For a short command, add an operation to a component's resources. This factory needs `time` and the Root module.
+
+```go
+func tools(root.Config) root.Component {
+    return root.Component{Name: "tools", Resources: []root.Resource{
+        root.DeveloperOperation("disk", "Show disk usage", 10*time.Second,
+            "#!/bin/sh\nexec /usr/bin/df -h /\n"),
+    }}
+}
+```
+
+Register `tools` with `root.Main`. For longer scripts, pass an embedded string as the body. Run `go run . run --help` locally to see the compiled catalog, including `tools/disk`. Rebuild, install and review the plan after changing a declaration or its body. Apply publishes the operation. In a root administration session, use the installed binary's `run tools/disk` to invoke it as the developer. Repeat runs need no rebuild. Use `RootOperation` only when the work needs root.
 
 Declare a `root.Script` in the component's ordered resources. Set `Kind` to `"setup"`, `"operation"` or `"check"`. Provide `Name`, a printable one-line `Summary`, a compiled `Body`, `As` (`"root"` or `"developer"`) and a positive `Timeout`. A setup needs a separate nonempty `Check`. An operation may supply a `Check`, and a check-only declaration uses `Body` as the probe. Each body needs an absolute system-interpreter shebang, has an 8 MiB limit and rejects NUL bytes. The script-bearing component name and the script name follow the lowercase 1–63 character grammar used for secret names. The qualified ID is `component/name`. Root validates declarations at composition and checks the configured selection against the compiled catalog. Configuration selects the developer account. [Name rules](cli.md#secret)
 

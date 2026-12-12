@@ -26,12 +26,6 @@ func (s realSystem) InstallTool(ctx context.Context, t Tool) error {
 	if arch.Code != 0 || !ok {
 		return ErrUnsupported
 	}
-	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if !secureURL(req.URL) || len(via) >= 10 {
-			return errors.New("download redirect refused")
-		}
-		return nil
-	}}
 	if s.Euid() != 0 {
 		return fs.ErrPermission
 	}
@@ -41,14 +35,21 @@ func (s realSystem) InstallTool(ctx context.Context, t Tool) error {
 	if err := TrustedDirectory(s, toolRoot, true); err != nil {
 		return err
 	}
-	return installTool(ctx, t, asset, toolRoot, launcherRoot, client)
+	return installTool(ctx, t, asset, toolRoot, launcherRoot, toolClient())
+}
+
+func toolClient() *http.Client {
+	return &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if !secureURL(req.URL) || len(via) >= 10 {
+			return errors.New("download redirect refused")
+		}
+		return nil
+	}}
 }
 
 const (
-	toolRoot     = "/opt/pipal-root"
-	launcherRoot = "/usr/local/bin"
-	toolTimeout  = 10 * time.Minute
-	downloadCap  = 256 << 20
+	toolTimeout = 10 * time.Minute
+	downloadCap = 256 << 20
 )
 
 func installTool(ctx context.Context, t Tool, a Asset, base, bin string, client *http.Client) error {
@@ -57,6 +58,59 @@ func installTool(ctx context.Context, t Tool, a Asset, base, bin string, client 
 	if err != nil || len(missing) == 0 {
 		return err
 	}
+	if err := publishTool(ctx, t, a, dest, client, nil); err != nil {
+		return err
+	}
+	slices.Sort(missing)
+	for _, name := range missing {
+		target := filepath.Join(dest, a.Launchers[name])
+		if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
+			return fmt.Errorf("tool published at %s but could not link %s: %w", dest, name, err)
+		}
+	}
+	return nil
+}
+
+// UpgradeTool rechecks the approved launcher before staging a separate, verified release.
+func (s realSystem) UpgradeTool(ctx context.Context, u ToolUpgrade) error {
+	if s.Euid() != 0 {
+		return fs.ErrPermission
+	}
+	if err := u.Recheck(s); err != nil {
+		return err
+	}
+	return switchTool(ctx, u, filepath.Join(toolRoot, u.Name+"-"+u.Version), toolClient())
+}
+
+func switchTool(ctx context.Context, u ToolUpgrade, dest string, client *http.Client) error {
+	old, err := os.Lstat(u.Launcher)
+	if err != nil {
+		return err
+	}
+	check := func() error {
+		current, err := os.Lstat(u.Launcher)
+		target, linkErr := os.Readlink(u.Launcher)
+		if err != nil || linkErr != nil || target != u.From || !os.SameFile(old, current) {
+			return errors.New("launcher changed during upgrade")
+		}
+		return ctx.Err()
+	}
+	temp := filepath.Join(filepath.Dir(u.Launcher), ".pipal-root-"+RunID())
+	if err := os.Symlink(u.To, temp); err != nil {
+		return err
+	}
+	defer os.Remove(temp)
+	if err := publishTool(ctx, u.Tool, u.Asset, dest, client, check); err != nil {
+		return err
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	return os.Rename(temp, u.Launcher)
+}
+
+func publishTool(ctx context.Context, t Tool, a Asset, dest string, client *http.Client, check func() error) error {
+	base := filepath.Dir(dest)
 	if _, err := os.Lstat(dest); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("unexpected or unreadable tool directory %s", dest)
 	}
@@ -77,32 +131,20 @@ func installTool(ctx context.Context, t Tool, a Asset, base, bin string, client 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := renameExclusive(tree, dest); err != nil {
-		return err
-	}
-	slices.Sort(missing)
-	for _, name := range missing {
-		target := filepath.Join(dest, a.Launchers[name])
-		if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
-			return fmt.Errorf("tool published at %s but could not link %s: %w", dest, name, err)
+	if check != nil {
+		if err := check(); err != nil {
+			return err
 		}
 	}
-	return nil
+	return renameExclusive(tree, dest)
 }
 
 func missingLaunchers(t Tool, a Asset, dest, bin string) ([]string, error) {
-	if !safeName(t.Name) || !safeName(t.Version) || len(a.Launchers) == 0 ||
-		!slices.Contains([]string{"raw", "gz", "tar.gz"}, t.Format) ||
-		t.Format != "tar.gz" && len(a.Launchers) != 1 {
+	if !validTool(t, a) {
 		return nil, fs.ErrInvalid
 	}
 	var missing []string
 	for name, member := range a.Launchers {
-		if !safeName(name) || !filepath.IsLocal(member) || member == "." ||
-			filepath.Clean(member) != member ||
-			t.Format != "tar.gz" && filepath.Base(member) != member {
-			return nil, fs.ErrInvalid
-		}
 		p := filepath.Join(bin, name)
 		f, err := os.Lstat(p)
 		switch {
@@ -129,11 +171,6 @@ func missingLaunchers(t Tool, a Asset, dest, bin string) ([]string, error) {
 		return nil, errors.New("partial launcher layout")
 	}
 	return missing, nil
-}
-
-func safeName(s string) bool {
-	const allowed = "abcdefghijklmnopqrstuvwxyz0123456789.-_"
-	return s != "." && s != ".." && s != "" && strings.Trim(s, allowed) == ""
 }
 
 func prepareToolTree(

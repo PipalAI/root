@@ -3,6 +3,10 @@ package cli
 import "testing"
 
 func TestInterruptContextSelection(t *testing.T) {
+	if (options{command: "upgrade"}).needsInterruptContext(true) || !(options{command: "upgrade", yes: true}).needsInterruptContext(false) ||
+		!(options{command: "upgrade", latest: true}).needsInterruptContext(false) {
+		t.Fatal("only release lookup and confirmed upgrade need signal handlers")
+	}
 	for _, tc := range []struct {
 		command       string
 		stock, custom bool

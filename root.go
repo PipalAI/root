@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/PipalAI/pipal-root/internal/cli"
 	"github.com/PipalAI/pipal-root/internal/components"
@@ -62,6 +63,16 @@ type Resource = resources.Resource
 // must run silently, exiting 0 for a satisfied check or 1 for an unmet condition.
 // Actions inherit the caller's stdin, stdout and stderr.
 type Script = resources.Script
+
+// DeveloperOperation declares a script that runs as the configured developer only on request.
+func DeveloperOperation(name, summary string, timeout time.Duration, body string) Script {
+	return Script{Kind: "operation", As: "developer", Name: name, Summary: summary, Timeout: timeout, Body: body}
+}
+
+// RootOperation declares a script that runs as root only on request.
+func RootOperation(name, summary string, timeout time.Duration, body string) Script {
+	return Script{Kind: "operation", As: "root", Name: name, Summary: summary, Timeout: timeout, Body: body}
+}
 
 // Facts provides the read-only host observations and queries available to Inspect.
 type Facts = system.Facts

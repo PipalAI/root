@@ -103,7 +103,7 @@ func acquireLock(s system.System) (io.Closer, error) {
 	lock, err := s.AcquireLock(paths.ApplyLock)
 	if errors.Is(err, system.ErrLocked) {
 		return nil, apperr.New(apperr.Locked,
-			"Another apply or run holds the lock. Wait for it to finish.")
+			"Another apply, upgrade or run holds the lock. Wait for it to finish.")
 	}
 	return lock, err
 }

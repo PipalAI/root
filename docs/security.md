@@ -18,7 +18,7 @@ Pipal Root guards against untrusted inputs, changed downloads, redirection throu
 
 ## What runs as root
 
-`init`, `apply`, `secret` and `run` require root to write. `doctor`, `plan` and `status` are read-only under the check author contract, and tests check framework writes with a recording fake. Programs use fixed argument vectors and a fixed environment. The default working directory is `/`. Declared developer commands start in the developer's home. Captured stdout and stderr are limited to 8 MiB each.
+`init`, `apply`, `upgrade TOOL --yes`, `secret` and `run` require root to write. `doctor`, `plan` and `status` are read-only under the check author contract, and tests check framework writes with a recording fake. Programs use fixed argument vectors and a fixed environment. The default working directory is `/`. Declared developer commands start in the developer's home. Captured stdout and stderr are limited to 8 MiB each.
 
 | Program | Purpose | Time limit |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Components reach the host through `internal/system`. Built-ins use fixed allowli
 
 ## Trust checks
 
-Before `apply`, `secret` or `run` can write, the command requires Ubuntu 26.04 from `/etc/os-release`, an amd64 or opted-in arm64 dpkg architecture, systemd as PID 1, and effective UID 0. The running executable must still be the same file the process started from. It and every parent directory must be root-owned with group and world write bits clear. The configuration must pass the same check after its links are resolved, and the command reads that resolved path. `secret` also completes these checks and validates the configuration before reading stdin. `doctor` only warns about an untrusted configuration.
+Before `apply`, `upgrade TOOL --yes`, `secret` or `run` can write, the command requires Ubuntu 26.04 from `/etc/os-release`, an amd64 or opted-in arm64 dpkg architecture, systemd as PID 1, and effective UID 0. The running executable must still be the same file the process started from. It and every parent directory must be root-owned with group and world write bits clear. The configuration must pass the same check after its links are resolved, and the command reads that resolved path. `secret` also completes these checks and validates the configuration before reading stdin. `doctor` only warns about an untrusted configuration.
 
 The same ownership rule is checked before each write for every directory Pipal Root writes into: `/var/lib/pipal-root`, `/opt/pipal-root`, `/usr/local/bin`, `/home` for a new account, and `/etc/pipal-root` for `init`. The Docker and Tailscale switches add `/etc/systemd/system`, `/etc/modules-load.d`, `/etc/apt/sources.list.d`, `/etc/apt/apt.conf.d` and `/var/lib/systemd/linger`.
 
@@ -68,11 +68,17 @@ The timeout and cancellation cover foreground work. Root observes the direct chi
 
 ## Downloads
 
+The default upgrade and initial setup use the version and SHA-256 compiled into Root. An explicit `upgrade TOOL --latest` trusts [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) for Codex, GitHub CLI, mise and Tree-sitter, or the [publisher manifest](https://releases.herdr.dev/core/latest.json) for herdr-core. Root fetches that metadata over HTTPS from a fixed endpoint with no redirects, a 30-second timeout and a 2 MiB limit. It accepts only a numeric stable version at least as new as the compiled pin. An upstream digest for the compiled version must still match the pin.
+
+The lookup must supply the exact package for this architecture at the expected versioned URL with a SHA-256 digest. Root derives paths from its compiled layout. It checks the downloaded bytes against that digest. This check depends on the publisher's metadata being trustworthy. It provides no independent signature or attestation verification.
+
 Downloads use HTTPS only, with at most nine redirects that must stay on HTTPS. The response must be HTTP 200 and at most 256 MiB. Download and unpack share a 10-minute limit. The file is hashed as it is written into a new root-only directory, `/opt/pipal-root/.pipal-root-*`, and compared with the pinned SHA-256 before anything is unpacked. That directory is removed afterwards, on success or failure.
 
 `tar` runs with `--no-same-owner --no-same-permissions`. Each unpacked entry must be a directory or a regular file with one link and no setuid, setgid or sticky bit. Links and devices are refused, and modes are reset to `0644` or `0755`. The tree moves to `/opt/pipal-root/<name>-<version>` only if that path is free, then the launchers are linked.
 
-Stock apply verifies and unpacks pinned Workbench tools without executing them. The developer runs those tools with their own privileges. `mise install` and the first `nvim` launch fetch more code, also as the developer.
+`upgrade TOOL --yes` only switches a single-link root:root symlink to the exact executable layout for that tool. The executable must be a single-link root:root regular file with mode `0755` under trusted directories. Root checks the current link and package against its plan and publishes a verified release in a new directory. It rechecks the link target and inode before renaming a temporary symlink over the old launcher. Other privileged writers must stay out of these directories during the switch.
+
+Stock apply and upgrade verify and unpack pinned Workbench tools without executing them. The developer runs those tools with their own privileges. `mise install` and the first `nvim` launch fetch more code, also as the developer.
 
 ## Writes in the developer's home
 
@@ -99,7 +105,7 @@ Root filters logged command vectors and its own terminal messages. Script action
 
 ## The lock
 
-Apply and named runs share an exclusive, nonblocking `flock` on `/var/lib/pipal-root/lock`. Apply takes it before resource inspection. A competing apply or run exits 4 immediately. The lock file must be a regular, single-link `root:root` file with mode `0600`. Root creates it with that ownership even when its effective group is different. The kernel releases the lock on process exit. The file stays in place. By the time apply asks for confirmation it has created `/var/lib/pipal-root` and the lock file if absent. Declining or lacking a terminal at that point leaves those in place without a log. Other apt users are outside the lock; `apt-get install` waits up to 300 seconds for dpkg.
+Apply, confirmed tool upgrades and named runs share an exclusive, nonblocking `flock` on `/var/lib/pipal-root/lock`. Apply takes it before resource inspection. A competing apply, confirmed upgrade or run exits 4 immediately. The lock file must be a regular, single-link `root:root` file with mode `0600`. Root creates it with that ownership even when its effective group is different. The kernel releases the lock on process exit. The file stays in place. By the time apply asks for confirmation it has created `/var/lib/pipal-root` and the lock file if absent. Declining or lacking a terminal at that point leaves those in place without a log. Other apt users are outside the lock; `apt-get install` waits up to 300 seconds for dpkg.
 
 ## Supply chain
 

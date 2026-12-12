@@ -285,20 +285,21 @@ After apply, `nextSteps` prints the developer's runtime, editor and Git setup. E
 
 `Run` and `MainInput` both parse the arguments and pass the result to `dispatch`. It holds the `invocation` mutex through command selection, execution and policy cleanup.
 
-1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `secret NAME`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
+1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `upgrade TOOL`, `secret NAME`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
 2. For custom builds and `run`, `compose` validates extension names, script declarations and any operation selector with a zero `Config` before the first host query.
 3. `output.New` enables colour only for a terminal without `NO_COLOR` or `--no-color`.
 4. Dispatch:
 
 | Command | Flow |
 | --- | --- |
-| `--help` or none | Print `help` text |
+| `--help` or none | Print usage. For `run`, list compiled operations from the zero-configuration pass |
 | `version` | Print `Version` and `ConfigSchemaVersion`; list extras |
 | `init --print` | Generate the starter using read-only facts. Print the exact bytes or exit 2 if the output filter would alter them |
 | `init` | `RequireMutation`; existing config: report and stop; require root; `starter` picks `--developer`, `SUDO_USER`, the caller, or the only login account with UID 1000–59999, else `dev`; `create_developer` is true only when the account is absent; `TrustedDirectory` on `/etc/pipal-root`; `MkdirAll` 0755; `WriteFileAtomic` 0644 without replace |
 | `doctor` | `doctor.Run` on read-only facts; 11 findings; list extras |
 | `plan`, `status` | `loadConfig` on read-only facts, compose with extras, install invocation policy, then `engine.Inspect`. Status also reports health and attempts |
 | `apply` | `loadConfig` with trust checks; compose; `SetCommands`; `engine.Apply` with `confirm`; next steps |
+| `upgrade TOOL` | `WorkbenchTool` selects an enabled stock tool. Only `--latest` requests release metadata. `WorkbenchUpgrade` builds a one-tool plan. Preview uses `engine.Inspect`. With `--yes`, `engine.Apply` revalidates the configuration under the lock and applies only that tool |
 | `secret NAME` | Validate the name, then `loadConfig` with the apply gates. Read bounded stdin, create trusted parents and publish atomically as root:root `0600`. Print the name |
 | `run COMPONENT/NAME` | Resolve the compiled operation, load trusted configuration, bind its action, then call `engine.Run`. It takes the shared lock, checks the prior attempt, revalidates the configuration and opens the run log before dispatch |
 
@@ -308,9 +309,9 @@ Root's report text passes through `output.Redact`, which masks private and publi
 
 ## Configuration and trust
 
-The configuration lives at `/etc/pipal-root/config.toml`. `--config` selects another file for `doctor`, `plan`, `apply`, `status`, `secret` and `run`. `config.Parse` decodes TOML into a map with the one dependency, then `Validate` walks it against `fields`. Unknown keys, wrong types, a missing `schema_version` or `machine.developer`, and schema versions other than 1 are all reported together as `Problems`, with a suggestion from `editDistance` when a key is close. Messages never echo values, and TOML syntax errors report only the line. `DeveloperName` requires `^[a-z_][a-z0-9_-]{0,31}$` and disallows `root`. `Starter` renders the template that `init` writes and `examples/minimal.toml` matches (`TestCheckedInExample`).
+The configuration lives at `/etc/pipal-root/config.toml`. `--config` selects another file for `doctor`, `plan`, `apply`, `status`, `upgrade`, `secret` and `run`. `config.Parse` decodes TOML into a map with the one dependency, then `Validate` walks it against `fields`. Unknown keys, wrong types, a missing `schema_version` or `machine.developer`, and schema versions other than 1 are all reported together as `Problems`, with a suggestion from `editDistance` when a key is close. Messages never echo values, and TOML syntax errors report only the line. `DeveloperName` requires `^[a-z_][a-z0-9_-]{0,31}$` and disallows `root`. `Starter` renders the template that `init` writes and `examples/minimal.toml` matches (`TestCheckedInExample`).
 
-`apply`, `secret` and `run` require EUID 0 and trusted executable and configuration paths:
+`apply`, `upgrade TOOL --yes`, `secret` and `run` require EUID 0 and trusted executable and configuration paths:
 
 - `trust.Running` takes `Executable`, which must be the same file as `/proc/self/exe`, and checks it with `trust.Check`.
 - `trust.Check` on the config path resolves symlinks, then requires every component from `/` to be root-owned with group and world write bits clear, with directories above a regular file. The command reads the canonical path.
@@ -322,7 +323,7 @@ Ordinary `plan` and `status` can use a developer-owned configuration. Running cu
 
 | Actor | What runs | How |
 | --- | --- | --- |
-| Root | `apply`, `init`, `secret`, `run`, writes under `/etc`, `/var/lib`, `/opt`, `/usr/local/bin`, `apt-get`, `useradd`, downloads, `tar`, `gzip`, declared root vectors | Commands use `run` with the fixed environment. Write methods check EUID 0 |
+| Root | `apply`, `upgrade TOOL --yes`, `init`, `secret`, `run`, writes under `/etc`, `/var/lib`, `/opt`, `/usr/local/bin`, `apt-get`, `useradd`, downloads, `tar`, `gzip`, declared root vectors | Commands use `run` with the fixed environment. Write methods check EUID 0 |
 | Developer, from root | Every read and write in the developer home | `runuser -u <dev> -- /usr/bin/gnuenv -i PATH=... LANG=C.UTF-8 LC_ALL=C.UTF-8 HOME=<home> USER=<dev> /usr/bin/gnu<cmd> ...` |
 | Developer, from root | Declared developer vectors | `DevExecute` uses the validated developer and the fixed environment and working directory above |
 | Developer, own session | `doctor`, `plan`, `status` | `DevQuery` runs `/usr/bin/gnutest` or `/usr/bin/gnucat` directly when EUID equals the developer UID |
@@ -343,6 +344,8 @@ Before each developer command, `developer` rereads the account and requires it t
 5. `unpackTool` runs `tar -xzf FILE --no-same-owner --no-same-permissions -C TREE`, or `gzip -d -- FILE`, or nothing for `raw`. For a tar archive, `normalizeArchiveMember` checks the extracted tree. It rejects non-root owners, special mode bits, unexpected file types and regular files with multiple links. It sets 0755 on directories and executables and 0644 on other files.
 6. Requires each launcher member to be an executable regular file, then publishes the tree with `renameExclusive` to `/opt/pipal-root/<name>-<version>`.
 7. Creates each missing launcher link in `/usr/local/bin`. A failure names the published directory.
+
+Explicit upgrades use the same verified download and exclusive directory publication. With `--latest`, `system.LatestTool` resolves one version and checksum for the host before taking the lock. It builds a fresh asset map for that invocation and leaves the setup pins unchanged. `InspectUpgrade` matches an existing launcher to this tool's versioned layout, compares three numeric release components and rejects a downgrade. `UpgradeTool` rechecks the planned release and switches the launcher with one rename. Previous directories stay in place. Ordinary apply remains create-only for tools. [Download checks](security.md#downloads)
 
 ## Host footprint
 
@@ -457,4 +460,4 @@ Project notes report foreground timeout and cancellation checks, root-only secre
 
 ## Deliberately absent
 
-Absent by design are a state database, journal, receipts, rollback, package removal, upgrades of installed tools, JSON output, schema export, `--offline`, `--lock-timeout`, runtime plugins, hooks, template languages and automatic Claude Code installation. Stock SSH and firewall changes are opt-in, and custom owned files can converge on declared bytes and modes. [Decision log](decisions.md)
+Absent by design are a state database, journal, receipts, rollback, package removal, automatic tool upgrades, JSON output, schema export, `--offline`, `--lock-timeout`, runtime plugins, hooks, template languages and automatic Claude Code installation. Stock SSH and firewall changes are opt-in, and custom owned files can converge on declared bytes and modes. [Decision log](decisions.md)

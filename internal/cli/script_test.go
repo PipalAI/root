@@ -46,6 +46,34 @@ func scriptCLI(t *testing.T, host root.System, factory func(root.Config) root.Co
 	return out.String(), diag.String()
 }
 
+func TestCompiledOperationHelp(t *testing.T) {
+	f := systemtest.New()
+	const body = "#!/bin/sh\nexit 0\n"
+	dev := root.DeveloperOperation("disk", "Report disk space", 10*time.Second, body)
+	admin := root.RootOperation("audit", "Inspect services", time.Minute, body)
+	factory := component(dev, job("setup"), root.Unless(admin, func(system.Facts) (string, error) {
+		t.Fatal("help evaluated the guard")
+		return "", nil
+	}))
+	const first = "demo/audit (root, 1m0s)  Inspect services"
+	const second = "demo/disk (developer, 10s)  Report disk space"
+	out, diag := scriptCLI(t, f, factory, 0, "run", "--help")
+	if out != "" || !strings.HasSuffix(diag, "Compiled operations\n  "+first+"\n  "+second+"\n") {
+		t.Fatal(out, diag)
+	}
+	out, diag = scriptCLI(t, f, factory, 0, "run", "demo/disk", "--help")
+	if out != "" || !strings.HasSuffix(diag, "Compiled operations\n  "+second+"\n") {
+		t.Fatal(out, diag)
+	}
+	for _, id := range []string{"demo/job", "demo/missing"} {
+		scriptCLI(t, f, factory, 2, "run", id, "--help")
+	}
+	_, diag = scriptCLI(t, f, component(job("check")), 0, "run", "--help")
+	if strings.Contains(diag, "Compiled operations") || len(f.Calls) != 0 {
+		t.Fatal(diag, f.Calls)
+	}
+}
+
 func TestScriptRegistration(t *testing.T) {
 	for _, change := range []func(*root.Script){
 		func(s *root.Script) { s.Check = "" }, func(s *root.Script) { s.Kind = "custom" }, func(s *root.Script) { s.Name = "../bad" },

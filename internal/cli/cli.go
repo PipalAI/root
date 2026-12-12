@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -77,7 +79,11 @@ func dispatch(
 	code := apperr.OK
 	switch {
 	case showHelp:
-		err = w.Text(help(o.command))
+		body := help(o.command)
+		if o.command == "run" {
+			body += declared.operationHelp(o.operand)
+		}
+		err = w.Text(body)
 	case o.command == "version":
 		err = w.Text(fmt.Sprintf("Pipal Root %s  (configuration schema %d)",
 			version.Version, version.ConfigSchemaVersion))
@@ -102,6 +108,21 @@ func dispatch(
 		return apperr.Code(err)
 	}
 	return code
+}
+
+func (c composition) operationHelp(selector string) string {
+	var b strings.Builder
+	for _, id := range slices.Sorted(maps.Keys(c.scripts)) {
+		s := c.scripts[id]
+		if s.Kind != "operation" || selector != "" && selector != id {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteString("\n\nCompiled operations")
+		}
+		fmt.Fprintf(&b, "\n  %s (%s, %s)  %s", id, s.As, s.Timeout, s.Summary)
+	}
+	return b.String()
 }
 
 func runDoctor(s system.Facts, o options, w output.Writer) (int, error) {

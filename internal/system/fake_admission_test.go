@@ -35,6 +35,49 @@ func TestFakeToolRequiresSupportedArchitecture(t *testing.T) {
 	}
 }
 
+func TestUpgradeRequiresPublishedLayout(t *testing.T) {
+	const launcher = "/usr/local/bin/example"
+	const from = "/opt/pipal-root/example-1.9.0/bin/example"
+	tool := system.Tool{Name: "example", Version: "1.10.0", Format: "tar.gz",
+		AMD64: system.Asset{Launchers: map[string]string{"example": "bin/example"}}}
+	f := systemtest.Workbench()
+	f.File(from, "old", 0, 0755)
+	f.Link(launcher, from)
+	u, err := system.InspectUpgrade(f, tool)
+	if err != nil || u.From != from || u.To != "/opt/pipal-root/example-1.10.0/bin/example" {
+		t.Fatal(u, err)
+	}
+	f.UID = 1000
+	if !errors.Is(f.UpgradeTool(t.Context(), u), fs.ErrPermission) {
+		t.Fatal("unprivileged switch")
+	}
+	f.UID = 0
+	f.Dir("/opt/pipal-root/example-1.10.0", 0, 0755)
+	if err := f.UpgradeTool(t.Context(), u); err == nil || f.Nodes[launcher].Target != from {
+		t.Fatal("reused occupied release", err)
+	}
+	delete(f.Nodes, "/opt/pipal-root/example-1.10.0")
+	for _, path := range []string{
+		"/opt/pipal-root/example-1.8.0/bin/example",
+		"/opt/pipal-root/example-01.9.0/bin/example",
+		"/opt/pipal-root/example-1.9.0-rc/bin/example",
+		"/opt/pipal-root/example-1.9.0/other",
+		"/opt/pipal-root/example-1.9.0/../bin/example",
+	} {
+		f.File(path, "other", 0, 0755)
+		f.Link(launcher, path)
+		if err := f.UpgradeTool(t.Context(), u); err == nil || f.Nodes[launcher].Target != path {
+			t.Fatal("replaced changed launcher", path, err)
+		}
+	}
+	for _, member := range []string{"../example", "/bin/example", "bin/../example"} {
+		tool.AMD64.Launchers["example"] = member
+		if _, err := system.InspectUpgrade(f, tool); !errors.Is(err, fs.ErrInvalid) {
+			t.Fatal("unsafe member", member, err)
+		}
+	}
+}
+
 func TestFakeSymlinkChecksDestinationAndTarget(t *testing.T) {
 	f := systemtest.New()
 	original := f.File("/bin/existing", "keep", 0, 0755)

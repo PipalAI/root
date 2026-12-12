@@ -15,6 +15,8 @@ The `run` command and status reporting for compiled scripts passed the webapp li
 | `plan` | No. Run as root or as the developer | No | Each resource with its state, then a count |
 | `status` | Same as `plan` | No | Resource state, plus check results and last attempts for compiled scripts |
 | `apply` | Yes | Yes | The plan, a prompt, the log path, progress and next steps |
+| `upgrade TOOL [--latest]` | No | No | The current launcher and the target release, or a refusal |
+| `upgrade TOOL [--latest] --yes` | Yes | Installs a verified newer release and switches its launcher when needed | The plan for that tool, the log path and progress |
 | `secret NAME` | Yes | Creates or rotates `/etc/pipal-root/secrets/NAME` | `Stored secret NAME.` on success |
 | `run COMPONENT/NAME` | Yes | Runs a named operation in a custom build and records its latest attempt | Child streams directly. Root reports on stderr |
 
@@ -22,11 +24,12 @@ The `run` command and status reporting for compiled scripts passed the webapp li
 
 | Option | Commands | Effect |
 | --- | --- | --- |
-| `--config PATH` | `doctor`, `plan`, `apply`, `status`, `secret`, `run` | Read PATH instead of `/etc/pipal-root/config.toml`. `--config=PATH` also works |
+| `--config PATH` | `doctor`, `plan`, `apply`, `status`, `secret`, `run`, `upgrade` | Read PATH instead of `/etc/pipal-root/config.toml`. `--config=PATH` also works |
 | `--developer NAME` | `init` | Name the developer account in the starter |
 | `--print` | `init` | Print the starter instead of writing it |
 | `--exit-code` | `plan`, `status` | Exit 10 for pending resources. Status also reports script attention with exit 10 |
-| `--yes` | `apply` | Confirm without a prompt |
+| `--yes` | `apply`, `upgrade` | Confirm the apply plan without a prompt or execute the selected upgrade |
+| `--latest` | `upgrade` | Look up the latest stable release and SHA-256 from the tool's publisher |
 | `--allow-experimental-platform` | all | Accept Ubuntu 26.04 on arm64 |
 | `--no-color` | all | Plain headings. Color is also off when `NO_COLOR` is set or output is not a terminal |
 | `-h`, `--help` | all | Show usage |
@@ -106,6 +109,12 @@ A [Build on Root](build-on-root.md) binary runs its extra components after the b
 
 A compiled setup action inherits the caller's stdin, stdout and stderr directly. Apply keeps its normal plan, confirmation and progress output. Check probes start with closed stdin and must stay silent. [Script actions and checks](build-on-root.md#compiled-scripts)
 
+### upgrade
+
+`pipal-root upgrade TOOL --latest` looks up the publisher's stable release for the host architecture. Use `codex`, `gh`, `herdr-core` (the `hc` launcher), `mise` or `tree-sitter`. Codex requires `agents.codex = true`. Without `--latest`, the command targets the compiled version and checksum. Both previews skip the package download, lock and log. Only `--latest` requests metadata.
+
+Add `--yes` as root to perform the upgrade. Each `--latest` invocation resolves the version, URL and SHA-256 once. If the publisher releases a new version between preview and confirmation, the confirmed command targets that new release. It prints its own plan, uses the apply trust checks and lock, and skips other resources and extension probes. An up-to-date launcher stays in place. A failed lookup stops the command. The previous version directory remains available. [Verification and recovery](operations.md#upgrade-one-workbench-tool)
+
 ### secret
 
 `pipal-root secret NAME [--config PATH]` accepts 1–63 lowercase ASCII letters, digits or hyphens, starting with a letter or digit. Any valid name is accepted without an extension declaration. It checks the platform and systemd, effective UID 0, the trusted installed executable and the trusted, valid configuration before reading standard input or writing anything.
@@ -122,7 +131,7 @@ Invalid or missing names, empty input and oversized input exit 2. Input read fai
 
 ### run
 
-Use the installed custom binary to invoke `run COMPONENT/NAME [--config PATH]`. Find operation IDs and summaries in `status`. The selector must name a compiled operation. Extra arguments, passthrough flags, setup IDs and check IDs are usage errors. The request needs no terminal or confirmation. A timer can use the same command and fully qualified ID. The stock binary declares no operations.
+Use the installed custom binary to invoke `run COMPONENT/NAME [--config PATH]`. Use `run --help` to list the compiled operations by ID, identity, timeout and summary on stderr. Use `run COMPONENT/NAME --help` to show just one. Help runs without configuration or host inspection, so use `status` to check installation, guards and the last attempt on this host. The selector must name a compiled operation. Extra arguments, passthrough flags, setup IDs and check IDs are usage errors. The request needs no terminal or confirmation. A timer can use the same command and fully qualified ID. The stock binary declares no operations.
 
 `run` uses apply's platform, systemd, root, executable and configuration checks, plus the shared nonblocking lock. It records the attempt under the lock and checks the installed script before launch. If the required body is missing, changed or occupied, it says to run apply first. Apply repairs eligible files and preserves a foreign occupant, which the operator must resolve. `run` never installs or repairs bodies.
 
@@ -155,9 +164,9 @@ The file is strict TOML at schema version 1. Unknown keys, wrong types and inval
 | --- | --- | --- |
 | `/etc/pipal-root/config.toml` | root:root `0644` | `init` |
 | `/etc/pipal-root/secrets/NAME` | root:root `0600` | `secret NAME` |
-| `/var/lib/pipal-root/` | root, `0755` | `apply` or `run` |
-| `/var/lib/pipal-root/lock` | root:root `0600`, empty on creation | `apply` or `run` |
-| `/var/lib/pipal-root/logs/apply-<UTC time>-<run id>.log` | root:root `0640` | `apply` after confirmation or when already converged |
+| `/var/lib/pipal-root/` | root, `0755` | `apply`, `upgrade TOOL --yes` or `run` |
+| `/var/lib/pipal-root/lock` | root:root `0600`, empty on creation | `apply`, `upgrade TOOL --yes` or `run` |
+| `/var/lib/pipal-root/logs/apply-<UTC time>-<run id>.log` | root:root `0640` | `apply` after confirmation or when already converged, and `upgrade TOOL --yes` |
 | `/var/lib/pipal-root/logs/run-<UTC time>-<run id>.log` | root:root `0640` | `run`, after preflight and locking |
 | `/var/lib/pipal-root/last-COMPONENT.NAME` | root:root `0644` | `run`, one record per operation |
 | `/usr/local/bin/pipal-root` | link to `/opt/pipal-root/current/bin/pipal-root` | `install.sh` |
@@ -169,9 +178,9 @@ There is no state database. Each run inspects the machine as it is. Every other 
 | Code | Meaning | Produced by |
 | --- | --- | --- |
 | 0 | Success | Any command that completes. `init` when the file exists. `plan` or `status` without `--exit-code`, or with no pending items and no status attention |
-| 1 | Failure or refusal | A `fail` finding in `doctor`. An inspection error. `apply`, `secret` or `run` without root, a trusted executable or a trusted configuration. Missing confirmation, a decline or an interruption during apply. A failed command, conflict, launch or bookkeeping error. A secret input read error or unsafe or failed write. `init` without root or with an unsafe `/etc/pipal-root` |
-| 2 | Invalid usage or configuration | Unknown command or option, an option on the wrong command, a missing value. A missing, unreadable or invalid configuration for `plan`, `status`, `apply`, `secret` or `run`. A missing or unreadable `--config` for `doctor`. An invalid developer, secret, extension or operation name or declaration. A starter preview that would require redaction. Empty or oversized secret input |
-| 3 | Unsupported platform | Platform outside Ubuntu 26.04 amd64 or opted-in arm64. For `init`, `apply`, `secret` and `run`, PID 1 must be systemd |
-| 4 | Locked | Another apply or run holds `/var/lib/pipal-root/lock` |
+| 1 | Failure or refusal | A `fail` finding in `doctor`. An inspection error. `apply`, `upgrade TOOL --yes`, `secret` or `run` without root, a trusted executable or a trusted configuration. Missing confirmation, a decline or an interruption during apply. A failed command, conflict, launch or bookkeeping error. A secret input read error or unsafe or failed write. `init` without root or with an unsafe `/etc/pipal-root` |
+| 2 | Invalid usage or configuration | Unknown command or option, an option on the wrong command, a missing value. A missing, unreadable or invalid configuration for `plan`, `status`, `apply`, `upgrade`, `secret` or `run`. An unknown or disabled Workbench tool. A missing or unreadable `--config` for `doctor`. An invalid developer, secret, extension or operation name or declaration. A starter preview that would require redaction. Empty or oversized secret input |
+| 3 | Unsupported platform | Platform outside Ubuntu 26.04 amd64 or opted-in arm64. For `init`, `apply`, `upgrade TOOL --yes`, `secret` and `run`, PID 1 must be systemd |
+| 4 | Locked | Another apply, upgrade or run holds `/var/lib/pipal-root/lock` |
 | 10 | Pending or needs attention | `plan --exit-code` found apply work. `status --exit-code` found apply work, unhealthy or unavailable script state, or a failed or incomplete attempt |
 | Child result | Direct child exit code | `run` after dispatch and successful bookkeeping, including 124 for timeout or cancellation |

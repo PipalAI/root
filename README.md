@@ -40,7 +40,7 @@ Root is opinionated on purpose. It does not try to fit every server. It tries to
 - **Plan, ask, log.** Apply shows the plan first. Pending changes wait for your yes, at the prompt or with `--yes`. Apply then logs the commands it runs.
 - **Keep what is already there.** The built-ins create what is missing and leave existing files alone. Apt may not remove a package. The two edits to existing files, the Bash PATH block and UFW's own rules, each need a switch and appear in the plan.
 - **Keys only.** The SSH switch turns off password logins, and only when root already has a key in place. The firewall switch allows the SSH ports first, then enables UFW with incoming connections denied by default.
-- **Pin and verify.** Each direct Workbench download has a version and a SHA-256 digest in the source. Apt verifies packages against signed repository metadata. Nothing is piped into a shell.
+- **Pin and verify.** Setup uses the version and SHA-256 in the source. An explicit `upgrade --latest` looks up a release and digest from the publisher. Apt verifies packages against signed repository metadata. Nothing is piped into a shell.
 - **Containers without a root daemon.** Root masks the system units before installing Docker. The developer finishes the rootless setup.
 - **A private network is a wire.** The Tailscale switch installs the package from the vendor's signed apt source and does not join the machine. Joining is your command, and public SSH stays as the way back in.
 - **Terminal first.** Bash, Neovim with the LazyVim starter, ripgrep, fd, fzf, jq, Git, and `hc` as the persistent terminal.
@@ -134,9 +134,13 @@ dockerd-rootless-setuptool.sh install   # only when rootless Docker is enabled
 
 [What to expect on first login](docs/operations.md#first-login-as-the-developer)
 
+## Upgrade a Workbench tool
+
+Preview the latest stable Codex release with `pipal-root upgrade codex --latest`. Run `pipal-root upgrade codex --latest --yes` as root to verify and switch the launcher without rebuilding Root. The previous release stays available. Omit `--latest` to target the compiled pin. Ordinary apply leaves existing launchers in place. [Supported tools and checks](docs/cli.md#upgrade)
+
 ## Make it yours
 
-The built-ins are fixed. Root loads no runtime plugins, and the configuration runs no scripts or hooks. To add your own packages, files, services and scripts, write a small Go module that imports Root and compile your own binary. It runs the built-ins first, then your components, through the same plan, apply and status. Your scripts are compiled into the binary, installed as root-owned files and run as fixed commands. `status` reports the checks you declare and the latest attempt for each named operation. [Build on Root](docs/build-on-root.md) · [Example](examples/webapp)
+The built-ins are fixed. Root loads no runtime plugins, and the configuration runs no scripts or hooks. To add your own packages, files, services and scripts, write a small Go module that imports Root and compile your own binary. It runs the built-ins first, then your components, through the same plan, apply and status. Your scripts are compiled into the binary, installed as root-owned files and run as fixed commands. Use `run --help` on your binary to discover its operations. `status` reports the checks you declare and the latest attempt for each named operation. [Build on Root](docs/build-on-root.md) · [Example](examples/webapp)
 
 `pipal-root secret NAME` stores or rotates a root-only file from standard input, so a token stays out of the configuration, the command line and the logs. [Secret command](docs/cli.md#secret)
 
