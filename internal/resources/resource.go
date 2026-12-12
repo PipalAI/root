@@ -43,6 +43,8 @@ type Inspection struct {
 	CreateOnly bool
 	// Message explains the inspection result or failure.
 	Message string
+	// Brief optionally abbreviates the plan for new script files.
+	Brief string
 }
 
 // Describe inspects a resource and reports its plan or status state in a single result.

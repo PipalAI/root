@@ -82,7 +82,7 @@ The packages below make up the stock binary, its test support and the release bu
 | `internal/config` | Strict TOML schema 1 | `config.go`: `Config`, `Parse`, `Starter`, `DeveloperName`; `schema.go`: `Validate`, `Problems` |
 | `internal/trust` | Ownership and mode checks on a resolved path | `trust.go`: `Check`, `Running` |
 | `internal/platform` | Platform facts and gates | `platform.go`: `Inspect`, `Supported`, `RequireMutation` |
-| `internal/output` | Plain text writer and redaction | `output.go`: `Writer`, `CommandLog`; `redact.go`: `Redact`, `QuoteCommand` |
+| `internal/output` | Terminal reports, command logs and redaction | `output.go`: `Writer`, `CommandLog`; `redact.go`: `Redact`, `QuoteCommand` |
 | `internal/apperr` | Exit codes | `errors.go`: `Error`, `New`, `Code` |
 | `internal/paths` | Shared host paths | `paths.go`: `Config`, `Secrets`, `StateDir`, `Scripts`, `Logs`, `ApplyLock`, `ValidName` |
 | `internal/version` | Release identity | `Version`, `ConfigSchemaVersion` (1) |
@@ -198,7 +198,7 @@ Nothing is collected ahead of time or cached between runs. Each consumer reads w
 | Developer home | `DevQuery` `test` and `cat` | `Account`, `homeItem`, doctor |
 | Trust | `Resolve`, `Lstat` chain, `Executable` | `trust`, `TrustedDirectory` |
 | Host health | `DiskUsage`, `/proc/meminfo`, `dpkg --audit`, `apt-config dump`, `systemctl is-system-running`, `sudo -n -l -U`, `/run/reboot-required` | `doctor`. The swap resource also reads free space on `/` |
-| Environment | `NO_COLOR`, `SUDO_USER`, terminal state, clock | `output`, `init`, `confirm`, log name |
+| Environment | `TERM`, `NO_COLOR`, `SUDO_USER`, terminal state, clock | `output`, `init`, `confirm`, log name |
 
 ## Resources
 
@@ -264,7 +264,7 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 
 ## Engine
 
-`engine.Inspect(facts, components, writer)` prints one heading per nonempty component and one entry per resource. A multiline message continues on indented lines. It stops at the first inspection error. Plan and status both report `N pending.` or `Nothing to change.` Status also reports script health and the most recent operation attempt. When a script needs attention, the `N need attention.` total counts both `attention` and `pending` entries. [Plan and status](cli.md#plan-and-status)
+By default, `engine.Inspect(facts, components, writer)` prints one heading per nonempty component and one entry per resource. A multiline message continues on indented lines. It stops at the first inspection error. Plan and status both report `N pending.` or `Nothing to change.` Status also reports script health and the most recent operation attempt. When a script needs attention, the `N need attention.` total counts both `attention` and `pending` entries. [Plan and status](cli.md#plan-and-status)
 
 `engine.Apply(ctx, system, components, writer, confirm)`:
 
@@ -277,7 +277,9 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. If the row now needs an owned-file replacement and none was planned for that row, stop and ask the operator to run plan again. Otherwise print `Applying ID` and check for cancellation again before calling `Apply`. For an owned file or script row planned without replacement, `createOnly` also blocks replacement at publication if a file appeared after the recheck. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
 8. Close the log, then release the lock.
 
-After apply, `nextSteps` prints the developer's runtime, editor and Git setup. Enabled switches add instructions for Codex sign-in, rootless Docker setup, a fresh SSH login or Tailscale enrolment.
+With [compact reports](cli.md#compact-reports), inspection omits headings and present rows. Only a fresh script installation can supply a shorter plan description. The engine still checks each progress write before applying the resource. `Writer.EndProgress` finishes a group of dots when the component changes, before a setup action and when apply returns.
+
+After a full apply report, `nextSteps` prints the developer's runtime, editor and Git setup. Enabled switches add instructions for Codex sign-in, rootless Docker setup, a fresh SSH login or Tailscale enrolment.
 
 ## CLI
 
@@ -287,7 +289,7 @@ After apply, `nextSteps` prints the developer's runtime, editor and Git setup. E
 
 1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `upgrade TOOL`, `secret NAME`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
 2. For custom builds and `run`, `compose` validates extension names, script declarations and any operation selector with a zero `Config` before the first host query.
-3. `output.New` enables colour only for a terminal without `NO_COLOR` or `--no-color`.
+3. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
 4. Dispatch:
 
 | Command | Flow |

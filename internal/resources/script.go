@@ -267,7 +267,7 @@ func (s Script) evaluate(
 	if files.blocked && !status && setup {
 		return result, errors.New("setup path is occupied")
 	}
-	pending, attention := files.pending, files.blocked
+	pending, attention := files.pending > 0, files.blocked
 	if setup || status && (s.Check != "" || s.Kind == "check") {
 		health, err := s.check(ctx, files.checkReady)
 		if err != nil {
@@ -287,13 +287,19 @@ func (s Script) evaluate(
 	result.Pending = pending && !files.blocked
 	result.CreateOnly = !files.replaces
 	result.Attention = status && attention && !result.Pending
+	if !status && files.pending == len(s.files) && result.CreateOnly {
+		result.Brief = fmt.Sprintf("Install %s (%s)  %s", s.Kind, s.As, s.Summary)
+		if setup {
+			result.Brief += "  run setup if the check is unmet"
+		}
+	}
 	s.applyPending = result.Pending
 	return result, nil
 }
 
 type scriptFiles struct {
 	detail     string
-	pending    bool
+	pending    int
 	replaces   bool
 	blocked    bool
 	checkReady bool
@@ -319,7 +325,7 @@ func (s Script) prepareFiles(f system.Facts, publish filePublisher) (scriptFiles
 		case state == occupied:
 			files.blocked = true
 		case publish == nil:
-			files.pending = true
+			files.pending++
 			files.replaces = files.replaces || state == drift
 		default:
 			if err := publish(file, state); err != nil {

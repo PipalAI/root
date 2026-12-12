@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -36,13 +37,34 @@ func TestApplyRefusesNewScriptFileReplacement(t *testing.T) {
 type progressWriter struct {
 	bytes.Buffer
 	onApply func()
+	failDot bool
 }
 
 func (w *progressWriter) Write(p []byte) (int, error) {
+	if w.failDot && string(p) == "." {
+		return 0, io.ErrClosedPipe
+	}
 	if bytes.HasPrefix(p, []byte("Applying ")) {
 		w.onApply()
 	}
 	return w.Buffer.Write(p)
+}
+
+func TestCompactProgressWriteStopsNextChange(t *testing.T) {
+	s := systemtest.New()
+	first, next := "/etc/example/first", "/etc/example/next"
+	group := []root.Component{{Name: "example", Resources: []root.Resource{
+		resources.WithID(root.OwnedFile(first, "first", 0644), "example/first"),
+		resources.WithID(root.OwnedFile(next, "next", 0644), "example/next"),
+	}}}
+	out := &progressWriter{onApply: func() {}, failDot: true}
+	w := output.New(s, out, out, true)
+	w.Compact = true
+	err := engine.Apply(t.Context(), s, group, w, func() error { return nil })
+	if !errors.Is(err, io.ErrClosedPipe) || !strings.HasSuffix(out.String(), "Applying example .\n") ||
+		s.Nodes[first] == nil || s.Nodes[next] != nil {
+		t.Fatal(err, out.String(), s.Mutations())
+	}
 }
 
 func TestApplyStopsWhenCancelledBeforePublication(t *testing.T) {
@@ -60,7 +82,11 @@ func TestApplyStopsWhenCancelledBeforePublication(t *testing.T) {
 
 func checkCreationCollision(t *testing.T, r root.Resource, path string) {
 	t.Helper()
-	for _, stage := range []string{"confirmation", "after recheck"} {
+	for _, tc := range []struct {
+		stage   string
+		compact bool
+	}{{"confirmation", false}, {"after recheck", false}, {"confirmation", true}, {"after recheck", true}} {
+		stage := tc.stage
 		t.Run(stage, func(t *testing.T) {
 			s := systemtest.New()
 			if script, ok := r.(*root.Script); ok && stage == "after recheck" {
@@ -73,8 +99,14 @@ func checkCreationCollision(t *testing.T, r root.Resource, path string) {
 			}
 			out := &progressWriter{onApply: func() { compete("after recheck") }}
 			group := []root.Component{{Name: "example", Resources: []root.Resource{r}}}
-			err := engine.Apply(t.Context(), s, group, output.New(s, out, out, true), func() error {
-				if !strings.Contains(out.String(), "Create "+path+" (root:root ") {
+			w := output.New(s, out, out, true)
+			w.Compact = tc.compact
+			err := engine.Apply(t.Context(), s, group, w, func() error {
+				want := "Create " + path + " (root:root "
+				if _, script := r.(*root.Script); script && tc.compact && stage == "confirmation" {
+					want = "Install operation (root)"
+				}
+				if !strings.Contains(out.String(), want) {
 					t.Fatal(out.String())
 				}
 				compete("confirmation")

@@ -1,5 +1,5 @@
 // Package output renders CLI reports and filters sensitive text in reports and command logs.
-// Report headings can use color when the output stream is a terminal.
+// Only the renderer adds terminal escapes, after redaction.
 package output
 
 import (
@@ -12,38 +12,92 @@ import (
 
 // Writer sends report lines and diagnostics to the streams supplied to New.
 type Writer struct {
-	out, stderr io.Writer
-	color       bool
+	out, stderr       io.Writer
+	color, errorColor bool
+	// Compact omits routine rows. It never changes inspections or child streams.
+	Compact bool
+	group   string
 }
 
-// New enables heading color only for a terminal when noColor is false and NO_COLOR is unset.
+// New checks each destination independently. Redirecting diagnostics must keep them plain.
 func New(sys system.Facts, out, stderr io.Writer, noColor bool) Writer {
 	w := Writer{out: out, stderr: stderr}
 	if !noColor {
 		_, disabled := sys.Getenv("NO_COLOR")
-		w.color = !disabled && sys.IsTerminal(out)
+		term, _ := sys.Getenv("TERM")
+		if !disabled && term != "dumb" {
+			w.color, w.errorColor = sys.IsTerminal(out), sys.IsTerminal(stderr)
+		}
 	}
 	return w
 }
 
-// Heading writes a redacted heading with the selected terminal color.
-func (w Writer) Heading(s string) error {
-	text := Redact(s)
-	if w.color {
-		text = "\x1b[38;2;143;188;152m" + text + "\x1b[0m"
+var colors = map[string]string{
+	"heading": "1;35", "prompt": "1;36", "pending": "36",
+	"attention": "1;33", "warn": "1;33", "unknown": "1;33",
+	"fail": "1;31", "pass": "1;32",
+}
+
+func styled(enabled bool, role, text string) string {
+	text = strings.TrimRight(Redact(text), "\n")
+	code := colors[role]
+	if !enabled || code == "" {
+		return text
 	}
-	_, err := fmt.Fprintln(w.out, text)
+	return "\x1b[" + code + "m" + text + "\x1b[0m"
+}
+
+// Row highlights just the state, keeping columns aligned and report details plain.
+func (w Writer) Row(state, detail string) error {
+	label := styled(w.color, state, fmt.Sprintf("%-7s", state))
+	_, err := fmt.Fprintf(w.out, "  %s  %s\n", label, Redact(detail))
 	return err
 }
 
-// Text writes redacted report text with one trailing newline.
-func (w Writer) Text(s string) error {
-	return writeText(w.out, s)
+// Summary highlights a single line according to its report state.
+func (w Writer) Summary(state, s string) error {
+	_, err := fmt.Fprintln(w.out, styled(w.color, state, s))
+	return err
+}
+
+func (w Writer) Heading(s string) error { return w.Summary("heading", s) }
+func (w Writer) Prompt(s string) error  { return w.Summary("prompt", s) }
+func (w Writer) Text(s string) error    { return w.Summary("", s) }
+
+// Applying writes before every change, including successive items in one compact group.
+// Setup actions get a separate line before they inherit the output streams.
+func (w *Writer) Applying(id string, setup bool) error {
+	group, _, _ := strings.Cut(id, "/")
+	if w.group != "" && (setup || group != w.group) {
+		if err := w.EndProgress(); err != nil {
+			return err
+		}
+	}
+	if !w.Compact || setup {
+		return w.Text("Applying " + id)
+	}
+	text := "."
+	if w.group == "" {
+		w.group = group
+		text = "Applying " + Redact(group) + " ."
+	}
+	_, err := fmt.Fprint(w.out, text)
+	return err
+}
+
+// EndProgress closes an open compact line, including on apply failure.
+func (w *Writer) EndProgress() error {
+	if w.group == "" {
+		return nil
+	}
+	w.group = ""
+	return w.Text("")
 }
 
 // Error writes a redacted diagnostic with one trailing newline.
 func (w Writer) Error(s string) error {
-	return writeText(w.stderr, s)
+	_, err := fmt.Fprintln(w.stderr, styled(w.errorColor, "fail", s))
+	return err
 }
 
 // CommandLog writes one quoted, redacted record per command.
@@ -56,9 +110,4 @@ func CommandLog(dest io.Writer) func([]string) error {
 		}
 		return err
 	}
-}
-
-func writeText(dest io.Writer, text string) error {
-	_, err := fmt.Fprintln(dest, strings.TrimRight(Redact(text), "\n"))
-	return err
 }

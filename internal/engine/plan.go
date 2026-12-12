@@ -25,11 +25,10 @@ func Inspect(
 	var pending []PendingRow
 	var attention bool
 	for _, c := range components {
-		if len(c.Resources) == 0 {
-			continue
-		}
-		if err := w.Heading(c.Name); err != nil {
-			return nil, err
+		if !w.Compact && len(c.Resources) > 0 {
+			if err := w.Heading(c.Name); err != nil {
+				return nil, err
+			}
 		}
 		for _, r := range c.Resources {
 			result, err := resources.Describe(r, s)
@@ -51,24 +50,28 @@ func Inspect(
 			}
 			if result.Pending || result.Attention {
 				pending = append(pending, PendingRow{r, result.CreateOnly})
+			} else if w.Compact {
+				continue
 			}
-			if err := w.Text(row(label, r.ID(), result.Message)); err != nil {
+			if w.Compact && result.Brief != "" {
+				result.Message = result.Brief
+			}
+			if err := w.Row(label, detail(r.ID(), result.Message)); err != nil {
 				return nil, err
 			}
 		}
 	}
 	if len(pending) == 0 {
-		return nil, w.Text("Nothing to change.")
+		return nil, w.Summary("pass", "Nothing to change.")
 	}
 	if attention {
-		return pending, w.Text(fmt.Sprintf("%d need attention.", len(pending)))
+		return pending, w.Summary("attention", fmt.Sprintf("%d need attention.", len(pending)))
 	}
-	return pending, w.Text(fmt.Sprintf("%d pending.", len(pending)))
+	return pending, w.Summary("pending", fmt.Sprintf("%d pending.", len(pending)))
 }
 
-// row formats one report line: a state word, the resource ID and its message.
-// Later lines of a message are indented to sit under the ID.
-func row(state, id, message string) string {
+// Indent continuation lines under the resource ID.
+func detail(id, message string) string {
 	message = strings.ReplaceAll(strings.TrimRight(message, "\n"), "\n", "\n           ")
-	return strings.TrimRight(fmt.Sprintf("  %-7s  %s  %s", state, id, message), " ")
+	return strings.TrimRight(id+"  "+message, " ")
 }

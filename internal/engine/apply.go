@@ -45,8 +45,9 @@ func Apply(
 
 func applyPending(
 	ctx context.Context, s system.System, pending []PendingRow, w output.Writer, logPath string,
-) error {
+) (err error) {
 	ro := system.NewReadOnly(s)
+	defer func() { err = errors.Join(err, w.EndProgress()) }()
 	for _, r := range pending {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -57,7 +58,10 @@ func applyPending(
 			return fmt.Errorf("%s: %s %w", r.ID(), result.Message, err)
 		}
 		if !result.Pending {
-			if err := w.Text(row("present", r.ID(), result.Message)); err != nil {
+			if w.Compact {
+				continue
+			}
+			if err := w.Row("present", detail(r.ID(), result.Message)); err != nil {
 				return err
 			}
 			continue
@@ -70,7 +74,8 @@ func applyPending(
 			host = createOnly{s}
 		}
 		// Rechecking and printing progress can both block. File writes have no context.
-		if err := errors.Join(w.Text("Applying "+r.ID()), ctx.Err()); err != nil {
+		script, ok := r.Resource.(*resources.Script)
+		if err := errors.Join(w.Applying(r.ID(), ok && script.Kind == "setup"), ctx.Err()); err != nil {
 			return err
 		}
 		if err := r.Apply(ctx, host); err != nil {

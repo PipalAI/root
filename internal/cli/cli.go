@@ -76,6 +76,7 @@ func dispatch(
 	}
 	showHelp := o.help || o.command == ""
 	w := output.New(s, messages, streams.Err, o.noColor || showHelp)
+	w.Compact = o.compact
 	code := apperr.OK
 	switch {
 	case showHelp:
@@ -99,7 +100,7 @@ func dispatch(
 		code, err = runConfiguredCommand(ctx, s, streams, w, o, extra, declared.scripts)
 	}
 
-	if err == nil && !showHelp && len(declared.extraNames) != 0 &&
+	if err == nil && !showHelp && !o.compact && len(declared.extraNames) != 0 &&
 		(o.command == "version" || o.command == "doctor") {
 		err = w.Text("Extra components: " + strings.Join(declared.extraNames, ", "))
 	}
@@ -137,7 +138,12 @@ func runDoctor(s system.Facts, o options, w output.Writer) (int, error) {
 	var text strings.Builder
 	for _, f := range d.Findings {
 		counts[f.Status]++
-		fmt.Fprintf(&text, "  %-7s  %-22s  %s\n", f.Status, f.Title, f.Message)
+		if o.compact && f.Status == "pass" {
+			continue
+		}
+		if err := w.Row(f.Status, fmt.Sprintf("%-22s  %s", f.Title, f.Message)); err != nil {
+			return 0, err
+		}
 	}
 	text.WriteString("\nSummary")
 	for _, status := range []string{"pass", "warn", "fail", "unknown", "skip"} {

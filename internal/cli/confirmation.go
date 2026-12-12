@@ -23,7 +23,7 @@ func confirm(
 		return errors.New("confirmation requires a terminal. Review pipal-root plan, " +
 			"then run apply --yes")
 	}
-	if err := w.Text("Apply these changes? [y/N]"); err != nil {
+	if err := w.Prompt("Apply these changes? [y/N]"); err != nil {
 		return err
 	}
 	answer := make(chan bool, 1)

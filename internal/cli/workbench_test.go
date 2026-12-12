@@ -181,13 +181,39 @@ func TestApplyConfirmationAndLock(t *testing.T) {
 	}
 	defer lock.Close()
 	f.Calls = nil
-	code, out, msg := run(f, "--yes", "apply")
-	if code != 4 || !strings.Contains(msg, "lock") || strings.Contains(out, "pending") {
-		t.Fatal(code, out, msg)
+	for _, args := range [][]string{{"--yes", "apply"}, {"apply", "--compact", "--yes"}} {
+		code, out, msg := run(f, args...)
+		if code != 4 || !strings.Contains(msg, "lock") || strings.Contains(out, "pending") {
+			t.Fatal(code, out, msg)
+		}
 	}
 	for _, c := range f.Calls {
 		if c.Method == "InstallTool" || c.Method == "NewLog" || c.Method == "DevRun" {
 			t.Fatal("contending apply proceeded", c)
+		}
+	}
+}
+
+func TestPromptColorPreservesDefaultDecline(t *testing.T) {
+	for _, plain := range []bool{false, true} {
+		f := systemtest.Workbench()
+		f.Terminal = true
+		args := []string{"apply"}
+		if plain {
+			args = append(args, "--no-color")
+		}
+		var out, diag bytes.Buffer
+		in := bytes.NewBufferString("\nnext line\n")
+		code := cli.MainInput(context.Background(), args, f, in, &out, &diag)
+		if code != 1 || !strings.Contains(diag.String(), "declined") || in.String() != "next line\n" {
+			t.Fatalf("confirmation changed: exit %d, input %q, diagnostic %q", code, in.String(), diag.String())
+		}
+		want := "Apply these changes? [y/N]"
+		if !plain {
+			want = "\x1b[1;36m" + want + "\x1b[0m"
+		}
+		if !strings.HasSuffix(out.String(), want+"\n") || strings.Contains(diag.String(), "\x1b[1;31m") == plain {
+			t.Fatalf("prompt or error missing in plain=%t mode", plain)
 		}
 	}
 }
@@ -336,5 +362,33 @@ func TestVendorNextSteps(t *testing.T) {
 	}
 	if code, out, msg = run(f, "status", "--exit-code"); code != 0 || !strings.Contains(out, "Nothing to change.") {
 		t.Fatal(code, out, msg)
+	}
+}
+
+func TestCompactReports(t *testing.T) {
+	f := systemtest.Workbench()
+	f.Free["/"] = 0
+	code, full, _ := run(f, "doctor")
+	_, summary, found := strings.Cut(full, "\nSummary")
+	got, report, msg := run(f, "--compact", "doctor")
+	if code != 1 || got != code || msg != "" || !found || !strings.HasSuffix(report, "\nSummary"+summary) ||
+		strings.Contains(report, "  pass ") || !strings.Contains(report, "  fail     Disk") || len(f.Mutations()) != 0 {
+		t.Fatal(got, report, msg, f.Mutations())
+	}
+	f.Free["/"] = 10 << 30
+	code, plan, msg := run(f, "plan", "--compact", "--exit-code")
+	if code != 10 || msg != "" || !strings.Contains(plan, "SHA-256") || strings.Contains(plan, "  present ") ||
+		strings.Contains(plan, "\nworkbench\n") || len(f.Mutations()) != 0 {
+		t.Fatal(code, plan, msg, f.Mutations())
+	}
+	code, report, msg = run(f, "apply", "--compact", "--yes")
+	if code != 0 || msg != "" || !strings.HasPrefix(report, plan+"Command log: ") ||
+		strings.Count(report, "Applying workbench ") != 1 || !strings.HasSuffix(report, "..\n") || strings.Contains(report, "Next steps") {
+		t.Fatal(code, report, msg)
+	}
+	f.Calls = nil
+	code, report, msg = run(f, "status", "--compact", "--exit-code")
+	if code != 0 || report != "Nothing to change.\n" || msg != "" || len(f.Mutations()) != 0 {
+		t.Fatal(code, report, msg, f.Mutations())
 	}
 }

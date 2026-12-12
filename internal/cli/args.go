@@ -15,6 +15,7 @@ type options struct {
 	developer    string
 	help         bool
 	noColor      bool
+	compact      bool
 	experimental bool
 	preview      bool
 	exitCode     bool
@@ -66,6 +67,8 @@ func parse(args []string) (options, error) {
 			o.help = true
 		case "--no-color":
 			o.noColor = true
+		case "--compact":
+			o.compact = true
 		case "--allow-experimental-platform":
 			o.experimental = true
 		case "--print":
@@ -120,6 +123,8 @@ func (o options) validate() error {
 		return usage("--yes belongs to apply and upgrade.")
 	case o.exitCode && o.command != "plan" && o.command != "status":
 		return usage("--exit-code belongs to plan and status.")
+	case o.compact && !slices.Contains([]string{"doctor", "plan", "apply", "status"}, o.command):
+		return usage("--compact belongs to doctor, plan, apply and status.")
 	}
 	return nil
 }
@@ -129,18 +134,21 @@ var commandHelp = map[string]string{
 	"version": "\n\nShow the release and configuration schema version.",
 	"init": " [--developer NAME] [--print]\n\nCreate " + paths.Config +
 		". Use --print for a read-only preview.",
-	"doctor": " [--config PATH]\n\nInspect the host and report findings.",
-	"plan": " [--config PATH] [--exit-code]\n\n" +
-		"Inspect configured resources. With --exit-code, pending changes return 10.",
-	"apply": " [--config PATH] [--yes]\n\n" +
-		"Review and apply the plan as root. Use --yes for a noninteractive run.",
+	"doctor": " [--config PATH] [--compact]\n\nInspect the host. Use --compact to hide passing findings.",
+	"plan": " [--config PATH] [--exit-code] [--compact]\n\n" +
+		"Inspect configured resources. With --exit-code, pending changes return 10.\n" +
+		"Use --compact to hide present resources.",
+	"apply": " [--config PATH] [--yes] [--compact]\n\n" +
+		"Review and apply the plan as root. Use --yes for a noninteractive run.\n" +
+		"Use --compact to hide present resources and group progress by component.",
 	"upgrade": " TOOL [--latest] [--config PATH] [--yes]\n\n" +
 		"Preview the compiled pin or use --latest to look up the publisher's stable release.\n" +
 		"Use --yes as root to verify the download and switch the launcher.\n" +
 		"Tools: codex, gh, herdr-core, mise, tree-sitter.",
-	"status": " [--config PATH] [--exit-code]\n\n" +
+	"status": " [--config PATH] [--exit-code] [--compact]\n\n" +
 		"Report resources, live checks and operation attempts. " +
-		"With --exit-code, items needing attention return 10.",
+		"With --exit-code, items needing attention return 10.\n" +
+		"Use --compact to show only pending resources and items needing attention.",
 	"secret": " NAME [--config PATH]\n\n" +
 		"Store or rotate a secret as root. Redirect a protected file or pipe 1 byte to 1 MiB " +
 		"to standard input.",

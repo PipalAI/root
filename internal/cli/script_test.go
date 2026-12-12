@@ -492,6 +492,7 @@ func TestSetupInheritsOnlyItsOwnStreams(t *testing.T) {
 	}{
 		{[]string{"apply", "--yes"}, ""},
 		{[]string{"apply"}, " Yes \r\n"},
+		{[]string{"apply", "--compact"}, "yes\n"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			f := systemtest.Workbench()
@@ -523,7 +524,7 @@ func TestSetupInheritsOnlyItsOwnStreams(t *testing.T) {
 			}}
 			code := cli.MainInput(t.Context(), tc.args, h, in, &out, &diag, factory)
 			if code != 0 || !followup || !setup || !strings.Contains(out.String(), payload) || bytes.Contains(out.Bytes(), childErr) ||
-				!strings.Contains(out.String(), "Applying demo/job") || !bytes.Equal(diag.Bytes(), childErr) {
+				!strings.Contains(out.String(), "\nApplying demo/job\n"+payload) || !bytes.Equal(diag.Bytes(), childErr) {
 				t.Fatal(code, followup, setup, out.String(), diag.String())
 			}
 			for p, n := range f.Nodes {
@@ -654,4 +655,50 @@ func TestLoggedSetupProbes(t *testing.T) {
 		}
 	}
 	t.Fatal("apply log missing")
+}
+
+func TestCompactStatusKeepsAttemptsAndHealth(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("operation")
+	s.Check = s.Body
+	factory := component(s)
+	f.File(recordPath, "2026-12-01T00:00:00Z 7\n", 0, 0644)
+	f.Script(root.Result{Code: 1}, jobPath+".check")
+	for _, installed := range []bool{false, true} {
+		state, health := "pending", "unavailable"
+		if installed {
+			f.File(jobPath, s.Body, 0, 0755)
+			f.File(jobPath+".check", s.Check, 0, 0755)
+			state, health = "attention", "unhealthy"
+		}
+		out, _ := scriptCLI(t, f, factory, 10, "status", "--compact", "--exit-code")
+		for _, want := range []string{state + "  demo/job", "check=" + health, "last=2026-12-01T00:00:00Z exit=7"} {
+			if !strings.Contains(out, want) || len(f.Mutations()) != 0 {
+				t.Fatal(out, f.Mutations())
+			}
+		}
+	}
+}
+
+func TestCompactPlanOnlyShortensFreshScripts(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("setup")
+	factory := component(s)
+	plan := func(want ...string) {
+		t.Helper()
+		out, _ := scriptCLI(t, f, factory, 10, "plan", "--compact", "--exit-code")
+		for _, detail := range want {
+			if !strings.Contains(out, detail) || len(f.Mutations()) != 0 {
+				t.Fatal(out, f.Mutations())
+			}
+		}
+	}
+	plan("pending  demo/job  Install setup (root)", s.Summary, "run setup if the check is unmet")
+	f.File(jobPath, "old", 0, 0755)
+	plan("Replace "+jobPath+" (", "Create "+jobPath+".check (")
+	f.File(jobPath, s.Body, 0, 0755)
+	plan("Create " + jobPath + ".check (")
+	f.File(jobPath+".check", s.Check, 0, 0755)
+	f.Script(root.Result{Code: 1}, jobPath+".check")
+	plan("check=unhealthy", "run setup if the check is unmet")
 }

@@ -27,14 +27,26 @@ The `run` command and status reporting for compiled scripts passed the webapp li
 | `--config PATH` | `doctor`, `plan`, `apply`, `status`, `secret`, `run`, `upgrade` | Read PATH instead of `/etc/pipal-root/config.toml`. `--config=PATH` also works |
 | `--developer NAME` | `init` | Name the developer account in the starter |
 | `--print` | `init` | Print the starter instead of writing it |
+| `--compact` | `doctor`, `plan`, `apply`, `status` | Hide passing checks and present resources. [Compact reports](#compact-reports) |
 | `--exit-code` | `plan`, `status` | Exit 10 for pending resources. Status also reports script attention with exit 10 |
 | `--yes` | `apply`, `upgrade` | Confirm the apply plan without a prompt or execute the selected upgrade |
 | `--latest` | `upgrade` | Look up the latest stable release and SHA-256 from the tool's publisher |
 | `--allow-experimental-platform` | all | Accept Ubuntu 26.04 on arm64 |
-| `--no-color` | all | Plain headings. Color is also off when `NO_COLOR` is set or output is not a terminal |
+| `--no-color` | all | Disable terminal colors. Setting `NO_COLOR` even to an empty value or using `TERM=dumb` has the same effect |
 | `-h`, `--help` | all | Show usage |
 
-An option given to a command it does not belong to exits 2. Output is plain text. Root filters its own messages. Setup and operation actions inherit the caller's streams directly. [Output and redaction](security.md#command-log-and-output)
+An option given to a command it does not belong to exits 2. Root filters its own messages before it colors headings, state labels, plan totals, confirmation prompts and errors. It checks stdout and stderr separately. Redirected output and command logs stay plain. Setup and operation actions inherit the caller's streams directly. [Output and redaction](security.md#command-log-and-output)
+
+### Compact reports
+
+Use `--compact` to focus on remaining work. Omit it for the full report, including preserved files, guard reasons and manual steps that appear on `present` rows.
+
+- `doctor --compact` hides passing findings and the list of extra components. The summary still counts every check.
+- `plan --compact` and `apply --compact` omit component headings and `present` rows. A new script gets a short description when every file for that script is absent. Partial installations and replacements keep their file details.
+- `status --compact` shows `pending` and `attention` rows with their check results and operation history. A failed attempt stays visible even when the script also needs repair.
+- `apply --compact` writes a dot before each change under its component name. Each setup action gets its own `Applying ID` line. Apply keeps the confirmation and command log path. It omits next steps except for the login reminder when SSH configuration is enabled.
+
+The option leaves inspections, exit codes, command logging and script streams unchanged.
 
 ### init
 

@@ -72,7 +72,13 @@ func runConfiguredCommand(
 		if err := engine.Apply(ctx, s, selected.components, w, authorize); err != nil {
 			return 0, err
 		}
-		return 0, w.Text(nextSteps(cfg))
+		if !o.compact {
+			return 0, w.Text(nextSteps(cfg))
+		}
+		if cfg.SSH {
+			return 0, w.Text(sshReminder)
+		}
+		return 0, nil
 	default: // plan, status
 		pending, err := engine.Inspect(facts, selected.components, w)
 		if err == nil && o.exitCode && len(pending) > 0 {
@@ -81,6 +87,8 @@ func runConfiguredCommand(
 		return 0, err
 	}
 }
+
+const sshReminder = "Test a new SSH login from a second terminal before you close this session."
 
 func nextSteps(cfg config.Config) string {
 	steps := "Next steps for " + cfg.Developer + " in the developer session" +
@@ -97,7 +105,7 @@ func nextSteps(cfg config.Config) string {
 		steps += "\nNext steps in the root session"
 	}
 	if cfg.SSH {
-		steps += "\n  Test a new SSH login from a second terminal before you close this session."
+		steps += "\n  " + sshReminder
 	}
 	if cfg.Tailscale {
 		steps += "\n  Connect this machine with tailscale up " +

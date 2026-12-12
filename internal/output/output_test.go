@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +36,65 @@ func TestTerminalRendering(t *testing.T) {
 				t.Fatal(err, b.String())
 			}
 		})
+	}
+}
+
+type singleTerminal struct {
+	*systemtest.Fake
+	tty io.Writer
+}
+
+func (s singleTerminal) IsTerminal(w io.Writer) bool { return w == s.tty }
+
+func TestReportColorAndRedirection(t *testing.T) {
+	ansi := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	var plain string
+	for _, dest := range []string{"pipe", "stdout", "stderr", "flag", "NO_COLOR", "dumb"} {
+		f := systemtest.Ubuntu()
+		var out, diag bytes.Buffer
+		s := singleTerminal{f, &out}
+		switch dest {
+		case "pipe":
+			s.tty = nil
+		case "stderr":
+			s.tty = &diag
+		case "NO_COLOR":
+			f.Env["NO_COLOR"] = ""
+		case "dumb":
+			f.Env["TERM"] = "dumb"
+		}
+		w := output.New(s, &out, &diag, dest == "flag")
+		for _, label := range []string{"pass", "present", "skip", "pending", "attention", "unknown", "warn", "fail"} {
+			if err := w.Row(label, "example token=private-fixture\x1b[9m"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Prompt("Proceed?"); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Error("token=private-fixture"); err != nil {
+			t.Fatal(err)
+		}
+		if ansi.Match(out.Bytes()) != (dest == "stdout") || ansi.Match(diag.Bytes()) != (dest == "stderr") {
+			t.Fatalf("%s: out=%q stderr=%q", dest, out.String(), diag.String())
+		}
+		combined := out.String() + diag.String()
+		if strings.Contains(combined, "private-fixture") || strings.Contains(combined, "\x1b[9m") {
+			t.Fatalf("unsafe report in %s mode", dest)
+		}
+		if dest == "pipe" {
+			plain = combined
+		}
+		if ansi.ReplaceAllString(combined, "") != plain {
+			t.Fatalf("formatting changed the text or spacing in %s mode", dest)
+		}
+		if dest == "stdout" {
+			for _, match := range []string{"\x1b[1;32mpass", "\x1b[36mpending", "\x1b[1;33mattention", "\x1b[1;33mwarn", "\x1b[1;31mfail", "\x1b[1;36mProceed?\x1b[0m\n", "  present  example", "  skip     example"} {
+				if !strings.Contains(out.String(), match) {
+					t.Errorf("missing %q in %q", match, out.String())
+				}
+			}
+		}
 	}
 }
 
