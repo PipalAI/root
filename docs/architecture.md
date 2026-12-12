@@ -72,7 +72,7 @@ The packages below make up the stock binary, its test support and the release bu
 
 | Package | Responsibility | Main files and key identifiers |
 | --- | --- | --- |
-| `root` | Public Build on Root API | `root.go`: `Main`, `Script`, `AptPackages`, `PinnedTool`, `DeveloperDir`, `DeveloperFile`, `RootFile`, `OwnedFile`, `SecretPath`, `Unless` |
+| `root` | Public Build on Root API | `root.go` defines `Main`, `CommandName`, `Script`, `AptPackages`, `PinnedTool`, `DeveloperDir`, `DeveloperFile`, `RootFile`, `OwnedFile`, `SecretPath` and `Unless` |
 | `cmd/pipal-root` | Stock binary | `main.go` |
 | `internal/cli` | Arguments, composition, dispatch, confirmation, `init`, secret storage | `args.go` parses options. `cli.go` dispatches commands. `compose.go` binds components and command permissions. `configured.go` loads configuration and routes plan, status, apply and run. `confirmation.go`, `init.go` and `secret.go` handle their respective inputs |
 | `internal/engine` | Plan, status, apply and run | `plan.go` reports inspection results. `apply.go` applies confirmed work. `run.go` executes named operations. Both mutations use `acquireLock` and `openLog` |
@@ -84,14 +84,14 @@ The packages below make up the stock binary, its test support and the release bu
 | `internal/platform` | Platform facts and gates | `platform.go`: `Inspect`, `Supported`, `RequireMutation` |
 | `internal/output` | Terminal reports, command logs and redaction | `output.go`: `Writer`, `CommandLog`; `redact.go`: `Redact`, `QuoteCommand` |
 | `internal/apperr` | Exit codes | `errors.go`: `Error`, `New`, `Code` |
-| `internal/paths` | Shared host paths | `paths.go`: `Config`, `Secrets`, `StateDir`, `Scripts`, `Logs`, `ApplyLock`, `ValidName` |
+| `internal/paths` | Command name and shared host paths | `paths.go` defines `Command`, `Config`, `Secrets`, `StateDir`, `Scripts`, `Logs`, `ApplyLock` and `ValidName` |
 | `internal/version` | Release identity | `Version`, `ConfigSchemaVersion` (1) |
 | `internal/system` | The only host boundary | `system.go`, `host.go`, `real_linux.go`, `command_linux.go`, `write_linux.go`, `developer.go`, `developer_linux.go`, `download_linux.go`, `provision.go`, `policy.go`, `audit.go`, `account.go`, `stub.go`, `terminal_*.go` |
 | `internal/system/systemtest` | In-memory fake host (test helper) | `fake.go` records calls. `files.go` models nodes and files, `developer.go` models home operations, and `provision.go` models privileged commands, locks and logs. `ubuntu.go` and `workbench.go` supply host and tool fixtures |
 | `testsupport` | Public fake and CLI test entry point | `fake.go`: `New`, `Ubuntu`, `Workbench`, `Run` |
 | `packaging` | Reproducible release builder (`package main`) | `build-release.go` |
 
-`examples/webapp` is a separate module (`example.com/webapp-root`) that imports Root through `replace github.com/PipalAI/pipal-root => ../..`.
+`examples/webapp` is a separate module (`example.com/webapp/pipal-root`) that imports Root through `replace github.com/PipalAI/pipal-root => ../..`.
 
 ## Package dependencies
 
@@ -288,7 +288,7 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 `Run` and `MainInput` both parse the arguments and pass the result to `dispatch`. It holds the `invocation` mutex through command selection, execution and policy cleanup.
 
 1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `upgrade TOOL`, `secret NAME`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
-2. For custom builds and `run`, `compose` validates extension names, script declarations and any operation selector with a zero `Config` before the first host query.
+2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds and `run`, `compose` then validates extension names, script declarations and any operation selector with a zero `Config` before the first host query.
 3. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
 4. Dispatch:
 
@@ -307,7 +307,7 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 
 `confirm` returns at once with `--yes`. Otherwise stdin and stdout must both be terminals; it prints `Apply these changes? [y/N]` and accepts `y` or `yes`. Confirmation reads only through the answer's newline. A setup action inherits the remaining input. A cancelled context ends the wait.
 
-Root's report text passes through `output.Redact`, which masks private and public keys, URL credentials, authorization and cookie headers, bearer tokens, sensitive assignments and known token formats, and strips control characters except newlines and tabs. Setup and operation actions inherit the caller's stdin, stdout and stderr directly. Root does not capture, discard or redact these streams. Probes receive closed stdin and must stay silent. Only `run` reserves stdout for the action. `apply` retains its ordinary plan, confirmation and progress output. Root errors go to stderr prefixed `pipal-root:`. `apperr.Code` maps an `apperr.Error` to its code and anything else to 1. A launched operation returns its direct result after successful bookkeeping. [Exit code table](cli.md#exit-codes)
+Root's report text passes through `output.Redact`, which masks private and public keys, URL credentials, authorization and cookie headers, bearer tokens, sensitive assignments and known token formats, and strips control characters except newlines and tabs. Setup and operation actions inherit the caller's stdin, stdout and stderr directly. Root does not capture, discard or redact these streams. Probes receive closed stdin and must stay silent. Only `run` reserves stdout for the action. `apply` retains its ordinary plan, confirmation and progress output. Root sends errors to stderr with the validated [compiled command name](build-on-root.md#choose-the-command-name) as the prefix. `apperr.Code` maps an `apperr.Error` to its code and anything else to 1. A launched operation returns its direct result after successful bookkeeping. [Exit code table](cli.md#exit-codes)
 
 ## Configuration and trust
 
@@ -430,7 +430,7 @@ Each `pipal-root-<version>-linux-<arch>.tar.gz` is a PAX archive with fixed mode
 
 `packaging/install.sh` installs an unpacked, verified release offline. It requires root, Ubuntu 26.04, systemd as PID 1 and a matching ELF architecture read with `od` (never executed). It checks the exact archive layout, root ownership of every input and ancestor, and the trusted parents `/`, `/opt`, `/usr`, `/usr/local` and `/usr/local/bin`. It takes `flock` on `/opt`, refuses a foreign launcher or a differing installed version, stages under `/opt/pipal-root/.install.*`, and publishes with `mv -nT`. A default reinstall preserves an existing active selection. `--activate` selects an already-installed release after its contents match the verified unpacked source. `--dry-run` prints the planned steps. Exit codes are 1, 2 and 3. [Install and upgrade](operations.md#install-and-upgrade)
 
-CI (`.github/workflows/ci.yml`, actions pinned by commit) runs five jobs: `lint` (`gofmt -l`, `go vet` on the host and for Linux amd64 and arm64), `unit` (`go test` on Ubuntu and macOS), `build` (static Linux binaries), `example` (vet, test and a static amd64 build of `examples/webapp`) and `shellcheck`. CI does not run the release builder or integration tests. See [testing and release](testing.md).
+CI (`.github/workflows/ci.yml`, actions pinned by commit) runs five jobs. They cover `lint` (`gofmt -l`, `go vet` on the host and for Linux amd64 and arm64), `unit` (`go test` on Ubuntu and macOS), `build` (static Linux binaries), `example` (vet, test and static amd64 builds of `examples/webapp` under both command names) and `shellcheck`. CI does not run the release builder or integration tests. See [testing and release](testing.md).
 
 ## Testing architecture
 

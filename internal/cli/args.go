@@ -80,7 +80,7 @@ func parse(args []string) (options, error) {
 		case "--yes":
 			o.yes = true
 		default:
-			return o, usage("Unknown option. See pipal-root --help.")
+			return o, usage("Unknown option. See " + paths.Command + " --help.")
 		}
 	}
 	return o, o.validate()
@@ -99,7 +99,7 @@ func (o *options) positional(arg string) error {
 		return usage("Unexpected positional argument. See --help.")
 	}
 	if _, ok := commandHelp[arg]; !ok {
-		return usage("Unknown command. See pipal-root --help.")
+		return usage("Unknown command. See " + paths.Command + " --help.")
 	}
 	o.command = arg
 	return nil
@@ -110,13 +110,13 @@ func (o options) validate() error {
 	case o.config != "" && !slices.Contains([]string{"doctor", "plan", "apply", "status", "secret", "run", "upgrade"}, o.command):
 		return usage("--config belongs to doctor, plan, apply, status, secret, run and upgrade.")
 	case o.command == "upgrade" && (!o.help || o.operand != "") && !paths.ValidName(o.operand):
-		return usage("upgrade requires one Workbench tool name. See pipal-root upgrade --help.")
+		return usage("upgrade requires one Workbench tool name. See " + paths.Command + " upgrade --help.")
 	case o.latest && o.command != "upgrade":
 		return usage("--latest belongs to upgrade.")
 	case o.command == "run" && o.operand == "" && !o.help:
-		return usage("run requires COMPONENT/NAME. See pipal-root run --help.")
+		return usage("run requires COMPONENT/NAME. See " + paths.Command + " run --help.")
 	case o.command == "secret" && o.operand == "" && !o.help:
-		return usage("secret requires NAME. See pipal-root secret --help.")
+		return usage("secret requires NAME. See " + paths.Command + " secret --help.")
 	case (o.preview || o.developer != "") && o.command != "init":
 		return usage("--print and --developer belong to init.")
 	case o.yes && o.command != "apply" && o.command != "upgrade":
@@ -172,7 +172,7 @@ Commands
   secret    Store a named secret from standard input
   run       Run a compiled operation`
 	}
-	return "Usage: pipal-root " + body + `
+	return "Usage: " + paths.Command + " " + body + `
 
 Shared options
   --allow-experimental-platform  Accept Ubuntu 26.04 on arm64

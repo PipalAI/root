@@ -146,6 +146,8 @@ Preview the latest stable Codex release with `pipal-root upgrade codex --latest`
 
 The built-ins are fixed. Root loads no runtime plugins, and the configuration runs no scripts or hooks. To add your own packages, files, services and scripts, write a small Go module that imports Root and compile your own binary. It runs the built-ins first, then your components, through the same plan, apply and status. Your scripts are compiled into the binary, installed as root-owned files and run as fixed commands. Use `run --help` on your binary to discover its operations. `status` reports the checks you declare and the latest attempt for each named operation. [Build on Root](docs/build-on-root.md) · [Example](examples/webapp)
 
+Custom builds default to `pipal-root`. If the stock launcher is already installed, [choose another command name at build time](docs/build-on-root.md#choose-the-command-name) and leave the launcher in place. Both builds share the same configuration and state.
+
 `pipal-root secret NAME` stores or rotates a root-only file from standard input, so a token stays out of the configuration, the command line and the logs. [Secret command](docs/cli.md#secret)
 
 ## What Root leaves to you

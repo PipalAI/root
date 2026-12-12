@@ -6,6 +6,8 @@ __pycache__/
 .ruff_cache/
 
 # Build output
+/pipal-root
+/examples/webapp/pipal-root
 dist/
 build/
 

@@ -6,6 +6,8 @@ The `run` command and status reporting for compiled scripts passed the webapp li
 
 ## Commands
 
+The examples use the default command `pipal-root`. For a [custom build](build-on-root.md#choose-the-command-name), use the name shown by its `--help`. Configuration, secret and state paths stay the same.
+
 | Command | Needs root | Changes the host | Prints |
 | --- | --- | --- | --- |
 | `version` | No | No | `Pipal Root <version>  (configuration schema 1)` |
@@ -193,7 +195,7 @@ There is no state database. Each run inspects the machine as it is. Every other 
 | --- | --- | --- |
 | 0 | Success | Any command that completes. `init` when the file exists. `plan` or `status` without `--exit-code`, or with no pending items and no status attention |
 | 1 | Failure or refusal | A `fail` finding in `doctor`. An inspection error. `apply`, `upgrade TOOL --yes`, `secret` or `run` without root, a trusted executable or a trusted configuration. Missing confirmation, a decline or an interruption during apply. A failed command, conflict, launch or bookkeeping error. A secret input read error or unsafe or failed write. `init` without root or with an unsafe `/etc/pipal-root` |
-| 2 | Invalid usage or configuration | Unknown command or option, an option on the wrong command, a missing value. A missing, unreadable or invalid configuration for `plan`, `status`, `apply`, `upgrade`, `secret` or `run`. An unknown or disabled Workbench tool. A missing or unreadable `--config` for `doctor`. An invalid developer, secret, extension or operation name or declaration. A starter preview that would require redaction. Empty or oversized secret input |
+| 2 | Invalid usage or configuration | Invalid compiled command name. Unknown command or option, an option on the wrong command, a missing value. A missing, unreadable or invalid configuration for `plan`, `status`, `apply`, `upgrade`, `secret` or `run`. An unknown or disabled Workbench tool. A missing or unreadable `--config` for `doctor`. An invalid developer, secret, extension or operation name or declaration. A starter preview that would require redaction. Empty or oversized secret input |
 | 3 | Unsupported platform | Platform outside Ubuntu 26.04 amd64 or opted-in arm64. For `init`, `apply`, `upgrade TOOL --yes`, `secret` and `run`, PID 1 must be systemd |
 | 4 | Locked | Another apply, upgrade or run holds `/var/lib/pipal-root/lock` |
 | 10 | Pending or needs attention | `plan --exit-code` found apply work. `status --exit-code` found apply work, unhealthy or unavailable script state, or a failed or incomplete attempt |

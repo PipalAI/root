@@ -39,6 +39,7 @@ The maintainer approved owned files, declared command vectors and secret storage
 
 | Decision | Status | Rationale |
 | --- | --- | --- |
+| Select the CLI name at build time | Adopted | 2026-12-12. Custom builds default to `pipal-root`. A linker override lets an author keep the stock launcher and use a distinct name consistently in help, diagnostics and generated units. Configuration and state stay shared. [Command name](build-on-root.md#choose-the-command-name) |
 | Let custom builds update their own files | Adopted | `OwnedFile` plans content and mode changes at an explicit path and protects foreign occupants. It publishes atomically and reports failed and unrun follow-ups for manual recovery. Stock `RootFile` stays create-only. [File resources](architecture.md#resources) |
 | Recheck owned-file replacement for each pending row | Reviewed | 2026-12-11. Apply requires a fresh plan if a still-pending row first needs a replacement at recheck. A script body and its companion check share one row. Fresh creates use exclusive publication. [Managed files](security.md#managed-files) |
 | Admit exact vectors separately for root and developer | Adopted | Compiled resources declare their vectors, including owned-file follow-ups. Declarations stay local to the invocation and survive resource wrappers. Developer execution uses the validated account, a fixed environment and an isolated foreground process group. Existing component predicates still apply. [Command admission](build-on-root.md#command-admission) |

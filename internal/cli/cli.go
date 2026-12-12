@@ -17,6 +17,7 @@ import (
 	"github.com/PipalAI/pipal-root/internal/config"
 	"github.com/PipalAI/pipal-root/internal/doctor"
 	"github.com/PipalAI/pipal-root/internal/output"
+	"github.com/PipalAI/pipal-root/internal/paths"
 	"github.com/PipalAI/pipal-root/internal/resources"
 	"github.com/PipalAI/pipal-root/internal/system"
 	"github.com/PipalAI/pipal-root/internal/version"
@@ -59,6 +60,11 @@ func dispatch(
 	invocation.Lock()
 	defer invocation.Unlock()
 
+	if !paths.ValidName(paths.Command) {
+		fmt.Fprintln(streams.Err, "Invalid command name compiled into this build.")
+		return apperr.Invalid
+	}
+
 	// The zero-config pass validates the compiled declarations before the first host query.
 	var declared composition
 	err := errors.Join(parseErr, ctx.Err())
@@ -66,7 +72,7 @@ func dispatch(
 		declared, err = compose(ctx, config.Config{}, extra, o)
 	}
 	if err != nil {
-		fmt.Fprintln(streams.Err, "pipal-root:", output.Redact(err.Error()))
+		fmt.Fprintln(streams.Err, paths.Command+":", output.Redact(err.Error()))
 		return apperr.Code(err)
 	}
 
@@ -105,7 +111,7 @@ func dispatch(
 		err = w.Text("Extra components: " + strings.Join(declared.extraNames, ", "))
 	}
 	if err != nil {
-		w.Error("pipal-root: " + err.Error())
+		w.Error(paths.Command + ": " + err.Error())
 		return apperr.Code(err)
 	}
 	return code

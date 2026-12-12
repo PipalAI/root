@@ -7,6 +7,9 @@ import (
 	"regexp"
 )
 
+// Command is the CLI name compiled into this build. The configuration and state paths stay fixed.
+var Command = "pipal-root"
+
 const (
 	// Config is the default system configuration file.
 	Config = "/etc/pipal-root/config.toml"

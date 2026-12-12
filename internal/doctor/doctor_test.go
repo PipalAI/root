@@ -52,7 +52,7 @@ func TestConfigDistinctionsAndContinuedDiagnosis(t *testing.T) {
 		{"invalid readable", paths.Config, func(f *systemtest.Fake) {
 			f.File(paths.Config, "invalid contents with private-marker", 0, 0644)
 		}, 1, "fail", "Invalid configuration"},
-		{"absent default", "", func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 0, "skip", "pipal-root init"},
+		{"absent default", "", func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 0, "skip", paths.Command + " init"},
 		{"unreadable default", "", func(f *systemtest.Fake) { f.Errors["ReadFile "+paths.Config] = fs.ErrPermission }, 0, "unknown", "Cannot read"},
 		{"absent explicit", paths.Config, func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 2, "", ""},
 		{"unreadable explicit", paths.Config, func(f *systemtest.Fake) { f.Errors["ReadFile "+paths.Config] = fs.ErrPermission }, 2, "", ""},

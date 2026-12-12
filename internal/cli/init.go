@@ -57,7 +57,7 @@ func initConfig(s system.System, o options, w output.Writer) error {
 	if err != nil {
 		return errors.New("could not publish the new configuration. Check the destination permissions")
 	}
-	message := "Created " + paths.Config + ". Review pipal-root plan for the proposed SSH and " +
+	message := "Created " + paths.Config + ". Review " + paths.Command + " plan for the proposed SSH and " +
 		"firewall changes, swap and kernel settings, ~/.bashrc edit, Codex installation " +
 		"and rootless Docker installation."
 	if create {

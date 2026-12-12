@@ -87,7 +87,7 @@ func configuration(s system.Facts, configPath string) (config.Config, Finding, e
 		return config.Config{}, Finding{}, apperr.New(apperr.Invalid, message)
 	case errors.Is(err, fs.ErrNotExist):
 		return config.Config{}, Finding{
-			title, skip, "No default configuration. Run pipal-root init to create one.",
+			title, skip, "No default configuration. Run " + paths.Command + " init to create one.",
 		}, nil
 	case err != nil:
 		return config.Config{}, Finding{

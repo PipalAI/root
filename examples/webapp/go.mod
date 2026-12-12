@@ -1,4 +1,4 @@
-module example.com/webapp-root
+module example.com/webapp/pipal-root
 
 go 1.27.0
 

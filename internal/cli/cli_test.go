@@ -21,6 +21,21 @@ func run(s system.System, args ...string) (int, string, string) {
 	return n, stdout.String(), stderr.String()
 }
 
+func TestInvalidCompiledCommandName(t *testing.T) {
+	original := paths.Command
+	t.Cleanup(func() { paths.Command = original })
+	for _, name := range []string{"", "-tool", "Ops", "bad/name", "two words", "bad\nname", strings.Repeat("x", 64)} {
+		paths.Command = name
+		for _, arg := range []string{"--help", "apply", "--unknown"} {
+			f := systemtest.New()
+			code, out, msg := run(f, arg)
+			if code != apperr.Invalid || out != "" || msg != "Invalid command name compiled into this build.\n" || len(f.Calls) != 0 {
+				t.Fatalf("name %q, arg %q: exit %d, stdout %q, stderr %q, calls %v", name, arg, code, out, msg, f.Calls)
+			}
+		}
+	}
+}
+
 func TestPublicCommandsAndOptions(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -28,20 +43,23 @@ func TestPublicCommandsAndOptions(t *testing.T) {
 		want string
 	}{
 		{nil, 0, "Commands"}, {[]string{"--help"}, 0, "--no-color"}, {[]string{"--no-color", "version"}, 0, "0.1.0-dev"},
+		{[]string{"-h"}, 0, "Usage: " + paths.Command + " <command> [options]"},
+		{[]string{"run"}, 2, "See " + paths.Command + " run --help."},
+		{[]string{"secret"}, 2, "See " + paths.Command + " secret --help."},
 		{[]string{"init", "--help"}, 0, "--developer"}, {[]string{"doctor", "-h"}, 0, "--config PATH"},
 		{[]string{"plan", "--help"}, 0, "--exit-code"}, {[]string{"--help", "status"}, 0, "--exit-code"}, {[]string{"--help", "apply"}, 0, "--yes"},
 		{[]string{"status", "--help"}, 0, "check= shows current health and last= shows the most recent attempt"},
 		{[]string{"apply", "--help"}, 0, "--compact"}, {[]string{"version", "--compact"}, 2, "--compact belongs"},
 		{[]string{"run", "demo/job", "--compact"}, 2, "--compact belongs"},
-		{[]string{"upgrade", "--help"}, 0, "codex"}, {[]string{"upgrade"}, 2, "requires one"},
+		{[]string{"upgrade", "--help"}, 0, "codex"}, {[]string{"upgrade"}, 2, "See " + paths.Command + " upgrade --help."},
 		{[]string{"upgrade", "../tool", "--yes"}, 2, "requires one"}, {[]string{"upgrade", "gh", "mise"}, 2, "Unexpected positional"},
 		{[]string{"upgrade", "codex", "--exit-code"}, 2, "belongs to plan"},
 		{[]string{"upgrade", "codex", "--latest", "--help"}, 0, "--latest"},
 		{[]string{"upgrade", "codex", "--latest=other"}, 2, "Unknown option"},
 		{[]string{"apply", "--latest"}, 2, "belongs to upgrade"}, {[]string{"plan", "--latest"}, 2, "belongs to upgrade"},
-		{[]string{"--json", "version"}, 2, "Unknown option"}, {[]string{"doctor", "--offline"}, 2, "Unknown option"},
+		{[]string{"--json", "version"}, 2, "Unknown option. See " + paths.Command + " --help."}, {[]string{"doctor", "--offline"}, 2, "Unknown option"},
 		{[]string{"apply", "--lock-timeout=0"}, 2, "Unknown option"}, {[]string{"init", "--config=/other"}, 2, "--config"},
-		{[]string{"--config", "/other", "version"}, 2, "--config"}, {[]string{"backup"}, 2, "Unknown command"},
+		{[]string{"--config", "/other", "version"}, 2, "--config"}, {[]string{"backup"}, 2, "Unknown command. See " + paths.Command + " --help."},
 		{[]string{""}, 2, "Unknown command"}, {[]string{"run", "demo/job"}, 2, "Unknown operation"},
 		{[]string{"doctor", "other"}, 2, "Unexpected positional"}, {[]string{"--config"}, 2, "requires a value"},
 		{[]string{"init", "--developer="}, 2, "requires a value"}, {[]string{"--print", "doctor"}, 2, "belong to init"},
@@ -49,7 +67,8 @@ func TestPublicCommandsAndOptions(t *testing.T) {
 	} {
 		f := systemtest.Ubuntu()
 		n, out, msg := run(f, tc.args...)
-		if n != tc.code || !strings.Contains(out+msg, tc.want) || (tc.code == 0 && msg != "") || (tc.code != 0 && out != "") {
+		if n != tc.code || !strings.Contains(out+msg, tc.want) || (tc.code == 0 && msg != "") ||
+			(tc.code != 0 && (out != "" || !strings.HasPrefix(msg, paths.Command+": "))) {
 			t.Fatal(tc.args, n, out, msg)
 		}
 		if len(f.Calls) != 0 {
@@ -149,7 +168,7 @@ func TestInitPreviewRefusesRedactedConfiguration(t *testing.T) {
 	name := "dev-sk-" + strings.Repeat("x", 16)
 	code, out, stderr := run(f, "init", "--print", "--developer", name)
 	if code != apperr.Invalid || out != "" ||
-		stderr != "pipal-root: Cannot print the starter configuration without redacting it.\n" {
+		stderr != paths.Command+": Cannot print the starter configuration without redacting it.\n" {
 		t.Fatalf("preview returned %d, stdout length %d, stderr %q", code, len(out), stderr)
 	}
 	if writes := f.Mutations(); len(writes) != 0 {

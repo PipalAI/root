@@ -35,6 +35,9 @@ func Main(extra ...func(Config) Component) {
 	os.Exit(cli.Run(os.Args[1:], system.New(), os.Stdin, os.Stdout, os.Stderr, extra...))
 }
 
+// CommandName returns the command name selected at build time for messages and installed units.
+func CommandName() string { return paths.Command }
+
 // Config names the Developer account and carries the CreateDeveloper opt-in.
 // PathBlock and Codex select workbench features. SSH, Firewall, Tuning, Tailscale
 // and DockerRootless select host features.

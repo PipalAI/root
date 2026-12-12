@@ -134,8 +134,8 @@ func loadConfig(s system.Facts, o options, probes bool) (config.Config, bool, er
 	}
 
 	path := cmp.Or(o.config, paths.Config)
-	const unreadable = "Cannot read the configuration. " +
-		"Run pipal-root init or choose a readable --config path."
+	unreadable := "Cannot read the configuration. " +
+		"Run " + paths.Command + " init or choose a readable --config path."
 	trusted := false
 	if mutation || probes {
 		exe, exeErr := trust.Running(s)

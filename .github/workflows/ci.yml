@@ -49,6 +49,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      - run: go test -ldflags '-X github.com/PipalAI/pipal-root/internal/paths.Command=ops-root' ./internal/cli
 
   build:
     runs-on: ubuntu-latest
@@ -78,9 +79,20 @@ jobs:
         with:
           go-version-file: examples/webapp/go.mod
       - working-directory: examples/webapp
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
         run: |
-          go vet ./... && go test ./...
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/webapp-root" .
+          go vet ./...
+          go test ./...
+          go build -trimpath -o "$RUNNER_TEMP/" .
+          "$RUNNER_TEMP/pipal-root" --help | grep -Fx 'Usage: pipal-root <command> [options]'
+          flags='-X github.com/PipalAI/pipal-root/internal/paths.Command=webapp-root'
+          go test -ldflags "$flags" ./...
+          go build -trimpath -ldflags "$flags" -o "$RUNNER_TEMP/webapp-root" .
+          ln -s webapp-root "$RUNNER_TEMP/webapp-alias"
+          "$RUNNER_TEMP/webapp-alias" --help | grep -Fx 'Usage: webapp-root <command> [options]'
 
   shellcheck:
     runs-on: ubuntu-24.04

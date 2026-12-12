@@ -102,7 +102,7 @@ func TestScriptRegistration(t *testing.T) {
 		}
 	}
 	out, diag := scriptCLI(t, f, component(s), 0, "run", "--help")
-	if out != "" || !strings.Contains(diag, "COMPONENT/NAME") {
+	if out != "" || !strings.HasPrefix(diag, "Usage: "+root.CommandName()+" run COMPONENT/NAME ") {
 		t.Fatal(out, diag)
 	}
 	for _, change := range []func(*root.Script){

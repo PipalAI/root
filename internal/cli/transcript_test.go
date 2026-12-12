@@ -88,7 +88,7 @@ func TestFreshCloudTranscript(t *testing.T) {
 		exit int
 		want string
 	}{
-		{[]string{"init", "--developer", "dev"}, 0, freshInit},
+		{[]string{"init", "--developer", "dev"}, 0, strings.Replace(freshInit, "Review pipal-root plan", "Review "+paths.Command+" plan", 1)},
 		{[]string{"plan"}, 0, freshPlan},
 		{[]string{"plan", "--exit-code"}, 10, freshPlan},
 		{[]string{"doctor"}, 0, freshDoctor},

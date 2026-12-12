@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/PipalAI/pipal-root/internal/output"
+	"github.com/PipalAI/pipal-root/internal/paths"
 	"github.com/PipalAI/pipal-root/internal/system"
 )
 
@@ -20,7 +21,7 @@ func confirm(
 	// IsTerminal accepts a writer. A terminal input file implements both stream interfaces.
 	input, ok := in.(io.Writer)
 	if !ok || !s.IsTerminal(input) || !s.IsTerminal(out) {
-		return errors.New("confirmation requires a terminal. Review pipal-root plan, " +
+		return errors.New("confirmation requires a terminal. Review " + paths.Command + " plan, " +
 			"then run apply --yes")
 	}
 	if err := w.Prompt("Apply these changes? [y/N]"); err != nil {

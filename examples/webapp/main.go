@@ -1,4 +1,4 @@
-// Command webapp-root adds a web application component to the stock Pipal Root CLI.
+// Command pipal-root adds a web application component to the stock Pipal Root CLI.
 // It demonstrates developer setup, a named operation, health checks and systemd units.
 package main
 
@@ -26,7 +26,7 @@ func webapp(cfg root.Config) root.Component {
 	helper := "#!/bin/sh\n/usr/bin/gnutest -f /etc/webapp.conf || exit 1\n"
 	echoProgram := "/usr/bin/cat"
 	if exampleRevision == "v2" {
-		helper += "exec /usr/bin/gnutest -x /usr/local/bin/webapp-root\n"
+		helper += "exec /usr/bin/gnutest -x /usr/local/bin/" + root.CommandName() + "\n"
 		echoProgram = "/usr/bin/gnucat"
 	}
 	return root.Component{
@@ -68,7 +68,7 @@ func webapp(cfg root.Config) root.Component {
 				As:      "root",
 				Timeout: time.Minute,
 				Summary: "Check " + secretName + " metadata " +
-					"(store it with webapp-root secret " + secretName + ")",
+					"(store it with " + root.CommandName() + " secret " + secretName + ")",
 				Body: secretReadyProbe(),
 			},
 			root.OwnedFile(unitPath, serviceUnit, 0644, []string{"systemctl", "daemon-reload"}),
@@ -92,13 +92,13 @@ test "$metadata" = '600:0:0:1'
 `
 }
 
-const serviceUnit = `[Unit]
+var serviceUnit = `[Unit]
 Description=Run the Build on Root echo operation
 
 [Service]
 Type=oneshot
 StandardInput=null
-ExecStart=/usr/local/bin/webapp-root run webapp/echo --allow-experimental-platform
+ExecStart=/usr/local/bin/` + root.CommandName() + ` run webapp/echo --allow-experimental-platform
 `
 
 const timerUnit = `[Unit]

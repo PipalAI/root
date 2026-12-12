@@ -72,7 +72,7 @@ func TestDoctorConfigAtCommandBoundary(t *testing.T) {
 		{"bad content", []string{"--config", paths.Config}, func(f *systemtest.Fake) {
 			f.File(paths.Config, systemtest.Minimal+"unknown=true\n[agents]\nclaude_code=false\n", 0, 0644)
 		}, 1, []string{"fail", "machine.unknown", "agents.claude_code", "Reboot"}},
-		{"implicit default absent", nil, func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 0, []string{"skip", "pipal-root init", "Reboot"}},
+		{"implicit default absent", nil, func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 0, []string{"skip", paths.Command + " init", "Reboot"}},
 		{"explicit default absent", []string{"--config=" + paths.Config}, func(f *systemtest.Fake) { delete(f.Nodes, paths.Config) }, 2, []string{"--config"}},
 		{"explicit unreadable", []string{"--config", paths.Config}, func(f *systemtest.Fake) { f.Errors["ReadFile "+paths.Config] = fs.ErrPermission }, 2, []string{"--config"}},
 	} {
@@ -120,6 +120,9 @@ func TestPlatformAndInputFailuresBeforeWrites(t *testing.T) {
 				f.File(paths.Config, "schema_version = false\n", 0, 0644)
 			}
 			code, out, msg := run(f, name, "--config", paths.Config)
+			if src == "absent" && !strings.Contains(msg, "Run "+paths.Command+" init") {
+				t.Fatal(name, msg)
+			}
 			if code != 2 || msg == "" || len(f.Mutations()) != 0 {
 				t.Fatal(name, src, code, out, msg, f.Mutations())
 			}
@@ -154,7 +157,7 @@ func TestApplyConfirmationAndLock(t *testing.T) {
 		name, answer, detail string
 		tty                  bool
 	}{
-		{"piped yes", "yes\n", "--yes", false},
+		{"piped yes", "yes\n", "Review " + paths.Command + " plan, then run apply --yes", false},
 		{"terminal declines", "no\n", "declined", true},
 		{"terminal EOF", "", "declined", true},
 	} {

@@ -126,7 +126,7 @@ func TestWebappLifecycle(t *testing.T) {
 		f.Nodes[gitHead] == nil || gitRuns != 1 || echoRuns != 0 || reloads != 2 || syntaxChecks != 1 {
 		t.Fatal("apply without a secret did not converge the unguarded resources")
 	}
-	const command = "ExecStart=/usr/local/bin/webapp-root run webapp/echo --allow-experimental-platform"
+	command := "ExecStart=/usr/local/bin/" + root.CommandName() + " run webapp/echo --allow-experimental-platform"
 	if unit := f.Nodes[unitPath]; unit == nil || !strings.Contains(unit.Data, command) ||
 		!strings.Contains(unit.Data, "StandardInput=null") {
 		t.Fatal("unit was not published with the fixed operation and closed stdin")
@@ -136,7 +136,7 @@ func TestWebappLifecycle(t *testing.T) {
 	}
 	run(0, "plan", "--exit-code")
 	requireInOrder(t, run(10, "status", "--exit-code"), "webapp/echo", "last=never",
-		"webapp/health", "check=healthy", "webapp/secret-ready", "webapp-root secret "+secretName, "check=unhealthy")
+		"webapp/health", "check=healthy", "webapp/secret-ready", root.CommandName()+" secret "+secretName, "check=unhealthy")
 	run(0, "secret", secretName)
 	if node := f.Nodes[secret]; node == nil || node.Mode != 0600 || node.Data != value || !node.RootOwnedFile() {
 		t.Fatal("secret publication failed")
@@ -169,7 +169,7 @@ func TestWebappLifecycle(t *testing.T) {
 	requireInOrder(t, run(10, "status", "--exit-code"), "webapp/echo", "exit=1")
 	run(0, "apply", "--yes")
 	if helper, echo := f.Nodes[helperPath].Data, f.Nodes[echoAction].Data; helper == v1Helper ||
-		!strings.Contains(helper, "gnutest -x /usr/local/bin/webapp-root") || echo == v1Echo ||
+		!strings.Contains(helper, "gnutest -x /usr/local/bin/"+root.CommandName()) || echo == v1Echo ||
 		!strings.Contains(echo, "exec /usr/bin/gnucat") || syntaxChecks != 2 || echoRuns != 2 {
 		t.Fatal("apply did not repair both v2 files and check the helper without running echo")
 	}

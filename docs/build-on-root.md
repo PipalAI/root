@@ -7,15 +7,29 @@ Build on Root lets a separate Go module add components to Pipal Root. The module
 1. Create a module. Until Root has a public release, point the module at a checkout.
 
    ```sh
-   go mod init example.com/webapp-root
+   go mod init example.com/webapp/pipal-root
    go mod edit -require=github.com/PipalAI/pipal-root@v0.0.0 -replace=github.com/PipalAI/pipal-root=../pipal-root
-   go mod tidy
    ```
 
-2. Call `root.Main(webapp)`, where `webapp` is a `func(root.Config) root.Component`. Give each component a stable, unique name. Use the constructors below or implement `ID`, `Inspect` and `Apply`. Inspect live state using `Facts` and declare the exact command vectors the resource needs.
+2. Call `root.Main(webapp)`, where `webapp` is a `func(root.Config) root.Component`. Give each component a stable, unique name. Use the constructors below or implement `ID`, `Inspect` and `Apply`. Inspect live state using `Facts` and declare the exact command vectors the resource needs. Run `go mod tidy` after adding your imports.
 3. Use `testsupport.Workbench()` to test an extension on a fake Ubuntu 26.04 host where the minimal configuration has no pending changes. Start with `testsupport.Ubuntu()` to supply your own package, launcher and home fixtures. Both provide `root` and `dev`. Script results with `Script`, `OnQuery`, `OnExecute` and `OnDevExecute`. Use `testsupport.Run` to exercise the CLI and check `Mutations()` after plan and status. [Example tests](../examples/webapp/lifecycle_test.go)
-4. Build with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o webapp-root .`. For arm64 use `GOARCH=arm64` and pass `--allow-experimental-platform` to the commands below.
-5. Copy the binary to the server, compare its SHA-256 with your build, and install it with `install -o root -g root -m 0755 webapp-root /usr/local/bin/webapp-root`. Run `webapp-root init` if you need a configuration. The custom binary shares the stock configuration, lock and logs.
+
+## Choose the command name
+
+The default command is `pipal-root`. In `examples/webapp`, the module path ends in `/pipal-root`, so `go build .` gives the executable that name. For an amd64 server, build from the module directory with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath .`. If your main package's import path ends in a different name, add `-o pipal-root` before the final dot.
+
+If the stock launcher already occupies `/usr/local/bin/pipal-root`, leave it in place. To keep the earlier example name `webapp-root` or install alongside the stock build, set both the output filename and the compiled command name. The walkthrough uses this build.
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o webapp-root \
+  -ldflags '-X github.com/PipalAI/pipal-root/internal/paths.Command=webapp-root' .
+```
+
+Use 1–63 lowercase ASCII letters, digits or hyphens, starting with a letter or digit. An invalid compiled name makes the CLI exit 2 before inspecting the host. Help, diagnostics and `root.CommandName()` use the compiled name even if you rename the file. The example uses it for the systemd unit, the helper and the secret hint. All builds share `/etc/pipal-root` and `/var/lib/pipal-root`, including secrets, the lock, logs, scripts and operation records.
+
+For arm64 use `GOARCH=arm64` and pass `--allow-experimental-platform` to the platform-gated commands below. Copy the binary to a root-only directory on the server and compare its SHA-256 with your build.
+
+Check the destination under `/usr/local/bin` before installing. If a file or link already occupies that path, stop and check what owns it. Choose another unused name for a separate installation. Install the verified binary as root:root `0755` at the selected path. For the walkthrough, check `webapp-root --help` and run `webapp-root init` if you need a configuration.
 
 ## Webapp walkthrough
 
@@ -46,6 +60,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | API | Contract |
 | --- | --- |
 | `Main(extra ...func(Config) Component)` | Runs the CLI with ordered extra factories. |
+| `CommandName() string` | Returns the compiled command name. Use it for generated instructions and absolute launcher paths in units. |
 | `Config`, `Resource` | Aliases for the config and resource types. |
 | `Component` | Name, ordered resources, optional `Query` and `Execute` predicates. |
 | `Facts`, `System`, `User`, `Result` | Host boundary and values. |
