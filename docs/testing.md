@@ -43,7 +43,7 @@ Verify an archive against a SHA-256 you trust, such as your own rebuild of the s
 
 ## Continuous integration
 
-CI checks `gofmt`, runs `go vet` for the host and for linux/amd64 and linux/arm64, runs `go test ./...` on Ubuntu and macOS, builds static Linux binaries for both architectures, vets, tests and builds `examples/webapp`, and runs ShellCheck on tracked shell scripts. It does not run integration tests, the release builder or a size count.
+CI checks `gofmt`, runs `go vet` for the host and for linux/amd64 and linux/arm64, runs `go test ./...` on Ubuntu and macOS, builds static Linux binaries for both architectures, vets, tests and builds `examples/webapp`, and runs ShellCheck 0.12.0 on tracked shell scripts. The workflow verifies the ShellCheck archive against a pinned SHA-256 before extraction. Use the same version locally to match CI on commands quoted for execution inside a guest. CI does not run integration tests, the release builder or a size count.
 
 Use the following command for the raw physical count, including new untracked Go files. It includes `root.go` and the release builder, and filters out Go tests, the examples module and the named test-helper directories. Report the raw count and identify each subtraction for the comparable product count. [Counting rule](../CONTRIBUTING.md#run-the-checks)
 
