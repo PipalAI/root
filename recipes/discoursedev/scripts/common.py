@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -ISB
-# Root embeds this prefix in both programs. Isolate imports and disable bytecode writes.
+# Root embeds this prefix in all three programs. Isolate imports and disable bytecode writes.
 import hashlib
 import os
 from pathlib import Path
@@ -78,6 +78,13 @@ def small_file(path):
     return data
 
 
+def numbers(version):
+    require(re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", version))
+    parts = tuple(map(int, version.split(".")))
+    require(".".join(map(str, parts)) == version)
+    return parts
+
+
 def selection(arch):
     if not regular(PIN):
         return FIRST, DIGESTS[arch], None
@@ -85,9 +92,8 @@ def selection(arch):
     # Extract only bounded fields, then require a byte-for-byte canonical file.
     text = data.decode("ascii")
     binary, checksum = re.findall(r'sha256:([0-9a-f]{64})', text)
-    version, = re.findall(r'version = "([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})"', text)
-    numbers = tuple(map(int, version.split(".")))
-    require(".".join(map(str, numbers)) == version and numbers >= tuple(map(int, FIRST.split("."))))
+    version, = re.findall(r'version = "([^"]+)"', text)
+    require(numbers(version) >= numbers(FIRST))
     require(version != FIRST or checksum == DIGESTS[arch])
     require(data == pin(version, arch, checksum, binary))
     return version, checksum, binary
@@ -117,9 +123,11 @@ def shim_ready():
 def check_config():
     # Accept the Workbench seed, including earlier numeric Node pins. Do not
     # evaluate arbitrary home configuration to see whether it overrides dv.
+    fragments = {}
     seed = CONFIG / "config.toml"
     if regular(seed):
-        require(re.fullmatch(rb'\[tools\]\nnode = "[0-9]+\.[0-9]+\.[0-9]+"\n', small_file(seed)))
+        fragments[seed] = small_file(seed)
+        require(re.fullmatch(rb'\[tools\]\nnode = "[0-9]+\.[0-9]+\.[0-9]+"\n', fragments[seed]))
     if directory(PIN.parent):
         seen = {"dv", "node", "nodejs"}
         for path in PIN.parent.iterdir():
@@ -130,9 +138,10 @@ def check_config():
                 continue
             # One simple numeric tool pin per fragment. No other tables,
             # templates, backend options or duplicate tool names.
+            fragments[path] = small_file(path)
             match = re.fullmatch(
                 rb'\[tools\]\n("?)([a-z][a-z0-9_-]*)\1[ \t]*=[ \t]*"[0-9]+\.[0-9]+\.[0-9]+"\n?',
-                small_file(path))
+                fragments[path])
             require(match)
             name = match[2].decode("ascii")
             if name == "golang":
@@ -144,6 +153,7 @@ def check_config():
     for name in (".tool-versions", ".miserc.toml", ".config/mise.toml", ".mise", "mise"):
         require(metadata(HOME / name) is None)
     require(not any(re.fullmatch(r"\.?mise(\..*)?\.toml", p.name) for p in HOME.iterdir()))
+    return fragments
 
 
 def pending():
@@ -151,6 +161,11 @@ def pending():
         return False
     require(regular(PIN) and small_file(PENDING) == small_file(PIN))
     return True
+
+
+def reviewed_mise(arch):
+    require(str(MISE.readlink()) == "/opt/pipal-root/mise-2026.12.6/mise"
+            and digest(MISE) == MISE_DIGESTS[arch])
 
 
 def inspect():
@@ -187,8 +202,7 @@ def inspect():
     resolved = not pending() and shim
     installed = regular(executable)
     if ready and not (installed and resolved):
-        require(str(MISE.readlink()) == "/opt/pipal-root/mise-2026.12.6/mise"
-                and digest(MISE) == MISE_DIGESTS[arch])
+        reviewed_mise(arch)
     if installed:
         require(digest(executable) == binary)
         verify(executable, version)

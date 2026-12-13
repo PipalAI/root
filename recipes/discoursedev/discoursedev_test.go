@@ -12,21 +12,35 @@ import (
 )
 
 const (
-	action = "/var/lib/pipal-root/scripts/discourse-dev/dv"
-	probe  = action + ".check"
+	action    = "/var/lib/pipal-root/scripts/discourse-dev/dv"
+	probe     = action + ".check"
+	updater   = "/var/lib/pipal-root/scripts/discourse-dev/update-dv"
+	operation = "discourse-dev/update-dv"
 )
 
 func TestCatalog(t *testing.T) {
 	c := Component(root.Config{})
 	if !reflect.DeepEqual(c, Component(root.Config{Developer: "dev-alt", DockerRootless: true})) ||
-		c.Name != "discourse-dev" || !slices.Equal(c.Requires, []string{"workbench"}) || len(c.Resources) != 1 {
+		c.Name != "discourse-dev" || !slices.Equal(c.Requires, []string{"workbench"}) || len(c.Resources) != 2 {
 		t.Fatal("unexpected component or configuration-dependent catalog")
 	}
 	s := c.Resources[0].(root.Script)
-	if s.ID() != "dv" || s.Kind != "setup" || s.As != "developer" || strings.Contains(s.Check, "def install(") {
+	if s.ID() != "dv" || s.Kind != "setup" || s.As != "developer" || strings.Contains(s.Check, "def mise(") || strings.Contains(s.Body, "def latest(") {
 		t.Fatal("expected a developer setup with a separate probe")
 	}
+	op := c.Resources[1].(root.Script)
+	if op.ID() != "update-dv" || op.As != "developer" || op.Kind != "operation" || op.Check != "" ||
+		!strings.Contains(op.Body, "def latest(") || strings.Contains(op.Body, "def setup(") {
+		t.Fatal("expected a separate developer operation")
+	}
 	run(t, testsupport.Workbench(), 0, "version")
+	for _, args := range [][]string{{"run", "--help"}, {"run", operation, "--help"}} {
+		f := testsupport.New()
+		out := run(t, f, 0, args...)
+		if !strings.HasSuffix(out, "Compiled operations\n  "+operation+" (developer, 5m0s)  "+op.Summary+"\n") || len(f.Calls) != 0 {
+			t.Fatal(out, f.Calls)
+		}
+	}
 }
 
 func run(t *testing.T, f *testsupport.Fake, want int, args ...string) string {
@@ -37,7 +51,7 @@ func run(t *testing.T, f *testsupport.Fake, want int, args ...string) string {
 	if code != want {
 		t.Fatalf("%v exit %d, want %d\n%s\n%s", args, code, want, out.String(), diag.String())
 	}
-	if args[0] != "apply" && len(f.Mutations()) != 0 {
+	if args[0] != "apply" && !slices.Equal(args, []string{"run", operation}) && len(f.Mutations()) != 0 {
 		t.Fatal(f.Mutations())
 	}
 	return out.String() + diag.String()
@@ -105,6 +119,13 @@ func TestAccountAndWorkbenchPending(t *testing.T) {
 	s := Component(root.Config{}).Resources[0].(root.Script)
 	f.File(action, s.Body, 0, 0755)
 	f.File(probe, s.Check, 0, 0755)
+	f.File(updater, Component(root.Config{}).Resources[1].(root.Script).Body, 0, 0755)
+	run(t, f, 1, "run", operation)
+	for _, c := range f.Calls {
+		if c.Method == "DevExecute" || c.Method == "Execute" {
+			t.Fatal("update launched without developer", c)
+		}
+	}
 	reports(t, f, 10, "pending  discourse-dev/dv")
 	for _, c := range f.Calls {
 		if c.Method == "ObserveScript" {
@@ -128,8 +149,16 @@ func TestAccountAndWorkbenchPending(t *testing.T) {
 		return root.Result{}, nil
 	}
 	run(t, f, 0, "apply", "--yes")
+	f.OnDevExecute = func(u root.User, args []string) (root.Result, error) {
+		if u != f.Accounts["dev-alt"] || !slices.Equal(args, []string{updater}) {
+			t.Fatal(u, args)
+		}
+		return root.Result{}, nil
+	}
+	applyCalls := f.Calls
+	run(t, f, 0, "run", operation)
 	var calls []string
-	for _, c := range f.Calls {
+	for _, c := range append(applyCalls, f.Calls...) {
 		if c.Method == "ObserveScript" || c.Method == "DevExecute" {
 			path := c.Args[len(c.Args)-1]
 			if !slices.Equal(c.Args, []string{"/usr/sbin/runuser", "-u", "dev-alt", "--",
@@ -141,7 +170,39 @@ func TestAccountAndWorkbenchPending(t *testing.T) {
 			calls = append(calls, path)
 		}
 	}
-	if !slices.Equal(calls, []string{probe, probe, action, probe}) {
+	if !slices.Equal(calls, []string{probe, probe, action, probe, updater}) {
 		t.Fatal(calls)
+	}
+}
+
+func TestExplicitUpdate(t *testing.T) {
+	f := testsupport.Workbench()
+	f.Script(root.Result{}, probe)
+	starts := 0
+	f.OnDevExecute = func(u root.User, args []string) (root.Result, error) {
+		if u.Name != "dev" || !slices.Equal(args, []string{updater}) {
+			t.Fatal(u, args)
+		}
+		starts++
+		if starts == 1 {
+			return root.Result{Code: 7}, nil
+		}
+		return root.Result{}, nil
+	}
+	run(t, f, 0, "apply", "--yes")
+	reports(t, f, 0, operation)
+	if starts != 0 {
+		t.Fatal("implicit update")
+	}
+	run(t, f, 7, "run", operation)
+	run(t, f, 0, "plan", "--exit-code")
+	run(t, f, 0, "apply", "--yes")
+	if out := run(t, f, 10, "status", "--exit-code"); !strings.Contains(out, "exit=7") || starts != 1 {
+		t.Fatal(out, starts)
+	}
+	run(t, f, 0, "run", operation)
+	reports(t, f, 0, "check=healthy")
+	if starts != 2 {
+		t.Fatal(starts)
 	}
 }

@@ -20,7 +20,49 @@ amd=b9825e6792ad90bda5573076581a6b39de658dac6dabd247530683a89546169e
 arm=ab4db24c163f217f890af046fc415cba56687c448c358a42d30fb04afff69bd4
 
 mkdir -p "$home" "${target%/*}" "${mise%/*}"
-for script in dv dv.check; do
+# Replace the transport, including the import, before running the operation.
+cat > "$tmp/feed" <<'FEED'
+class HTTPSConnection:
+    def __init__(self, host, timeout):
+        assert host == "api.github.com" and timeout == 30
+
+    def request(self, method, path, headers):
+        assert (method, path) == ("GET", "/repos/discourse/dv/releases/latest")
+        assert headers == {"User-Agent": "pipal-root"}
+        with (Path(os.environ["FIXTURE"]) / "calls").open("a") as log:
+            print("latest", file=log)
+
+    def getresponse(self):
+        self.status = 302 if os.environ["FAIL"] == "redirect" else 200
+        return self
+
+    def read(self, limit):
+        assert limit == (2 << 20) + 1
+        fail, version, arch = map(os.environ.get, ("FAIL", "VERSION", "ARCH"))
+        name = f"dv_{version}_linux_{arch}.tar.gz"
+        asset = dict(name=name, state="uploaded", digest="sha256:" + os.environ["SHA"],
+                     browser_download_url=f"https://github.com/discourse/dv/releases/download/v{version}/{name}")
+        release = dict(tag_name="v" + version, draft=False, prerelease=False, assets=[asset])
+        if fail == "oversized": return b" " * limit
+        if fail == "invalid": return b"{"
+        if fail == "tag": release["tag_name"] = version
+        if fail in ("draft", "prerelease"): release[fail] = True
+        if fail == "flags": del release["draft"]
+        if fail == "duplicate": release["assets"].append(asset)
+        if fail == "platform": asset["name"] = name.replace(arch, "other")
+        if fail == "state": asset["state"] = "new"
+        if fail == "url": asset["browser_download_url"] += "?other"
+        if fail == "digest": del asset["digest"]
+        if fail == "algorithm": asset["digest"] = "sha512:" + os.environ["SHA"]
+        return json.dumps(release).encode()
+
+    def close(self):
+        pass
+FEED
+
+for script in dv dv.check update-dv; do
+    sources=(scripts/common.py)
+    if [[ $script != dv.check ]]; then sources+=(scripts/action.py); fi
     # Use only fixture paths and verifier bytes. Simulate an abrupt stop
     # immediately after a successful rename, without Python cleanup.
     sed -e 's@Path("/usr/local/bin/mise")@Path(os.environ["FIXTURE"]) / "usr/local/bin/mise"@' \
@@ -29,7 +71,12 @@ for script in dv dv.check; do
         -e '/if rename(-100/i\    if os.environ["FAIL"] == "occupy" and target == PIN: target.write_bytes(b"occupied")' \
         -e '/raise OSError(ctypes.get_errno()/a\    if os.environ["STOP"] == target.name: os._exit(137)' \
         -e 's@os.uname().machine@os.environ["MACHINE"]@' \
-        scripts/common.py "scripts/$script" > "$tmp/$script"
+        -e "/^from http.client import HTTPSConnection$/r $tmp/feed" \
+        -e '/^from http.client import HTTPSConnection$/d' \
+        -e '/os.replace(candidate, PIN)/i\        if os.environ["STOP"] == "before": os._exit(137)' \
+        -e '/os.replace(candidate, PIN)/a\        if os.environ["STOP"] == "after": os._exit(137)' \
+        "${sources[@]}" "scripts/$script" > "$tmp/$script"
+    if grep -q 'http.client' "$tmp/$script"; then exit 1; fi
     grep -Fxq 'MISE = Path(os.environ["FIXTURE"]) / "usr/local/bin/mise"' "$tmp/$script"
     chmod 700 "$tmp/$script"
 done
@@ -41,7 +88,10 @@ set -eu
 [[ $0 == */installs/github-discourse-dv/*/dv ]]
 printf 'version %s\n' "$0" >> "$FIXTURE/calls"
 printf 'diagnostic\n' >&2
+dir=${0%/*}
+VERSION=${dir##*/}
 case $FAIL in
+    bad-version) if [[ $VERSION == 1.0.117 ]]; then VERSION=1.0.116; fi ;;
     child) exit 1 ;;
     extra) printf 'unexpected line\n' ;;
     wrong) VERSION=${VERSION}0 ;;
@@ -53,7 +103,35 @@ cat > "$target" <<'FAKE'
 set -eu
 printf 'mise %s\n' "$*" >> "$FIXTURE/calls"
 printf 'diagnostic\n' >&2
-[[ $PWD == "$HOME" && $USER == dev-alt && $MISE_AUTO_INSTALL == 0 && $MISE_NO_HOOKS == 1 ]]
+[[ $PWD == "$HOME" && $USER == dev-alt && $MISE_AUTO_INSTALL == 0 && $MISE_NO_HOOKS == 1 && $MISE_SELF_UPDATE_AUTO == 0 ]]
+if [[ $1 != --no-config ]]; then
+    live=$PIN
+    if [[ -n ${XDG_CONFIG_HOME:-} ]]; then
+        PIN="$XDG_CONFIG_HOME/mise/conf.d/dv.toml"
+        [[ $PIN != "$live" && $MISE_OFFLINE == 1 ]]
+        for fragment in "$HOME/.config/mise/config.toml" "$HOME/.config/mise/conf.d/"*.toml; do
+            if [[ -f $fragment && $fragment != "$live" ]]; then
+                cmp "$fragment" "$XDG_CONFIG_HOME/${fragment#"$HOME/.config/"}"
+            fi
+        done
+        grep -Fxq "version = \"$VERSION\"" "$PIN"
+        if grep -Fxq "version = \"$VERSION\"" "$live"; then exit 1; fi
+        printf 'candidate %s\n' "$1" >> "$FIXTURE/calls"
+        if [[ $FAIL == candidate-query ]]; then exit 1; fi
+        if [[ $FAIL == candidate-source ]]; then FAIL=override; fi
+        if [[ $FAIL == candidate-which ]]; then FAIL=which; fi
+        if [[ $1 == which ]]; then
+            case $FAIL in
+                shadow) touch "$HOME/.local/bin/dv" ;;
+                replace) cp "$live" "$live.new"; mv "$live.new" "$live" ;;
+                edit) printf 'foreign\n' > "$live" ;;
+                staged-edit) printf 'foreign\n' > "$PIN" ;;
+                change) printf 'foreign\n' > "$HOME/.local/share/mise/installs/github-discourse-dv/$VERSION/dv" ;;
+            esac
+        fi
+    fi
+    VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$PIN")
+fi
 case "$1" in
     --no-config)
         [[ $HOME == "$FIXTURE/home/dev-alt/.local/share/mise/"* && $MISE_DATA_DIR == "$HOME/.local/share/mise" ]]
@@ -62,6 +140,7 @@ case "$1" in
         mkdir -p "$dir/$VERSION"
         [[ $FAIL != checksum ]] || exit 1
         cp "$FIXTURE/binary" "$dir/$VERSION/dv"
+        if [[ $VERSION == 1.0.117 ]]; then printf '# new binary\n' >> "$dir/$VERSION/dv"; fi
         touch "$dir/.mise.backend.toml" "$dir/$VERSION/LICENSE" "$dir/$VERSION/README.md"
         if [[ $FAIL == race ]]; then printf 'foreign\n' > "$PIN"; fi
         if [[ $FAIL == incomplete ]]; then rm "$dir/$VERSION/dv"; fi
@@ -292,3 +371,152 @@ machine=aarch64 arch=arm64 sha=$arm
 expect dv 0
 grep -Fxq "checksum = \"sha256:$arm\"" "$pin"
 expect dv.check 0
+
+# A new release for arm64. A stop after the rename leaves the complete new
+# selection and the previous executable. Retry checks the pin without installing.
+version=1.0.117
+sha=$(printf 'b%.0s' {1..64})
+stop=after expect update-dv 137
+grep -Fxq "asset_pattern = \"dv_${version}_linux_arm64.tar.gz\"" "$pin"
+grep -Fxq "checksum = \"sha256:$sha\"" "$pin"
+expect dv.check 0
+[[ $(cat "$tmp/calls") == "version $tool/$version/dv" && -x $exe ]]
+before=$(snapshot)
+expect update-dv 0
+[[ $(snapshot) == "$before" ]]
+if grep -q ' install ' "$tmp/calls"; then exit 1; fi
+
+# Back to the original amd64 installation, including the other tools' pins.
+mv "$home" "$tmp/arm"
+mv "$tmp/first" "$home"
+cp "$tmp/good" "$pin"
+unset machine arch
+next="$tool/$version"
+no_download() {
+    expect update-dv 1
+    if grep -Eq '^(latest|mise .* install )' "$tmp/calls"; then exit 1; fi
+}
+expect dv.check 0
+ln -sfn "$other" "$mise"
+no_download
+if grep -q '^mise ' "$tmp/calls"; then exit 1; fi
+ln -sfn "$target" "$mise"
+expected_mise=wrong no_download
+if grep -q '^mise ' "$tmp/calls"; then exit 1; fi
+for fail in query override which wrong; do no_download; done
+unset fail
+cp "$pin" "$pending"
+no_download
+rm "$pending"
+mv "$exe" "$tmp/missing"
+no_download
+mv "$tmp/missing" "$exe"
+mv "$shim" "$tmp/missing"
+no_download
+mv "$tmp/missing" "$shim"
+ln -s "$exe" "$home/.local/bin/dv"
+no_download
+rm "$home/.local/bin/dv"
+printf '[hooks]\nenter = "false"\n' > "$fragment"
+no_download
+rm "$fragment"
+ln "$pin" "$tmp/hard"
+no_download
+rm "$tmp/hard"
+mv "$pin" "$tmp/missing"
+no_download
+mv "$tmp/missing" "$pin"
+
+# Only one fixed lookup. Reject conflicting, ambiguous or unverified releases.
+bad_release() {
+    expect update-dv 1
+    [[ $(grep -cx latest "$tmp/calls") == 1 ]]
+    if grep -q ' install ' "$tmp/calls"; then exit 1; fi
+}
+before=$(snapshot)
+for fail in redirect oversized invalid tag draft prerelease flags duplicate platform state url digest algorithm; do
+    bad_release
+done
+unset fail
+for bad in 1.0.9 1.0.116 1.00.117 1.0.117-rc1 1.0.117.0 1.0.1234567890; do
+    version=$bad bad_release
+done
+sha=bad bad_release
+sha=${sha%?}z bad_release
+[[ $(snapshot) == "$before" ]]
+
+# Keep the working installation through failed downloads and publication.
+old() {
+    cmp "$tmp/good" "$pin"
+    [[ -x $exe && ! -e $pending && $(pins) == "$saved" ]]
+    expect dv.check 0
+    [[ $(cat "$tmp/calls") == "version $exe" ]]
+}
+for fail in checksum incomplete bad-version; do
+    expect update-dv 1
+    [[ $(grep -c ' install ' "$tmp/calls") == 1 && ! -e $next ]]
+    old
+done
+unset fail
+ln -s "$tool/1.0.116" "$next"
+expect update-dv 1
+[[ -L $next ]]
+rm "$next"
+mkdir "$next"
+touch "$next/foreign"
+expect update-dv 1
+[[ -f $next/foreign && ! -e $next/dv ]]
+rm "$next/foreign"
+rmdir "$next"
+fail=race expect update-dv 1
+[[ $(cat "$pin") == foreign && ! -e $next ]]
+cp "$tmp/good" "$pin"
+stop=$version expect update-dv 137
+[[ -x $next/dv ]]
+old
+for fail in candidate-query candidate-source candidate-which staged-edit; do
+    expect update-dv 1
+    grep -Fxq 'candidate ls' "$tmp/calls"
+    old
+done
+unset fail
+fail=shadow expect update-dv 1
+rm "$home/.local/bin/dv"
+old
+fail=edit expect update-dv 1
+[[ $(cat "$pin") == foreign ]]
+cp "$tmp/good" "$pin"
+fail=replace expect update-dv 1
+old
+cp "$next/dv" "$tmp/verified"
+fail=change expect update-dv 1
+expect update-dv 1
+[[ $(cat "$next/dv") == foreign ]]
+if grep -Fq "version $next/dv" "$tmp/calls"; then exit 1; fi
+cp "$tmp/verified" "$next/dv"
+stop=before expect update-dv 137
+old
+original=$(stat -c %i "$pin")
+expect update-dv 0
+[[ $(stat -c %i "$pin") != "$original" && $(stat -c '%a %h' "$pin") == '600 1' ]]
+[[ $(grep -cx latest "$tmp/calls") == 1 && $(grep -c ' install ' "$tmp/calls") == 1 ]]
+grep -Fxq 'candidate which' "$tmp/calls"
+grep -Fxq "version $next/dv" "$tmp/calls"
+hash=$(sha256sum "$next/dv")
+grep -Fxq "# dv sha256:${hash%% *}" "$pin"
+grep -Fxq "checksum = \"sha256:$sha\"" "$pin"
+expect dv.check 0
+[[ $(cat "$tmp/calls") == "version $next/dv" && -x $exe && $(pins) == "$saved" ]]
+sha=$amd bad_release
+version=1.0.116 sha=$amd bad_release
+
+# Setup repairs the updated selection without contacting the release feed.
+cp "$pin" "$tmp/updated"
+rm "$next/dv"
+expect dv.check 1
+no_download
+expect dv 0
+cmp "$tmp/updated" "$pin"
+cmp "$tmp/verified" "$next/dv"
+expect dv.check 0
+[[ $(cat "$tmp/calls") == "version $next/dv" && -x $exe && $(pins) == "$saved" ]]
