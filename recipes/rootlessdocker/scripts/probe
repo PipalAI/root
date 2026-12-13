@@ -20,7 +20,7 @@ allocations() {
             hi[NR] = end
             count += $3
         }
-        END { print !bad && count >= 65536 ? "ok" : "short" }
+        END { print (!bad && count >= 65536 ? "ok" : "short") }
     ' "$1") || exit 2
     [[ $result == ok ]] || exit 3
 }
