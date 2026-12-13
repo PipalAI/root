@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -76,11 +77,45 @@ func boundaryViolations(file *ast.File, cli bool) []string {
 	return denied
 }
 
+const modulePath = "github.com/PipalAI/pipal-root"
+
+// Check the stock binary's full dependency graph, including internal/system
+// and packages outside the source scan. Only direct recipe imports are restricted.
+func checkStockDependencies(t *testing.T) map[string]bool {
+	t.Helper()
+	cmd := exec.Command("go", "list", "-deps", "-mod=readonly", "-buildvcs=false", "-f", "{{.Standard}} {{.ImportPath}}", "std", "./cmd/pipal-root")
+	cmd.Dir = "../.."
+	cmd.Env = append(cmd.Environ(), "CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list: %v\n%s", err, out)
+	}
+	std := map[string]bool{}
+	sawRoot := false
+	for line := range strings.Lines(string(out)) {
+		standard, path, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if standard == "true" {
+			std[path] = true
+		}
+		if path == modulePath {
+			sawRoot = true
+		}
+		if path == modulePath+"/recipes" || strings.HasPrefix(path, modulePath+"/recipes/") {
+			t.Errorf("stock binary depends on %s", path)
+		}
+	}
+	if !sawRoot {
+		t.Fatal("stock dependency scan skipped the root package")
+	}
+	return std
+}
+
 func TestOnlySystemAccessesHost(t *testing.T) {
 	root := filepath.Join("..", "..")
+	std := checkStockDependencies(t)
 	scanned := map[string]bool{}
 	// "." is the module-root package only. packaging/ is the release builder, not part of the product binary.
-	for _, tree := range []string{".", "cmd", "internal", "testsupport"} {
+	for _, tree := range []string{".", "cmd", "internal", "recipes", "testsupport"} {
 		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, e fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -96,6 +131,14 @@ func TestOnlySystemAccessesHost(t *testing.T) {
 				return err
 			}
 			scanned[filepath.ToSlash(path)] = true
+			if tree == "recipes" {
+				for _, imp := range file.Imports {
+					p, _ := strconv.Unquote(imp.Path.Value)
+					if !std[p] && p != modulePath && !(strings.HasSuffix(path, "_test.go") && p == modulePath+"/testsupport") {
+						t.Errorf("%s imports %s outside the recipe API", path, p)
+					}
+				}
+			}
 			cli := filepath.Dir(path) == filepath.Join(root, "internal", "cli") || tree == "cmd" || tree == "."
 			for _, use := range boundaryViolations(file, cli) {
 				t.Errorf("%s crosses the system boundary: %s", path, use)
@@ -106,7 +149,7 @@ func TestOnlySystemAccessesHost(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, want := range []string{"../../root.go", "../../testsupport/fake.go", "../../cmd/pipal-root/main.go"} {
+	for _, want := range []string{"../../root.go", "../../testsupport/fake.go", "../../cmd/pipal-root/main.go", "../../recipes/usermanager/usermanager.go"} {
 		if !scanned[want] {
 			t.Errorf("boundary scan skipped %s", want)
 		}

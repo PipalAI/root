@@ -1,0 +1,79 @@
+// Package usermanager keeps the developer's systemd user manager running between logins.
+package usermanager
+
+import (
+	_ "embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PipalAI/pipal-root"
+)
+
+//go:embed scripts/enable
+var enable string
+
+//go:embed scripts/enable.check
+var check string
+
+// Component enables linger and starts the local developer's user manager.
+func Component(cfg root.Config) root.Component {
+	setup := root.Script{
+		Name: "enable", Kind: "setup", As: "root", Timeout: time.Minute,
+		Summary: "Enable linger and start the developer's systemd user manager",
+		Body:    enable, Check: check,
+	}
+	return root.Component{
+		Name:     "user-manager",
+		Requires: []string{"account"},
+		Resources: []root.Resource{root.Unless(setup, func(f root.Facts) (string, error) {
+			return "", inspect(f, cfg)
+		})},
+	}
+}
+
+func inspect(f root.Facts, cfg root.Config) error {
+	// A failed test -f alone cannot distinguish absence from a bad marker.
+	marker, err := f.Lstat("/var/lib/systemd/linger/" + cfg.Developer)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("cannot inspect linger marker: %w", err)
+	}
+	if err == nil && !marker.Mode.IsRegular() {
+		return errors.New("linger marker must be a regular file")
+	}
+
+	// The probe reads the local file. Root looks up the name through NSS
+	// and logind resolves the numeric UID back to a name.
+	data, err := f.ReadFile("/etc/passwd")
+	if err != nil {
+		return fmt.Errorf("cannot read local accounts: %w", err)
+	}
+	var local []string
+	for line := range strings.Lines(string(data)) {
+		if strings.HasPrefix(line, cfg.Developer+":") {
+			if local != nil {
+				return errors.New("ambiguous local developer account")
+			}
+			local = strings.Split(line, ":")
+		}
+	}
+	user, err := f.LookupUser(cfg.Developer)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) && cfg.CreateDeveloper && local == nil {
+			return nil
+		}
+		return fmt.Errorf("cannot resolve developer account: %w", err)
+	}
+	if user.Name != cfg.Developer || user.UID < 1000 || user.UID == 65535 || user.UID >= 4294967295 ||
+		len(local) != 7 || local[2] != strconv.Itoa(user.UID) {
+		return errors.New("user manager requires a local developer with a matching, valid UID")
+	}
+	owner, err := f.LookupUID(user.UID)
+	if err != nil || owner.Name != user.Name || owner.UID != user.UID {
+		return errors.New("developer UID does not resolve back to the configured account")
+	}
+	return nil
+}

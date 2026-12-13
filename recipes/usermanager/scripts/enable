@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+[[ -n ${PIPAL_ROOT_DEVELOPER:-} ]] || exit 2
+record=$(grep "^$PIPAL_ROOT_DEVELOPER:" /etc/passwd)
+[[ $record =~ ^"$PIPAL_ROOT_DEVELOPER":[^:]*:([1-9][0-9]{3,9}):[0-9]+:[^:]*:[^:]*:[^:]*$ ]] || exit 2
+uid=${BASH_REMATCH[1]}
+(( uid != 65535 && uid < 4294967295 )) || exit 2
+
+# Stock provisioning can seed the marker without starting the manager.
+gnutest -f "/var/lib/systemd/linger/$PIPAL_ROOT_DEVELOPER" || {
+    [[ $? == 1 ]] || exit 2
+    loginctl --no-ask-password enable-linger "$uid"
+}
+systemctl --no-ask-password start "user@$uid.service"
