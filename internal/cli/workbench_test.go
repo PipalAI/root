@@ -353,7 +353,7 @@ func TestVendorNextSteps(t *testing.T) {
 	f.VendorHost()
 	f.File(paths.Config, strings.Replace(vendorConfig, "[baseline]\n", "[baseline]\nssh=true\n", 1), 0, 0644)
 	code, out, msg := run(f, "apply", "--yes")
-	if code != 0 || msg != "" || !strings.Contains(out, "  Set up rootless Docker with dockerd-rootless-setuptool.sh install.\nNext steps in the root session\n"+
+	if code != 0 || msg != "" || !strings.Contains(out, "  If rootless Docker is not already configured, run dockerd-rootless-setuptool.sh install.\nNext steps in the root session\n"+
 		"  Test a new SSH login from a second terminal before you close this session.\n"+
 		"  Connect this machine with tailscale up --accept-dns=false --accept-routes=false --ssh=false.") {
 		t.Fatal(code, out, msg)
@@ -365,6 +365,18 @@ func TestVendorNextSteps(t *testing.T) {
 	}
 	if code, out, msg = run(f, "status", "--exit-code"); code != 0 || !strings.Contains(out, "Nothing to change.") {
 		t.Fatal(code, out, msg)
+	}
+}
+
+func TestApplyWithoutDockerKeepsSSHReminder(t *testing.T) {
+	for _, args := range [][]string{{"apply", "--yes"}, {"apply", "--yes", "--compact"}} {
+		f := systemtest.Workbench()
+		f.File(paths.Config, systemtest.Minimal+"[baseline]\nssh=true\n[docker]\nrootless=false\n", 0, 0644)
+		code, out, msg := run(f, args...)
+		if code != 0 || msg != "" || strings.Contains(out, "dockerd-rootless-setuptool.sh") ||
+			!strings.HasSuffix(out, "Test a new SSH login from a second terminal before you close this session.\n") {
+			t.Fatalf("%v: exit %d\n%s%s", args, code, out, msg)
+		}
 	}
 }
 

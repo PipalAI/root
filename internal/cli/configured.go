@@ -99,7 +99,7 @@ func nextSteps(cfg config.Config) string {
 		steps += "\n  Sign in with codex login."
 	}
 	if cfg.DockerRootless {
-		steps += "\n  Set up rootless Docker with dockerd-rootless-setuptool.sh install."
+		steps += "\n  If rootless Docker is not already configured, run dockerd-rootless-setuptool.sh install."
 	}
 	if cfg.SSH || cfg.Tailscale {
 		steps += "\nNext steps in the root session"

@@ -62,6 +62,7 @@ The host baseline design is approved. The switches are implemented and unrelease
 
 | Decision | Status | Rationale |
 | --- | --- | --- |
+| Use conditional wording for the rootless Docker reminder | Adopted | 2026-12-13. The developer or a custom build may have completed setup already. The full apply report keeps the reminder tied to `docker.rootless` without probing the developer's Docker configuration. [Docker](baseline.md#docker) |
 | Tailscale is an opt-in switch | Owner | The owner approved installing it. `baseline.tailscale` adds the vendor's signed apt source with its key inline, installs the package and lets stable updates install automatically. Root never enrols the machine, and `init` writes the switch as false because enrolment needs the owner's account |
 | Include rootless Docker in the host baseline | Owner | The owner asked for Docker in the default setup. Root masks the system units before any Docker package exists, installs from the vendor's signed apt source, keeps the `docker` group empty and leaves the rootless setup to the developer |
 | Vendor apt sources replace the static Docker pins | Reviewed | The earlier proposal deferred Docker to static pins and a separate installer of about 210 lines. Masking first makes the vendor packages safe to install, needs no installer code, and lets apt verify every package against a key embedded in Root. Proven by hand on a provider server before approval |

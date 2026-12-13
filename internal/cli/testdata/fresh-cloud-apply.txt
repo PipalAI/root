@@ -30,6 +30,6 @@ Next steps for dev in the developer session
   Launch nvim once and let it finish installing plugins and parsers before you quit.
   Set your Git identity with git config --global --edit.
   Sign in with codex login.
-  Set up rootless Docker with dockerd-rootless-setuptool.sh install.
+  If rootless Docker is not already configured, run dockerd-rootless-setuptool.sh install.
 Next steps in the root session
   Test a new SSH login from a second terminal before you close this session.

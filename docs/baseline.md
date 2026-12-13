@@ -57,7 +57,8 @@ Docker runs rootless only. The vendor packages ship system units that would star
   3. Create `/etc/apt/sources.list.d/pipal-root-docker.sources` for `https://download.docker.com/linux/ubuntu`, suite `resolute`, component `stable`, with the vendor's key inline.
   4. Install `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`, `docker-compose-plugin`, `docker-ce-rootless-extras`, `uidmap` and `slirp4netns`.
   5. Create the empty file `/var/lib/systemd/linger/<developer>`, so the developer's services keep running after logout and start at boot.
-- **Report.** The developer finishes the setup in their own login: `dockerd-rootless-setuptool.sh install`. Root never runs it. The `docker` group stays empty. An existing account without a subordinate ID range needs one first; `useradd` adds it for new accounts. Docker packages are not added to automatic updates. CPU set and block I/O limits are not delegated to rootless containers, and Root does not change that.
+- **Report.** With `docker.rootless = true`, the full apply report reminds the developer to finish setup in their own login. If rootless Docker is not already configured, run `dockerd-rootless-setuptool.sh install`. The stock build neither checks the developer's rootless setup nor runs the installer. The compact report omits this reminder.
+- **Limits.** The `docker` group stays empty. An existing account without a subordinate ID range needs one first. `useradd` adds it for new accounts. Docker packages are not added to automatic updates. CPU set and block I/O limits are not delegated to rootless containers, and Root does not change that.
 
 ## Command vectors
 
