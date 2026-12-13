@@ -13,6 +13,26 @@ import (
 	"time"
 )
 
+func TestRootScriptChildEnvironment(t *testing.T) {
+	t.Setenv("PIPAL_ROOT_DEVELOPER", "caller")
+	ctx := context.WithValue(t.Context(), rootScriptDeveloperKey{}, "dev")
+	argv := []string{"/usr/bin/printenv", "PIPAL_ROOT_DEVELOPER"}
+	var out bytes.Buffer
+	action := run(ctx, argv, time.Second, nil, scriptForeground, &Streams{Out: &out})
+	if action.Code != 0 || out.String() != "dev\n" {
+		t.Fatalf("script exit %d, developer %q", action.Code, out.String())
+	}
+	probe := run(ctx, argv, time.Second, nil, scriptForeground, nil)
+	if probe.Code != 0 {
+		t.Fatal("missing variable in silent probe", probe)
+	}
+	// Even the same context cannot add the name to an ordinary command.
+	ordinary := run(ctx, argv, time.Second, nil, captureOutput, nil)
+	if ordinary.Code != 1 || ordinary.Out != "" {
+		t.Fatalf("ordinary exit %d, developer %q", ordinary.Code, ordinary.Out)
+	}
+}
+
 func TestNewResetsUmask(t *testing.T) {
 	previous := syscall.Umask(0077)
 	defer syscall.Umask(previous)

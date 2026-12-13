@@ -30,6 +30,23 @@ type ScriptBinder interface {
 	BindScript(path, developer string, timeout time.Duration, streams *Streams) ScriptCall
 }
 
+type rootScriptDeveloperKey struct{}
+
+// BindRootScript keeps the configured name local to the call. The empty identity
+// still requires root and skips the developer account lookup.
+func BindRootScript(b ScriptBinder, path, developer string, timeout time.Duration, streams *Streams) ScriptCall {
+	call := b.BindScript(path, "", timeout, streams)
+	return func(ctx context.Context) (int, error) {
+		return call(context.WithValue(ctx, rootScriptDeveloperKey{}, developer))
+	}
+}
+
+// RootScriptDeveloper returns the configured name during a root script call.
+func RootScriptDeveloper(ctx context.Context) string {
+	name, _ := ctx.Value(rootScriptDeveloperKey{}).(string)
+	return name
+}
+
 // BindIdentity captures a compiled path and resolves its account at each call.
 // An earlier resource may create the developer after the script is bound.
 func BindIdentity(f Facts, path, developer string, action bool,

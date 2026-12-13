@@ -20,13 +20,14 @@ func (f *Fake) BindScript(
 		if err := ctx.Err(); err != nil {
 			return 124, err
 		}
+		name := system.RootScriptDeveloper(ctx)
 		switch {
 		case streams == nil:
-			if err := f.record("ObserveScript", argv...); err != nil {
+			if err := f.recordCommand("ObserveScript", argv, name); err != nil {
 				return -1, err
 			}
 		case argv[0] == "/usr/sbin/runuser":
-			if err := f.record("DevExecute", argv...); err != nil {
+			if err := f.recordCommand("DevExecute", argv, name); err != nil {
 				return -1, err
 			}
 			if f.OnDevExecute != nil {
@@ -34,7 +35,7 @@ func (f *Fake) BindScript(
 				return r.Code, err
 			}
 		default:
-			r, err := f.Execute([]string{path}, timeout)
+			r, err := f.execute(argv, name)
 			return r.Code, err
 		}
 		return f.Query(path).Code, nil

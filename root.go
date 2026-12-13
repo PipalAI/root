@@ -70,6 +70,8 @@ type Resource = resources.Resource
 // supply one, and a check uses Body as its probe. Probes get closed stdin and
 // must run silently, exiting 0 for a satisfied check or 1 for an unmet condition.
 // Actions inherit the caller's stdin, stdout and stderr.
+// Root actions and probes receive machine.developer in PIPAL_ROOT_DEVELOPER
+// even before the account exists. Developer scripts use USER.
 type Script = resources.Script
 
 // EmbeddedText returns a reader for scripts and files compiled into a component.
@@ -90,6 +92,7 @@ func DeveloperOperation(name, summary string, timeout time.Duration, body string
 }
 
 // RootOperation declares a script that runs as root only on request.
+// Its body can read the configured developer name from PIPAL_ROOT_DEVELOPER.
 func RootOperation(name, summary string, timeout time.Duration, body string) Script {
 	return Script{Kind: "operation", As: "root", Name: name, Summary: summary, Timeout: timeout, Body: body}
 }

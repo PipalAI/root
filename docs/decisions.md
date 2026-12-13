@@ -50,6 +50,7 @@ The maintainer approved owned files, declared command vectors and secret storage
 
 | Decision | Status | Rationale |
 | --- | --- | --- |
+| Pass the configured developer name to root scripts | Adopted | 2026-12-13. A compiled action or probe that runs as root reads `machine.developer` from `PIPAL_ROOT_DEVELOPER`. The same body works across accounts and command names. The environment keeps the logged vector fixed and lets a probe run before account creation. [Compiled scripts](build-on-root.md#compiled-scripts) |
 | Retire fixed Go line caps and reserves | Owner | Require a named requirement for every non-test line. Estimate, measure and report each piece, excluding embedded seeds, pin data and test helpers. Explain variances greater than 20%. The maintainer rejects unnecessary code at any size. Estimate the update path separately. [Counting rule](../CONTRIBUTING.md#run-the-checks) |
 | Allow scripts declared in compiled extensions | Reviewed | Setup, operation and check declarations own fixed script files and use reviewed vectors. Checks are observational by author contract. Stock inspection retains its existing read-only boundary. [Build on Root](build-on-root.md#compiled-scripts) |
 | Dispatch named operations through the installed custom binary | Reviewed | An operator or timer calls `run COMPONENT/NAME`. It shares apply's lock and trust gates, passes the child raw streams and stores one last-attempt record. [Run command](cli.md#run) |

@@ -1,13 +1,136 @@
 package root_test
 
 import (
+	"bytes"
 	"embed"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PipalAI/pipal-root"
 	"github.com/PipalAI/pipal-root/testsupport"
 )
+
+func TestRootScriptDeveloper(t *testing.T) {
+	const path = "/var/lib/pipal-root/scripts/demo/prepare"
+	const body = "#!/bin/sh\nexit 0\n"
+	setup := root.Script{Kind: "setup", As: "root", Name: "prepare", Summary: "Prepare a fixture",
+		Body: body, Check: body, Timeout: time.Second}
+	demo := func(root.Config) root.Component {
+		return root.Component{Name: "demo", Resources: []root.Resource{
+			setup,
+			root.OwnedFile("/etc/demo.conf", "ok", 0644, []string{"/usr/bin/true"}),
+		}}
+	}
+	host := testsupport.Workbench()
+	host.Env["PIPAL_ROOT_DEVELOPER"] = "caller"
+	host.Script(root.Result{Code: 1}, path+".check")
+	host.OnExecute = func(argv []string) (root.Result, error) {
+		if slices.Equal(argv, []string{path}) {
+			host.Script(root.Result{}, path+".check")
+		}
+		return root.Result{}, nil
+	}
+	run := func(want int, args ...string) string {
+		t.Helper()
+		host.Calls = nil
+		var out, diag bytes.Buffer
+		if code := testsupport.Run(args, host, nil, &out, &diag, demo); code != want {
+			t.Fatalf("%v exited %d, want %d\n%s%s", args, code, want, &out, &diag)
+		}
+		if calls := host.Mutations(); len(calls) != 0 && (args[0] != "apply" || want != 0) {
+			t.Fatal(args, calls)
+		}
+		return out.String()
+	}
+
+	run(0, "apply", "--yes")
+	type call struct{ method, path, developer string }
+	var calls []call
+	var log string
+	for _, c := range host.Calls {
+		switch c.Method {
+		case "NewLog":
+			log = host.Nodes[c.Args[0]].Data
+		case "ObserveScript", "Execute":
+			if len(c.Args) != 1 {
+				t.Fatal(c)
+			}
+			calls = append(calls, call{c.Method, c.Args[0], c.ScriptDeveloper})
+		}
+	}
+	want := []call{
+		{"ObserveScript", path + ".check", "dev"},
+		{"Execute", path, "dev"},
+		{"ObserveScript", path + ".check", "dev"},
+		{"Execute", "/usr/bin/true", ""},
+	}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("calls %v, want %v", calls, want)
+	}
+	if !strings.Contains(log, `["`+path+`"]`) || !strings.Contains(log, `["`+path+`.check"]`) ||
+		strings.Contains(log, "PIPAL_ROOT_DEVELOPER") {
+		t.Fatal(log)
+	}
+
+	host.UID = 1000
+	run(1, "apply", "--yes")
+	for _, command := range []string{"plan", "status"} {
+		if report := run(0, command); !strings.Contains(report, "check=unavailable") {
+			t.Fatal(report)
+		}
+		for _, c := range host.Calls {
+			if c.Method == "ObserveScript" {
+				t.Fatal("root check ran as developer", c)
+			}
+		}
+	}
+
+	// The same compiled check can run before apply creates the new account.
+	host.UID = 0
+	const config = "schema_version=1\nmachine.developer='dev2'\nmachine.create_developer=true\n"
+	host.File("/etc/pipal-root/config.toml", config, 0, 0644)
+	for _, command := range []string{"plan", "status"} {
+		report := run(0, command)
+		var name string
+		for _, c := range host.Calls {
+			if c.Method == "ObserveScript" {
+				name = c.ScriptDeveloper
+			}
+		}
+		if name != "dev2" || !strings.Contains(report, "check=healthy") {
+			t.Fatal(name, report)
+		}
+	}
+}
+
+func TestDeveloperScriptEnvironment(t *testing.T) {
+	const path = "/var/lib/pipal-root/scripts/demo/report"
+	op := root.DeveloperOperation("report", "Report state", time.Second, "#!/bin/sh\nexit 0\n")
+	demo := func(root.Config) root.Component {
+		return root.Component{Name: "demo", Resources: []root.Resource{op}}
+	}
+	host := testsupport.Workbench()
+	host.File(path, op.Body, 0, 0755)
+	host.Script(root.Result{}, path)
+	var out, diag bytes.Buffer
+	if code := testsupport.Run([]string{"run", "demo/report"}, host, nil, &out, &diag, demo); code != 0 {
+		t.Fatal(code, diag.String())
+	}
+	want := []string{"/usr/sbin/runuser", "-u", "dev", "--", "/usr/bin/gnuenv", "-i", "-C", "/home/dev",
+		"PATH=/home/dev/.local/bin:/home/dev/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin",
+		"LANG=C.UTF-8", "LC_ALL=C.UTF-8", "HOME=/home/dev", "USER=dev", "XDG_RUNTIME_DIR=/run/user/1000", path}
+	for _, c := range host.Calls {
+		if c.Method == "DevExecute" {
+			if !slices.Equal(c.Args, want) || c.ScriptDeveloper != "" {
+				t.Fatal(c)
+			}
+			return
+		}
+	}
+	t.Fatal("developer script did not run")
+}
 
 //go:embed go.mod
 var files embed.FS

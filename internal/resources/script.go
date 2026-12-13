@@ -95,14 +95,17 @@ func BindScript(
 func (s Script) BindCalls(
 	b system.ScriptBinder, developer string, streams *system.Streams, action, probe bool,
 ) {
-	if s.As == "root" {
-		developer = ""
+	bind := func(path string, streams *system.Streams) system.ScriptCall {
+		if s.As == "root" {
+			return system.BindRootScript(b, path, developer, s.Timeout, streams)
+		}
+		return b.BindScript(path, developer, s.Timeout, streams)
 	}
 	if action {
-		s.action = b.BindScript(s.files[0].Path, developer, s.Timeout, streams)
+		s.action = bind(s.files[0].Path, streams)
 	}
 	if probe && (s.Check != "" || s.Kind == "check") {
-		s.probe = b.BindScript(s.files[len(s.files)-1].Path, developer, s.Timeout, nil)
+		s.probe = bind(s.files[len(s.files)-1].Path, nil)
 	}
 }
 

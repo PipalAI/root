@@ -124,6 +124,12 @@ Declare a `root.Script` in the component's ordered resources. Set `Kind` to `"se
 | Operation | Publish or repair bodies | Report optional live health and last attempt. An explicit run invokes the operation even when its check is healthy |
 | Check | Publish or repair the probe body | Report its live result when available. An unhealthy result does not schedule a repair |
 
+In actions and probes with `As: "root"`, read the developer name from `"$PIPAL_ROOT_DEVELOPER"`. Root always sets it to the required, nonempty `machine.developer`. The variable name stays the same even if you change the command name at build time. Scripts with `As: "developer"` use `"$USER"`.
+
+Root passes the name without looking up the account. If `machine.create_developer` is enabled, a probe can run before apply creates the account. Handle a missing account in the probe.
+
+In tests, inspect `ScriptDeveloper` on the fake host's `Execute` and `ObserveScript` calls. It holds the name for root scripts and is empty for other commands. The argument vector stays in `Args`.
+
 Check probes start with closed stdin. Keep them silent, noninteractive and observational, including their subprocesses. Exit 0 for healthy or satisfied, and 1 for a known unmet state. Unexpected exits and execution failures stop inspection. An unavailable developer cannot fall back to root. The framework tests its own routing and write boundary. The author tests what the check actually does. [Script safety](security.md#compiled-scripts)
 
 Apply owns publication. Scripts run only from an exact owned-file match under trusted parents. Keep each action's work in the foreground, wait for its subprocesses and report the final result from the direct child. Setup and operation actions inherit raw stdin, stdout and stderr. The author defines any input format and keeps secrets out of output. Only `run` reserves stdout for the action. Apply retains confirmation and progress output. Plan and status display one report line per declaration. A failed or incomplete operation remains visible in `status --exit-code` until a later success, independently of apply convergence. [Run command](cli.md#run)

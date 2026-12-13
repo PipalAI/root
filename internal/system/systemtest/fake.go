@@ -59,6 +59,8 @@ type Call struct {
 	Method string
 	// Args holds the command vector or identifying values such as a path.
 	Args []string
+	// ScriptDeveloper holds PIPAL_ROOT_DEVELOPER for root script actions and probes.
+	ScriptDeveloper string
 }
 
 var _ system.System = (*Fake)(nil)
@@ -197,7 +199,11 @@ func (f *Fake) Query(argv ...string) system.Result {
 
 // Execute records a root command, then uses OnExecute or its scripted result.
 func (f *Fake) Execute(argv []string, timeout time.Duration) (system.Result, error) {
-	if err := f.record("Execute", argv...); err != nil {
+	return f.execute(argv, "")
+}
+
+func (f *Fake) execute(argv []string, scriptDeveloper string) (system.Result, error) {
+	if err := f.recordCommand("Execute", argv, scriptDeveloper); err != nil {
 		return system.Result{Code: -1}, err
 	}
 	if f.OnExecute != nil {
@@ -213,7 +219,11 @@ func (f *Fake) Execute(argv []string, timeout time.Duration) (system.Result, err
 }
 
 func (f *Fake) record(method string, args ...string) error {
-	f.Calls = append(f.Calls, Call{method, slices.Clone(args)})
+	return f.recordCommand(method, args, "")
+}
+
+func (f *Fake) recordCommand(method string, args []string, scriptDeveloper string) error {
+	f.Calls = append(f.Calls, Call{Method: method, Args: slices.Clone(args), ScriptDeveloper: scriptDeveloper})
 	if len(args) > 0 {
 		if err := f.Errors[method+" "+args[0]]; err != nil {
 			return err

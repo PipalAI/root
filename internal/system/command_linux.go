@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -108,6 +109,9 @@ func run(
 	}
 	cmd.Dir = "/"
 	cmd.Env = commandEnv
+	if developer := RootScriptDeveloper(ctx); mode == scriptForeground && developer != "" {
+		cmd.Env = append(slices.Clip(commandEnv), "PIPAL_ROOT_DEVELOPER="+developer)
+	}
 	cmd.WaitDelay = time.Second
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)

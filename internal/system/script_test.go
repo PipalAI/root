@@ -50,6 +50,30 @@ func TestBoundProbeIdentityAndFixedPath(t *testing.T) {
 	}
 }
 
+func TestRootScriptIdentityWithoutDeveloperAccount(t *testing.T) {
+	f := systemtest.New()
+	const path = paths.Scripts + "/demo/prepare"
+	f.Script(root.Result{}, path)
+	for _, streams := range []*system.Streams{nil, {}} {
+		f.UID = 0
+		f.Calls = nil
+		call := system.BindRootScript(f, path, "dev", time.Second, streams)
+		if code, err := call(t.Context()); code != 0 || err != nil {
+			t.Fatal(code, err)
+		}
+		for _, c := range f.Calls {
+			if c.Method == "LookupUser" {
+				t.Fatal("root script looked up the developer", c)
+			}
+		}
+		f.UID = 1000
+		f.Calls = nil
+		if _, err := call(t.Context()); !errors.Is(err, system.ErrReadOnly) || len(f.Mutations()) != 0 {
+			t.Fatal(err, f.Calls)
+		}
+	}
+}
+
 type interruptProbeHost struct {
 	*systemtest.Fake
 	observed bool
