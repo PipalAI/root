@@ -22,7 +22,8 @@ done
 sed -e "s|PATH=/usr/bin:/bin|PATH=$bin|" -e "s|/usr/bin|$bin|g" \
     -e "s|/run/user/|$tmp/run/user/|g" -e "s|/etc/sub|$tmp/ids/sub|g" \
     -e 's/$EUID/1234/g; s/${GROUPS\[0\]}/2345/g' scripts/probe > "$tmp/check"
-if grep -Eq '/usr/bin|/etc/sub|PATH=/(bin|sbin)' "$tmp/check"; then exit 1; fi
+sed "s@/etc/sub@$tmp/ids/sub@g" "$tmp/check" scripts/setup > "$tmp/action"
+if grep -Eq '/usr/bin|/etc/sub|PATH=/(bin|sbin)' "$tmp/action"; then exit 1; fi
 cat >> "$tmp/check" <<'CHECK'
 if [[ $1 == preflight ]]; then
     preflight
@@ -42,14 +43,23 @@ case "$*" in
         exit "${bus_error:-0}" ;;
     '--user show --all --property=LoadState,FragmentPath,DropInPaths,TriggeredBy,NeedDaemonReload,UnitFileState,ActiveState,SubState docker.service')
         printf S >&3
+        if [[ -f $fixture_state ]]; then properties=$(<"$fixture_state"); fi
         printf '%s\n' "$properties"
         exit "${show_error:-0}" ;;
+    '--user show-environment')
+        printf E >&3
+        echo 'synthetic environment'
+        exit "${environment_error:-0}" ;;
+    '--user enable docker.service') printf A >&3; exec change enable ;;
+    '--user start docker.service') printf T >&3; exec change start ;;
     *) printf X >&3; exit 2 ;;
 esac
 FAKE
 cat > "$bin/docker" <<'FAKE'
 #!/bin/bash
 case "$*" in
+    "context create rootless --docker host=unix://$XDG_RUNTIME_DIR/docker.sock") printf N >&3; exec change create ;;
+    'context use rootless') printf U >&3; exec change select ;;
     'context inspect --format {{.Name}}|{{.Endpoints.docker.Host}}')
         printf C >&3
         if [[ -n $warning ]]; then printf 'synthetic warning\n' >&2; fi
@@ -78,12 +88,23 @@ socket() (
 # B = user bus, S = service, C = context, I = engine. Compare the exact
 # sequence separately from the two silent streams.
 expect() {
-    local code=0 trace
+    local code=0 trace script=check
+    if [[ $3 == action ]]; then script=action; fi
     trace=$(/usr/bin/env -i HOME="$home" USER=dev XDG_RUNTIME_DIR="$run" \
+        fixture_state="$tmp/state" meta="$meta" unit="$unit" config="$config" \
         PATH="$home/.local/bin:$bin" properties="$properties" "${@:4}" \
-        /bin/bash "$tmp/check" "$3" </dev/null 3>&1 >"$tmp/out" 2>"$tmp/err") || code=$?
-    if [[ $code != "$1" || $trace != "$2" || -s $tmp/out || -s $tmp/err ]]; then
-        printf 'fixture line %s failed (%s exit %s, expected %s)\n' "${BASH_LINENO[0]}" "$3" "$code" "$1" >&2
+        /bin/bash "$tmp/$script" "$3" </dev/null 3>&1 >"$tmp/out" 2>"$tmp/err") || code=$?
+    if [[ $code != "$1" || $trace != "$2" || -s $tmp/out ]]; then
+        printf 'fixture line %s failed (%s exit %s trace %s, expected %s %s)\n' "${BASH_LINENO[0]}" "$3" "$code" "$trace" "$1" "$2" >&2
+        exit 1
+    fi
+    if [[ $script == action && $1 != 0 ]]; then
+        if [[ $1 == 3 ]]; then
+            grep -q 'Manually allocate.*65,536.*UIDs and GIDs' "$tmp/err"
+        fi
+        [[ -s $tmp/err ]] || exit 1
+        if grep -q 'synthetic' "$tmp/err"; then exit 1; fi
+    elif [[ -s $tmp/err ]]; then
         exit 1
     fi
 }
@@ -96,9 +117,11 @@ NeedDaemonReload=no
 UnitFileState=
 ActiveState=inactive
 SubState=dead'
+missing=$properties
 for tool in newuidmap newgidmap docker dockerd-rootless.sh dockerd-rootless-setuptool.sh jq; do
     mv "$bin/$tool" "$tmp/held"
     expect 1 '' setup
+    expect 1 '' action
     mv "$tmp/held" "$bin/$tool"
 done
 expect 2 '' setup
@@ -110,6 +133,8 @@ for file in "$tmp/ids"/sub{uid,gid}; do
         'dev:1:65536' 'dev:4294967290:65536' $'dev:100000:40000\n1234:100001:40000'; do
         printf '%s\n' "$invalid" > "$file"
         expect 3 '' preflight
+        expect 3 '' action
+        [[ $(<"$file") == "$invalid" ]]
     done
     mv "$tmp/held" "$file"
 done
@@ -123,8 +148,10 @@ expect 2 '' preflight
 rm "$run/bus"
 socket bus
 expect 2 B setup bus_error=1
+expect 2 B action bus_error=1
 expect 2 B preflight bus=other.socket
 expect 2 BS setup show_error=1
+expect 2 BS action show_error=1
 expect 2 BS setup properties=
 expect 1 BS setup
 expect 0 'BS[missing,,missing]' preflight
@@ -169,6 +196,8 @@ NeedDaemonReload=no
 UnitFileState=disabled
 ActiveState=inactive
 SubState=dead"
+stopped=$properties
+cp "$unit" "$tmp/template"
 expect 0 'BS[stopped,disabled,missing]' preflight
 expect 1 BS setup
 mv "$unit" "$tmp/held"
@@ -180,6 +209,8 @@ expect 2 BS preflight
 rm "$unit"
 sed 's/Restart=always/Restart=no/' "$tmp/held" > "$unit"
 expect 2 BS preflight
+expect 2 BS action
+grep -q 'Restart=no' "$unit"
 mv "$tmp/held" "$unit"
 for conflict in "$properties"$'\nActiveState=inactive' "${properties/DropInPaths=/DropInPaths=override.conf}" \
     "${properties/TriggeredBy=/TriggeredBy=docker.socket}" "${properties/disabled/masked}" \
@@ -194,6 +225,8 @@ write_meta() {
 }
 write_meta unix:///var/run/docker.sock
 expect 2 '' preflight
+expect 2 '' action
+grep -q 'unix:///var/run/docker.sock' "$meta/meta.json"
 write_meta "unix://$run/docker.sock"
 expect 0 'BS[stopped,enabled,default]' preflight
 echo '{"auths":{},"currentContext":"default"}' > "$config"
@@ -204,6 +237,8 @@ for invalid in '{' '{}{}' '{"currentContext":"custom"}' '{"cliPluginsExtraDirs":
     '{"currentContext":"rootless","nested":[{"a":{"x":1},"a":{"y":1}}]}'; do
     echo "$invalid" > "$config"
     expect 2 '' preflight
+    expect 2 '' action
+    [[ $(<"$config") == "$invalid" ]]
 done
 echo '{"currentContext":"rootless"}' > "$config"
 cp "$meta/meta.json" "$tmp/original"
@@ -263,6 +298,7 @@ expect 1 BSC setup
 expect 0 'BSC[stopped,enabled,rootless]' preflight
 expect 2 BSC preflight context_error=1
 expect 2 BSC preflight warning=yes
+expect 2 BSC action warning=yes
 expect 2 BSC setup effective="other|unix://$run/docker.sock"
 expect 2 BSC setup effective='rootless|unix:///var/run/docker.sock'
 for override in DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_TLS_VERIFY XDG_CONFIG_HOME XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS; do
@@ -275,6 +311,7 @@ rm "$home/.local/bin/docker"
 
 socket docker.sock
 expect 2 BS setup
+expect 2 BS action
 properties=${properties/inactive/active}
 properties=${properties/dead/running}
 expect 2 B setup "extra=$run/docker.sock other.socket other.service"
@@ -320,3 +357,133 @@ expect 2 '' preflight
 mv "$other/nested/meta.json" "$other/meta.json"
 expect 2 '' preflight
 [[ ! -e $meta && ! -e $config ]]
+
+# Simulate each completed step on disk. Subsequent preflights and retries
+# must use that state. E = environment query, P = packaged installation,
+# A = enable, T = start, N = new context, U = use context.
+echo "$unrelated" > "$other/meta.json"
+printf '%s\n' "$stopped" > "$tmp/stopped"
+cat > "$bin/dockerd-rootless-setuptool.sh" <<'FAKE'
+#!/bin/bash
+[[ $# == 1 && $1 == install ]] || { printf X >&3; exit 2; }
+exec change install
+FAKE
+cat > "$bin/change" <<'FAKE'
+#!/bin/bash
+set -eu
+dir=${fixture_state%/*}
+[[ $PATH == "$dir/bin" ]] || { printf X >&3; exit 2; }
+echo 'synthetic diagnostic' >&2
+enable() {
+    local s
+    s=$(<"$fixture_state")
+    s=${s/enabled-runtime/enabled}
+    printf '%s\n' "${s/disabled/enabled}" > "$fixture_state"
+}
+start() {
+    local s
+    s=$(<"$fixture_state")
+    s=${s/inactive/active}
+    printf '%s\n' "${s/dead/running}" > "$fixture_state"
+    cd "$XDG_RUNTIME_DIR"
+    /usr/bin/python3 -ISB -c 'import socket; socket.socket(socket.AF_UNIX).bind("docker.sock")'
+}
+create() {
+    /bin/mkdir -p "$meta"
+    printf '{"Name":"rootless","Metadata":{},"Endpoints":{"docker":{"Host":"unix://%s/docker.sock","SkipTLSVerify":false}}}\n' \
+        "$XDG_RUNTIME_DIR" > "$meta/meta.json"
+}
+select_context() {
+    echo '{"currentContext":"rootless"}' > "$config"
+}
+case $1 in
+    install)
+        printf P >&3
+        case ${fail-} in
+            install) exit 1 ;;
+            fallback) create; select_context; exit 0 ;;
+        esac
+        /bin/cp "$dir/template" "$unit"
+        /bin/cp "$dir/stopped" "$fixture_state"
+        [[ ${fail-} != unit ]] || exit 1
+        enable
+        start
+        create
+        [[ ${fail-} != created ]] || exit 1
+        select_context ;;
+    enable) enable ;;
+    start) start ;;
+    create)
+        if [[ ${fail-} == endpoint ]]; then XDG_RUNTIME_DIR=/other; fi
+        create ;;
+    select) select_context ;;
+esac
+[[ ${fail-} != "$1" ]]
+FAKE
+chmod +x "$bin/change"
+rm "$unit" "$run/docker.sock"
+properties=$missing
+mkdir "$units/default.target.wants"
+ln -s elsewhere "$units/default.target.wants/docker.service"
+expect 2 BS action
+rm "$units/default.target.wants/docker.service"
+expect 2 BSE action environment_error=1
+expect 2 BSEP action fail=install
+expect 2 BSEPBS action fail=fallback
+expect 2 BS action
+[[ ! -e $unit ]]
+rm "$meta/meta.json" "$config"
+rmdir "$meta"
+expect 0 BSEPBSC action
+expect 0 BSCI setup
+expect 0 BSC action
+
+# A running unit with a selected context needs only persistent enablement.
+# Neither a nonminimal selected config nor unrelated metadata may be rewritten.
+echo '{"currentContext":"rootless","other":true}' > "$config"
+cp "$config" "$tmp/preserved"
+running=$(<"$tmp/state")
+printf '%s\n' "${running/enabled/disabled}" > "$tmp/state"
+expect 0 BSCABSC action
+printf '%s\n' "${running/enabled/enabled-runtime}" > "$tmp/state"
+expect 0 BSCABSC action
+rm "$run/docker.sock"
+printf '%s\n' "${stopped/disabled/enabled}" > "$tmp/state"
+expect 1 BSC setup
+expect 0 BSCTBSC action
+expect 0 BSCI setup
+cmp "$config" "$tmp/preserved"
+cmp "$unit" "$tmp/template"
+[[ $(<"$other/meta.json") == "$unrelated" ]]
+
+# Installer failed just after publishing the unit. Interrupt each subsequent
+# operation as well, checking exactly which work remains on the next run.
+fresh() {
+    rm "$tmp/state" "$run/docker.sock" "$unit" "$config" "$meta/meta.json"
+    rmdir "$meta"
+}
+fresh
+expect 2 BSEP action fail=unit
+expect 1 BS setup
+expect 2 BSA action fail=enable
+expect 2 BST action fail=start
+# A successful create with unexpected metadata must not lead to selection.
+expect 2 BSN action fail=endpoint
+[[ ! -e $config ]]
+grep -q 'unix:///other/docker.sock' "$meta/meta.json"
+rm "$meta/meta.json"
+rmdir "$meta"
+expect 2 BSN action fail=create
+expect 2 BSU action fail=select
+expect 0 BSCI setup
+fresh
+expect 2 BSEP action fail=unit
+expect 0 BSABSTBSNBSUBSC action
+expect 0 BSCI setup
+fresh
+expect 2 BSEP action fail=created
+cp "$meta/meta.json" "$tmp/preserved"
+expect 0 BSUBSC action
+cmp "$meta/meta.json" "$tmp/preserved"
+expect 0 BSCI setup
+[[ $(<"$other/meta.json") == "$unrelated" ]]

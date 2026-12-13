@@ -118,7 +118,7 @@ inspect_context() {
 inspect_service() {
     local dir=$HOME/.config/systemd/user unit output line key digest
     unit=$dir/docker.service
-    directories "$HOME/.config" "$HOME/.config/systemd" "$dir"
+    directories "$HOME/.config" "$HOME/.config/systemd" "$dir" "$dir/default.target.wants"
     absent "$dir/docker.service.d" && absent "$dir/docker.socket" || exit 2
 
     local -A state=()
@@ -140,7 +140,12 @@ inspect_service() {
     [[ ${#state[@]} == 8 && -z ${state[DropInPaths]} && -z ${state[TriggeredBy]} &&
         ${state[NeedDaemonReload]} == no ]] || exit 2
     enablement=${state[UnitFileState]}
+    # Enabling the unit must not collide with an existing entry.
+    [[ $enablement == enabled ]] || absent "$dir/default.target.wants/docker.service" || exit 2
     if absent "$unit"; then
+        # The installer selects rootless even in its manual fallback.
+        # A context without a unit may belong to another installation.
+        [[ $context == missing ]] || exit 2
         [[ ${state[LoadState]} == not-found && -z ${state[FragmentPath]} && -z $enablement &&
             ${state[ActiveState]} == inactive && ${state[SubState]} == dead ]] || exit 2
         service=missing
