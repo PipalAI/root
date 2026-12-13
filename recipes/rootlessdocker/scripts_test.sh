@@ -12,8 +12,20 @@ unit=$units/docker.service
 config=$home/.docker/config.json
 meta=$home/.docker/contexts/meta/12b961af5feb3e9d39f93b2cefb9a1a944f18d02cca0cac2f04f5a982240605f
 mkdir -p "$home" "$bin" "$tmp/ids" "$run"
-for tool in awk jq find gnustat gnusha256sum; do
-    ln -s "/usr/bin/${tool#gnu}" "$bin/$tool"
+for tool in awk jq find; do
+    ln -s "/usr/bin/$tool" "$bin/$tool"
+done
+for tool in stat sha256sum; do
+    if [[ -x /usr/bin/gnu$tool ]]; then
+        ln -s "/usr/bin/gnu$tool" "$bin/gnu$tool"
+    else
+        # Multicall coreutils dispatches by name, so keep the original basename.
+        cat > "$bin/gnu$tool" <<WRAPPER
+#!/bin/bash
+exec /usr/bin/$tool "\$@"
+WRAPPER
+        chmod +x "$bin/gnu$tool"
+    fi
 done
 
 # Substitute only fixed host paths and IDs in the fixture copy. Keep the
