@@ -2,7 +2,7 @@
 
 A recipe is a reusable [Build on Root](build-on-root.md#author-guide) component. Compile its factory into your binary and pass it to `root.Main`. Built-ins run first, then your components in order. Recipes add no runtime plugins, hooks or Root configuration keys.
 
-The [public API](build-on-root.md#public-api) and [webapp example](../examples/webapp/) are tested. The [user manager](../recipes/usermanager/) and [dv CLI](../recipes/discoursedev/) recipes have fake and script tests. The Discourse example is planned. The stock binary stays independent.
+The [webapp example](../examples/webapp/) defines its own component. The [Discourse example](../examples/discourse/README.md) combines three recipes through the same [public API](build-on-root.md#public-api). All three have fake and script tests. The stock binary stays independent.
 
 ## Author contract
 
@@ -26,9 +26,13 @@ Probes and children must be silent, bounded, noninteractive and observational. E
 
 Use [testsupport](../testsupport/) to check order, IDs, identities and zero framework writes during plan and status. The fake misses subprocess writes. On a disposable guest compare files and metadata and watch for network and background activity with cold, warm and stale state.
 
-## Planned Discourse example
+## Discourse example
 
-Pass `discoursedev.Component` to `root.Main` to install only the dv CLI as the developer. It needs Workbench and Python 3.11 or newer at `/usr/bin/python3`. Docker is optional. The complete example would enable [stock preparation](baseline.md#docker) with `docker.rootless = true` and add `user-manager`, `rootless-docker` and `discourse-dev` in order. Setup without login, reboot, loopback preview over SSH and extraction remain untried.
+The [standalone module](../examples/discourse/) enables [stock preparation](baseline.md#docker) with `docker.rootless = true`. Its [entry point](../examples/discourse/main.go) adds `user-manager`, `rootless-docker` and `discourse-dev` in order. None takes recipe options. See the [walkthrough](../examples/discourse/README.md) for the build, IDs, first login and recovery. The [composition tests](../examples/discourse/main_test.go) use a fake host. Setup without login, reboot, loopback preview over SSH and extraction still need a disposable guest.
+
+[`usermanager.Component`](../recipes/usermanager/) adds `user-manager/enable` after the account. It runs as root to enable linger if needed and start `user@UID.service` even when the stock Docker step already created the linger marker. A developer running status cannot run this root probe. Check it as root.
+
+For just the dv CLI on top of the built-ins, pass [`discoursedev.Component`](../recipes/discoursedev/) alone to `root.Main`. It needs Workbench, Python 3.11 or newer at `/usr/bin/python3` and Linux exclusive rename support (`renameat2` with `RENAME_NOREPLACE`). Arrange Docker independently for container work.
 
 ### dv and mise
 

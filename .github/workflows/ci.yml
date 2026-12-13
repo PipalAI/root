@@ -49,10 +49,27 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
-      - name: Test user manager scripts with fake commands
+      - name: Test recipe scripts with fake commands
         if: runner.os == 'Linux'
-        run: bash recipes/usermanager/scripts_test.sh
+        run: |
+          bash recipes/usermanager/scripts_test.sh
+          bash recipes/rootlessdocker/scripts_test.sh
+          bash recipes/discoursedev/scripts_test.sh
       - run: go test -ldflags '-X github.com/PipalAI/pipal-root/internal/paths.Command=ops-root' ./internal/cli
+      - name: Check the Discourse example outside the checkout
+        env:
+          GOWORK: 'off'
+        run: |
+          cp -R examples/discourse "$RUNNER_TEMP/discourse"
+          cd "$RUNNER_TEMP/discourse"
+          go mod edit -replace="github.com/PipalAI/pipal-root=$GITHUB_WORKSPACE"
+          go vet -mod=readonly ./...
+          go test -mod=readonly -count=1 ./...
+          flags='-X github.com/PipalAI/pipal-root/internal/paths.Command=discourse-root'
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath \
+              -ldflags "$flags" -o "$RUNNER_TEMP/discourse-root-$arch" .
+          done
 
   build:
     runs-on: ubuntu-latest
