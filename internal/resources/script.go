@@ -45,14 +45,14 @@ func (s Script) SameDeclaration(other Script) bool {
 	return s == other
 }
 
-// BindScript validates a declaration and binds a copy with its enclosing Unless guards.
+// BindScript validates a declaration and binds a copy with its enclosing guards.
 // It returns nil without an error for other resource types.
 func BindScript(
 	r Resource, component string, ctx context.Context, command string, createDeveloper bool,
 ) (*Script, error) {
-	var guards []func(system.Facts) (string, error)
+	var guards []guard
 	for w, ok := r.(skipped); ok; w, ok = r.(skipped) {
-		guards = append(guards, w.skip)
+		guards = append(guards, w.guard)
 		r = w.Resource
 	}
 	if p, ok := r.(*Script); ok {
@@ -197,7 +197,7 @@ type scriptBinding struct {
 	createDeveloper bool
 	applyPending    bool
 	files           []RootFile
-	guards          []func(system.Facts) (string, error)
+	guards          []guard
 }
 
 func (s Script) validDeclaration() bool {
@@ -252,12 +252,12 @@ func (s Script) evaluate(
 		ctx = s.ctx
 	}
 	s.applyPending = false
-	for _, guard := range s.guards {
-		if reason, err := guard(f); reason != "" || err != nil {
+	for _, g := range s.guards {
+		if reason, err := g.check(f); reason != "" || err != nil {
 			if s.command == "run" && err == nil {
 				err = errors.New(reason)
 			}
-			return Inspection{Message: reason}, err
+			return Inspection{Message: reason, Waiting: g.waiting}, err
 		}
 	}
 	files, err := s.prepareFiles(f, publish)

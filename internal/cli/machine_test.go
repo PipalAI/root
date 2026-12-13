@@ -1,0 +1,195 @@
+package cli_test
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/internal/cli"
+	"github.com/PipalAI/root/testsupport"
+)
+
+const (
+	testID    = "0123456789abcdef0123456789abcdef\n"
+	idFile    = "/etc/machine-id"
+	claimFile = "/etc/pipal-root-machine"
+)
+
+func claimedHost() *testsupport.Fake {
+	f := testsupport.Workbench()
+	f.File(idFile, testID, 0, 0444)
+	f.File(claimFile, "example "+testID, 0, 0644)
+	return f
+}
+
+func TestMachineCommandGate(t *testing.T) {
+	for _, args := range [][]string{
+		{"doctor"}, {"init"}, {"init", "--print"}, {"plan", "--config", "/etc/other"},
+		{"status"}, {"apply", "--yes"}, {"secret", "example"}, {"run", "demo/job"},
+		{"upgrade", "mise", "--latest"}, {"upgrade", "mise", "--yes"},
+	} {
+		f := claimedHost()
+		in := strings.NewReader("untouched")
+		var out, diag bytes.Buffer
+		code := testsupport.RunForMachine("other", args, f, in, &out, &diag, component(job("operation")))
+		if code != 1 || !strings.Contains(diag.String(), "machine identity mismatch") || out.Len() != 0 ||
+			in.Len() != len("untouched") || len(f.Mutations()) != 0 || strings.Contains(diag.String(), strings.TrimSpace(testID)) {
+			t.Fatalf("%v: exit %d, out %q, diagnostic %q, mutations %v", args, code, &out, &diag, f.Mutations())
+		}
+		for _, c := range f.Calls {
+			if c.Method != "ReadFile" && c.Method != "Lstat" {
+				t.Fatalf("%v: unexpected work before claim check: %v", args, c)
+			}
+		}
+	}
+	for _, args := range [][]string{{"version", "--no-color"}, {"--help"}, {"run", "--help"}, {"secret", "--help"}} {
+		f := testsupport.New()
+		if code := testsupport.RunForMachine("example", args, f, nil, io.Discard, io.Discard, component(job("operation"))); code != 0 || len(f.Calls) != 0 {
+			t.Fatalf("%v: exit %d, calls %v", args, code, f.Calls)
+		}
+	}
+	for _, name := range []string{"", "-leading", "two words", "bad\nname", strings.Repeat("a", 64)} {
+		f := testsupport.New()
+		if code := testsupport.RunForMachine(name, []string{"version"}, f, nil, io.Discard, io.Discard); code != 2 || len(f.Calls) != 0 {
+			t.Fatalf("invalid name accepted: exit %d, calls %v", code, f.Calls)
+		}
+	}
+}
+
+func TestMachineClaim(t *testing.T) {
+	check := func(f *testsupport.Fake, want int) {
+		t.Helper()
+		var out, diag bytes.Buffer
+		code := testsupport.RunForMachine("example", []string{"plan", "--exit-code"}, f, nil, &out, &diag)
+		if code != want || len(f.Mutations()) != 0 || strings.Contains(out.String()+diag.String(), strings.TrimSpace(testID)) {
+			t.Fatalf("exit %d: %s %s", code, &out, &diag)
+		}
+	}
+	for _, uid := range []int{0, 1000} {
+		f := claimedHost()
+		f.UID = uid
+		check(f, 0)
+		f.Nodes[idFile].Mode = 0644
+		check(f, 0)
+	}
+	for _, path := range []string{"/", "/etc", idFile, claimFile} {
+		for _, change := range []func(*testsupport.Fake){
+			func(f *testsupport.Fake) { f.Errors["Lstat "+path] = errors.New("cannot stat") },
+			func(f *testsupport.Fake) { f.Nodes[path].UID = 1000 },
+			func(f *testsupport.Fake) { f.Nodes[path].GID = 1000 },
+			func(f *testsupport.Fake) { f.Nodes[path].Mode |= 0020 },
+			func(f *testsupport.Fake) { f.Link(path, "/tmp/other") },
+		} {
+			f := claimedHost()
+			change(f)
+			check(f, 1)
+		}
+	}
+	for _, path := range []string{idFile, claimFile} {
+		f := claimedHost()
+		delete(f.Nodes, path)
+		check(f, 1)
+		f = claimedHost()
+		f.Nodes[path].Links = 2
+		check(f, 1)
+		f = claimedHost()
+		f.Errors["ReadFile "+path] = errors.New("must remain private " + testID)
+		check(f, 1)
+	}
+	for _, bad := range []string{strings.Repeat("0", 32) + "\n", strings.ToUpper(testID), strings.TrimSpace(testID), testID + "\n", "x\n"} {
+		f := claimedHost()
+		f.Nodes[idFile].Data = bad
+		f.Nodes[claimFile].Data = "example " + bad
+		check(f, 1)
+	}
+	f := claimedHost()
+	f.Nodes[claimFile].Mode = 0444
+	check(f, 1)
+	f = claimedHost()
+	f.Nodes[claimFile].Data += "extra\n"
+	check(f, 1)
+}
+
+func TestClaimedMachineWorkflow(t *testing.T) {
+	f := claimedHost()
+	f.Script(root.Result{}, jobPath)
+	for _, args := range [][]string{{"apply", "--yes"}, {"secret", "sample"}, {"run", "demo/job"}, {"status", "--exit-code"}} {
+		var out, diag bytes.Buffer
+		code := testsupport.RunForMachine("example", args, f, strings.NewReader("fixture"), &out, &diag, component(job("operation")))
+		if code != 0 || strings.Contains(out.String()+diag.String(), strings.TrimSpace(testID)) {
+			t.Fatalf("%v: exit %d, out %s, diagnostic %s", args, code, &out, &diag)
+		}
+	}
+	if f.Nodes[root.SecretPath("sample")].Data != "fixture" || !strings.HasSuffix(f.Nodes[recordPath].Data, " 0\n") ||
+		f.Nodes[idFile].Data != testID || f.Nodes[claimFile].Data != "example "+testID {
+		t.Fatal("unexpected operation, secret or identity state")
+	}
+}
+
+type changingMachine struct{ *testsupport.Fake }
+
+func (h changingMachine) AcquireLock(path string) (io.Closer, error) {
+	lock, err := h.Fake.AcquireLock(path)
+	if err == nil {
+		other := strings.Repeat("2", 32) + "\n"
+		h.Nodes[idFile].Data = other
+		h.Nodes[claimFile].Data = "example " + other
+	}
+	return lock, err
+}
+
+func TestMachineChangeUnderLock(t *testing.T) {
+	for _, args := range [][]string{{"run", "demo/job"}, {"upgrade", "codex", "--yes"}} {
+		h := changingMachine{upgradeHost()}
+		h.File(idFile, testID, 0, 0444)
+		h.File(claimFile, "example "+testID, 0, 0644)
+		op := job("operation")
+		h.File(jobPath, op.Body, 0, 0755)
+		name := "example"
+		var diag bytes.Buffer
+		code := cli.Run(&name, args, h, nil, io.Discard, &diag, component(op))
+		if code != 1 || !strings.Contains(diag.String(), "machine identity mismatch") {
+			t.Fatalf("%v: exit %d, diagnostic %s", args, code, &diag)
+		}
+		for _, c := range h.Mutations() {
+			if c.Method != "MkdirAll" && c.Method != "AcquireLock" {
+				t.Fatalf("%v: unexpected mutation %v", args, c)
+			}
+		}
+	}
+}
+
+type changingInput struct {
+	*bytes.Buffer
+	change func()
+}
+
+func (in changingInput) Read(p []byte) (int, error) {
+	in.change()
+	return in.Buffer.Read(p)
+}
+
+func TestMachineChangeDuringInput(t *testing.T) {
+	for _, args := range [][]string{{"secret", "sample"}, {"apply"}} {
+		f := claimedHost()
+		f.Terminal = true
+		in := changingInput{bytes.NewBufferString("y\n"), func() {
+			other := strings.Repeat("1", 32) + "\n"
+			f.Nodes[idFile].Data = other
+			f.Nodes[claimFile].Data = "example " + other
+		}}
+		var diag bytes.Buffer
+		code := testsupport.RunForMachine("example", args, f, in, io.Discard, &diag, component(job("operation")))
+		if code != 1 || !strings.Contains(diag.String(), "machine identity mismatch") {
+			t.Fatalf("%v: %d %s", args, code, &diag)
+		}
+		for _, call := range f.Mutations() {
+			if args[0] == "secret" || call.Method != "MkdirAll" && call.Method != "AcquireLock" {
+				t.Fatalf("%v: unexpected mutation %v", args, call)
+			}
+		}
+	}
+}

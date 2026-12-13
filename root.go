@@ -33,7 +33,13 @@ import (
 // declaration validation and give its component a stable, unique name.
 // Declare Requires even with a zero Config so Main can check the order before host inspection.
 func Main(extra ...func(Config) Component) {
-	os.Exit(cli.Run(os.Args[1:], system.New(), os.Stdin, os.Stdout, os.Stderr, extra...))
+	os.Exit(cli.Run(nil, os.Args[1:], system.New(), os.Stdin, os.Stdout, os.Stderr, extra...))
+}
+
+// MainForMachine runs a custom build only on an already claimed machine.
+// Help and version remain available offline. Root never writes the claim.
+func MainForMachine(name string, extra ...func(Config) Component) {
+	os.Exit(cli.Run(&name, os.Args[1:], system.New(), os.Stdin, os.Stdout, os.Stderr, extra...))
 }
 
 // CommandName returns the command name selected at build time for messages and installed units.
@@ -175,6 +181,12 @@ func SecretPath(name string) string {
 // as present with that message. An error from skip stops inspection.
 func Unless(r Resource, skip func(Facts) (string, error)) Resource {
 	return resources.Unless(r, skip)
+}
+
+// WaitFor defers r while guard reports an unmet prerequisite. The reason
+// remains visible in compact reports. Apply only acts on planned, pending work.
+func WaitFor(r Resource, guard func(Facts) (string, error)) Resource {
+	return resources.WaitFor(r, guard)
 }
 
 // DockerConflict returns the built-in rootless Docker skip reason or an inspection error.

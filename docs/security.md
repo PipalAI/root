@@ -44,6 +44,12 @@ Before `apply`, `upgrade TOOL --yes`, `secret` or `run` can write, the command r
 
 The same ownership rule is checked before each write for every directory Pipal Root writes into: `/var/lib/pipal-root`, `/opt/pipal-root`, `/usr/local/bin`, `/home` for a new account, and `/etc/pipal-root` for `init`. The Docker and Tailscale switches add `/etc/systemd/system`, `/etc/modules-load.d`, `/etc/apt/sources.list.d`, `/etc/apt/apt.conf.d` and `/var/lib/systemd/linger`.
 
+## Machine claims
+
+A build using [`MainForMachine`](build-on-root.md#bind-a-build-to-a-machine) checks the machine before command dispatch, with exceptions for help and version. The directories `/` and `/etc` must be root:root `0755`. Both identity files must be regular, single-link, root:root files. The claim requires `0644` and the system ID accepts `0444` or `0644`. Root refuses links, malformed IDs, the all-zero ID and any mismatch. A valid ID has 32 lowercase hexadecimal digits and one LF.
+
+Root remembers the initial ID for the invocation. It checks again after reading secret input and before storage, after confirming pending apply work, and under the lock before a named operation or pending tool upgrade. The check catches an accidental target mismatch. A privileged operator can change both files, and a cloned disk can carry both. Independently authenticate the SSH destination and pin the intended system ID before transferring a binary or secret.
+
 ## Managed files
 
 `OwnedFile` is for explicit paths a compiled extension owns. It can create missing parent directories at `0755` under trusted ancestors. The destination must be a lexically normalized absolute path. A symlink, directory, non-root owner or group, or multiply linked file is preserved. A regular root:root file with one link is eligible for replacement when contents or mode differ. Choose a path reserved for the extension, since the file's metadata establishes eligibility and provides no proof of which program created it.

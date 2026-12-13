@@ -28,6 +28,9 @@ func runConfiguredCommand(
 	}
 	// Check the same executable and configuration again after acquiring the lock.
 	revalidate := func() error {
+		if err := o.machine.check(facts); err != nil {
+			return err
+		}
 		current, _, err := loadConfig(facts, o, false)
 		if err == nil && current != cfg {
 			return errors.New("configuration changed before execution")
@@ -67,7 +70,10 @@ func runConfiguredCommand(
 		return 0, engine.Run(ctx, s, selected.scripts[o.operand], w, revalidate)
 	case "apply":
 		authorize := func() error {
-			return confirm(ctx, facts, streams.In, streams.Out, w, o.yes)
+			if err := confirm(ctx, facts, streams.In, streams.Out, w, o.yes); err != nil {
+				return err
+			}
+			return o.machine.check(facts)
 		}
 		if err := engine.Apply(ctx, s, selected.components, w, authorize); err != nil {
 			return 0, err

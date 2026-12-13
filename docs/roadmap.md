@@ -18,4 +18,4 @@
 
 ## Later
 
-Possible additions include an optional loopback agent service at boot, short-lived repository credentials, tunnel ingress and adapters for Pipal and ZenNotes. Evaluate upstream APIs, packaging, licensing, authentication and access scope before designing adapters. Arm64 promotion, additional providers, advanced sandboxing and migration assistance are also open possibilities. None has a release commitment.
+The [GitHub App recipe](recipes.md#github-app-access) still needs a live trial. Possible additions include an optional loopback agent service at boot, tunnel ingress and adapters for Pipal and ZenNotes. Evaluate upstream APIs, packaging, licensing, authentication and access scope before designing adapters. Arm64 promotion, additional providers, advanced sandboxing and migration assistance are also open possibilities. None has a release commitment.

@@ -110,7 +110,7 @@ func TestInterruptCancelsExtensionInspection(t *testing.T) {
 		h.File(paths.Scripts+"/demo/prepare.check", s.Check, 0, 0755)
 		factory := func(root.Config) root.Component { return root.Component{Name: "demo", Resources: []root.Resource{s}} }
 		var diag bytes.Buffer
-		if got := cli.Run([]string{command}, h, nil, io.Discard, &diag, factory); got != 1 || !h.observed || len(h.Mutations()) != 0 {
+		if got := cli.Run(nil, []string{command}, h, nil, io.Discard, &diag, factory); got != 1 || !h.observed || len(h.Mutations()) != 0 {
 			t.Fatal(command, got, h.observed, diag.String(), h.Mutations())
 		}
 		return

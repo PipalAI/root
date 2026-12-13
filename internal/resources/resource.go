@@ -39,6 +39,8 @@ type Component struct {
 type Inspection struct {
 	// Pending reports whether apply has work to do.
 	Pending bool
+	// Waiting marks an unmet prerequisite that apply cannot supply in this plan.
+	Waiting bool
 	// Attention marks a status row for a script that needs attention without an apply change.
 	Attention bool
 	// CreateOnly forbids replacing files when an owned file or script planned no replacement.
@@ -55,8 +57,8 @@ func Describe(r Resource, f system.Facts) (Inspection, error) {
 	case identified:
 		return Describe(item.Resource, f)
 	case skipped:
-		if reason, err := item.skip(f); reason != "" || err != nil {
-			return Inspection{Message: reason}, err
+		if reason, err := item.check(f); reason != "" || err != nil {
+			return Inspection{Message: reason, Waiting: item.waiting}, err
 		}
 		return Describe(item.Resource, f)
 	case RootFile:
@@ -79,7 +81,12 @@ func WithID(r Resource, id string) Resource {
 // Unless reports r as present while skip returns a reason. The guard runs during inspection,
 // including the engine's recheck before apply.
 func Unless(r Resource, skip func(system.Facts) (string, error)) Resource {
-	return skipped{r, skip}
+	return skipped{r, guard{check: skip}}
+}
+
+// WaitFor keeps an unmet prerequisite visible without scheduling the resource.
+func WaitFor(r Resource, check func(system.Facts) (string, error)) Resource {
+	return skipped{r, guard{check: check, waiting: true}}
 }
 
 // Vectors returns the exact root and developer command vectors declared by r.
@@ -104,9 +111,14 @@ func (r identified) ID() string { return r.id }
 // Vectors preserves the wrapped resource's command declarations under its new ID.
 func (r identified) Vectors() ([][]string, [][]string) { return Vectors(r.Resource) }
 
+type guard struct {
+	check   func(system.Facts) (string, error)
+	waiting bool
+}
+
 type skipped struct {
 	Resource
-	skip func(system.Facts) (string, error)
+	guard
 }
 
 // Inspect checks the guard before inspecting the wrapped resource.

@@ -9,6 +9,7 @@ import (
 )
 
 type options struct {
+	machine      *machine
 	command      string
 	operand      string
 	config       string
@@ -148,7 +149,7 @@ var commandHelp = map[string]string{
 	"status": " [--config PATH] [--exit-code] [--compact]\n\n" +
 		"Report resource state. On script rows, check= shows current health and last= shows the most recent attempt.\n" +
 		"With --exit-code, pending changes or items needing attention return 10.\n" +
-		"Use --compact to show only pending resources and items needing attention.",
+		"Use --compact to show pending and waiting resources and items needing attention.",
 	"secret": " NAME [--config PATH]\n\n" +
 		"Store or rotate a secret as root. Redirect a protected file or pipe 1 byte to 1 MiB " +
 		"to standard input.",

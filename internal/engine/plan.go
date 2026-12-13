@@ -24,6 +24,7 @@ func Inspect(
 ) ([]PendingRow, error) {
 	var pending []PendingRow
 	var attention bool
+	var waiting int
 	for _, c := range components {
 		if !w.Compact && len(c.Resources) > 0 {
 			if err := w.Heading(c.Name); err != nil {
@@ -47,10 +48,13 @@ func Inspect(
 				label = "pending"
 			case result.Attention:
 				label, attention = "attention", true
+			case result.Waiting:
+				label = "waiting"
+				waiting++
 			}
 			if result.Pending || result.Attention {
 				pending = append(pending, PendingRow{r, result.CreateOnly})
-			} else if w.Compact {
+			} else if w.Compact && !result.Waiting {
 				continue
 			}
 			if w.Compact && result.Brief != "" {
@@ -59,6 +63,14 @@ func Inspect(
 			if err := w.Row(label, detail(r.ID(), result.Message)); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if waiting > 0 {
+		if err := w.Summary("waiting", fmt.Sprintf("%d waiting.", waiting)); err != nil {
+			return nil, err
+		}
+		if len(pending) == 0 {
+			return nil, nil
 		}
 	}
 	if len(pending) == 0 {

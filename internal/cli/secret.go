@@ -11,7 +11,7 @@ import (
 )
 
 func storeSecret(
-	ctx context.Context, s system.System, in io.Reader, w output.Writer, name string,
+	ctx context.Context, s system.System, in io.Reader, w output.Writer, o options,
 ) error {
 	const limit = 1 << 20
 	if in == nil {
@@ -30,6 +30,10 @@ func storeSecret(
 	if len(data) > limit {
 		return usage("Secret input must be 1 byte to 1 MiB.")
 	}
+	if err := o.machine.check(system.NewReadOnly(s)); err != nil {
+		return err
+	}
+	name := o.operand
 	if err := s.MkdirAll(paths.Secrets, 0755); err != nil {
 		return errors.New("could not prepare the secret directory")
 	}

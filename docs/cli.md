@@ -6,6 +6,8 @@ The `run` command and status reporting for compiled scripts passed the webapp li
 
 ## Commands
 
+A custom build can [require a machine claim](build-on-root.md#bind-a-build-to-a-machine) before every command except help and version.
+
 The examples use the default command `pipal-root`. For a [custom build](build-on-root.md#choose-the-command-name), use the name shown by its `--help`. Configuration, secret and state paths stay the same.
 
 | Command | Needs root | Changes the host | Prints |
@@ -45,10 +47,10 @@ Use `--compact` to focus on remaining work. Omit it for the full report, includi
 
 - `doctor --compact` hides passing findings and the list of extra components. The summary still counts every check.
 - `plan --compact` and `apply --compact` omit component headings and `present` rows. A new script gets a short description when every file for that script is absent. Partial installations and replacements keep their file details.
-- `status --compact` shows `pending` and `attention` rows with their check results and operation history. A failed attempt stays visible even when the script also needs repair.
+- `status --compact` shows `pending`, `waiting` and `attention` rows with their check results and operation history. A failed attempt stays visible even when the script also needs repair.
 - `apply --compact` writes a dot before each change under its component name. Each setup action gets its own `Applying ID` line. Apply keeps the confirmation and command log path. It omits next steps except for the login reminder when SSH configuration is enabled.
 
-The option leaves inspections, exit codes, command logging and script streams unchanged.
+Waiting rows remain visible in all three compact resource reports. The option leaves inspections, exit codes, command logging and script streams unchanged.
 
 ### init
 
@@ -102,12 +104,13 @@ Only components with resources get a heading. Each resource entry shows its stat
 
 - `pending` means apply has a change to make, such as creating an absent item, adding the PATH block or updating an extension-owned file.
 - `present` means apply will skip the item. The message can indicate a matching item, a preserved foreign entry or a manual step. An extension guard can also give a reason to skip, such as an absent secret. That resource alone leaves `status --exit-code` at 0.
+- `waiting` means an extension needs a separate prerequisite. Read the reason, supply the prerequisite and plan again. Waiting alone leaves both exit codes at 0 and schedules no work.
 - `attention` in status means a script needs attention without a pending apply change.
 - An inspection error prints the ID and message, stops the report and exits 1.
 
 On a script row, `check=` describes the current probe and `last=` describes the most recent operation attempt. For example, `check=healthy` and `last=2026-01-01T12:00:00Z exit=1` mean the probe passed during this inspection and the previous operation returned 1. Check that operation's report to interpret the code. Running `status` again leaves the record in place.
 
-Plan ends with `N pending.` or `Nothing to change.` Status uses the same summaries unless a script is marked `attention`. In that case, `N need attention.` counts both `pending` and `attention` entries. Most resource IDs use the stable `component/type:key` form.
+The summary shows `N waiting.` when applicable, followed by `N pending.` if changes are available. Status uses `N need attention.` to count both pending and attention rows when a script needs attention. A failed or incomplete operation takes precedence over waiting and retains its guard reason. A clean report ends with `Nothing to change.` Most resource IDs use the stable `component/type:key` form.
 
 Compiled scripts use stable `component/name` IDs. Their status line can include live check results and the latest operation attempt. Plain `status` exits 0 when inspection succeeds. With `--exit-code`, unhealthy or unavailable checks and failed or incomplete attempts also return 10. Apply leaves the attempt record in place. A later successful `run` clears attention from the failed or incomplete attempt. A never-run operation alone needs no attention. Inspection errors take precedence and exit 1. `plan --exit-code` counts work for apply. [Script kinds](build-on-root.md#compiled-scripts)
 
@@ -115,7 +118,7 @@ Compiled scripts use stable `component/name` IDs. Their status line can include 
 
 `apply` checks, in order: the platform and systemd (exit 3), root (1), that it runs from an installed executable in root-owned directories (1), that the configuration is readable (2), root-owned along its path (1) and valid (2). It then takes the lock (exit 4 when held), prints the plan and asks for confirmation when anything is pending.
 
-After confirmation it opens the command log, prints `Command log: PATH`, and inspects each pending item again. Items that no longer need work print as `present`. If a row showed no replacement, apply stops with exit 1 and asks you to run plan again if it needs to replace an owned file in that row. This also covers a file that appears after the recheck. For each remaining change, apply prints `Applying ID`. Recheck errors and creation conflicts report the ID and reason and exit 1. Other resource failures also report the log path. A run with nothing pending still opens a log. Apply ends with the developer's next steps. [Internals](architecture.md#engine)
+After confirmation it opens the command log, prints `Command log: PATH`, and inspects each pending item again. Items that no longer need work print as `present`. An unmet `WaitFor` guard at recheck prints `waiting` and prevents the change. If a row showed no replacement, apply stops with exit 1 and asks you to run plan again if it needs to replace an owned file in that row. This also covers a file that appears after the recheck. For each remaining change, apply prints `Applying ID`. Recheck errors and creation conflicts report the ID and reason and exit 1. Other resource failures also report the log path. A run with nothing pending still opens a log. Apply ends with the developer's next steps. [Internals](architecture.md#engine)
 
 **Confirmation.** `--yes` confirms the printed plan without a prompt. Otherwise, when changes are pending, apply checks that standard input and output are both terminals. If either is not a terminal, apply exits 1 before prompting and reports `confirmation requires a terminal. Review pipal-root plan, then run apply --yes`. The prompt `Apply these changes? [y/N]` accepts `y` or `yes` in any case. Confirmation consumes only the answer through its newline. Later bytes stay on stdin for the setup action. Any other answer, an empty line or end of input declines and exits 1. By the confirmation check, apply holds the lock and may have created `/var/lib/pipal-root` and its lock file if they were absent. A missing terminal or a declined prompt leaves them in place and writes no command log.
 
@@ -196,8 +199,8 @@ There is no state database. Each run inspects the machine as it is. Every other 
 | Code | Meaning | Produced by |
 | --- | --- | --- |
 | 0 | Success | Any command that completes. `init` when the file exists. `plan` or `status` without `--exit-code`, or with no pending items and no status attention |
-| 1 | Failure or refusal | A `fail` finding in `doctor`. An inspection error. `apply`, `upgrade TOOL --yes`, `secret` or `run` without root, a trusted executable or a trusted configuration. Missing confirmation, a decline or an interruption during apply. A failed command, conflict, launch or bookkeeping error. A secret input read error or unsafe or failed write. `init` without root or with an unsafe `/etc/pipal-root` |
-| 2 | Invalid usage or configuration | Invalid compiled command name. Unknown command or option, an option on the wrong command, a missing value. A missing, unreadable or invalid configuration for `plan`, `status`, `apply`, `upgrade`, `secret` or `run`. An unknown or disabled Workbench tool. A missing or unreadable `--config` for `doctor`. An invalid developer, secret, extension or operation name or declaration. A starter preview that would require redaction. Empty or oversized secret input |
+| 1 | Failure or refusal | A missing, unsafe or mismatched machine claim. A `fail` finding in `doctor`. An inspection error. `apply`, `upgrade TOOL --yes`, `secret` or `run` without root, a trusted executable or a trusted configuration. Missing confirmation, a decline or an interruption during apply. A failed command, conflict, launch or bookkeeping error. A secret input read error or unsafe or failed write. `init` without root or with an unsafe `/etc/pipal-root` |
+| 2 | Invalid usage or configuration | Invalid compiled command or machine name. Unknown command or option, an option on the wrong command, a missing value. A missing, unreadable or invalid configuration for `plan`, `status`, `apply`, `upgrade`, `secret` or `run`. An unknown or disabled Workbench tool. A missing or unreadable `--config` for `doctor`. An invalid developer, secret, extension or operation name or declaration. A starter preview that would require redaction. Empty or oversized secret input |
 | 3 | Unsupported platform | Platform outside Ubuntu 26.04 amd64 or opted-in arm64. For `init`, `apply`, `upgrade TOOL --yes`, `secret` and `run`, PID 1 must be systemd |
 | 4 | Locked | Another apply, upgrade or run holds `/var/lib/pipal-root/lock` |
 | 10 | Pending or needs attention | `plan --exit-code` found apply work. `status --exit-code` found apply work, unhealthy or unavailable script state, or a failed or incomplete attempt |

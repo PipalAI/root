@@ -4,6 +4,10 @@ A recipe is a reusable [Build on Root](build-on-root.md#author-guide) component.
 
 The [webapp example](../examples/webapp/) defines its own component. The [Discourse example](../examples/discourse/README.md) combines three recipes through the same [public API](build-on-root.md#public-api). All three have fake and script tests. The stock binary stays independent.
 
+## GitHub App access
+
+The optional [GitHub App recipe](../recipes/githubapp/) sets up one developer checkout with a public HTTPS origin and a separate private repository. The build supplies the App and repository names. The operator installs the key separately, reviews the checkout plan, then verifies access without pushing. The recipe has offline tests. Live GitHub authentication with this public implementation remains unverified.
+
 ## Author contract
 
 Give each package one job, a unique component name and stable resource IDs. Script IDs determine installed paths and operation records. Export `Component(cfg root.Config) root.Component` unless you need build-time options. Use the standard library and Root's public API, with `root.Facts` and `root.System` for host access.
@@ -12,7 +16,7 @@ Pin recipes and Root together with one `github.com/PipalAI/root` requirement. Us
 
 **Compiled code has the privileges of the process.** Review Go, dependencies and [embedded scripts](security.md#compiled-scripts). Command and file checks provide no sandbox. Use fixed vectors. Run home and tool operations as the developer with `"$USER"` and `"$HOME"`. Root scripts receive `"$PIPAL_ROOT_DEVELOPER"` even before account creation. Never substitute root or embed secrets.
 
-Declare identical scripts and requirements in both passes, first with zero `root.Config`, then with the configuration loaded for plan, status, apply and run. Test catalog equality. Put configuration-dependent decisions in `root.Unless` guards.
+Declare identical scripts and requirements in both passes, first with zero `root.Config`, then with the configuration loaded for plan, status, apply and run. Test catalog equality. Put configuration-dependent decisions in `root.Unless` or `root.WaitFor` guards.
 
 `Requires` checks order only. Disabled built-ins count. Inspect readiness separately.
 
@@ -20,7 +24,8 @@ Declare identical scripts and requirements in both passes, first with zero `root
 | --- | --- |
 | Required switch off, permanent conflict or failed query | Return an inspection error. |
 | Repairable absence, including a prerequisite an earlier row can supply | Keep setup pending. Apply revisits only pending rows after confirmation. |
-| Optional work can be omitted | Return a guard reason. The row counts as present. |
+| A separate prerequisite needs operator action | Return a reason from a `WaitFor` guard. The row stays visible as waiting until a new plan. |
+| Optional work can be omitted | Return an `Unless` guard reason. The row counts as present. |
 
 Probes and children must be silent, bounded, noninteractive and observational. Exit 0 for satisfied, 1 for known unmet. Other exits and execution failures stop inspection. Setup must pass its postcheck. Report health it cannot repair through a separate status check.
 

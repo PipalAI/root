@@ -24,6 +24,16 @@ Check the order locally with `version`. In a Go test, pass the same factories in
 
 `Requires` checks names and order only. A built-in counts even when its switches are off. If a resource needs `docker.rootless = true`, use `root.Unless` to skip it when `cfg.DockerRootless` is false.
 
+## Bind a build to a machine
+
+For a build intended for one preclaimed machine, call `root.MainForMachine("example", webapp)`. The component list and resource IDs stay the same. The stock binary and builds using `root.Main` need no claim.
+
+The provisioning owner creates the claim separately on a verified host. Use a stable build name of 1–63 lowercase ASCII letters, digits or hyphens, starting with a letter or digit. The complete contents of `/etc/pipal-root-machine` must be the name, one space and the exact contents of `/etc/machine-id`, including its single final LF. Root checks both files and their parents and never creates or repairs the claim. Keep machine IDs out of source, diagnostics and examples.
+
+Help and `version` work offline. All other commands, including `init --print`, check the claim before inspecting the host or accepting input. An invalid build name exits 2. An unsafe, absent or mismatched claim exits 1. Stop and verify the destination and build independently. [Trust checks](security.md#machine-claims)
+
+Use `testsupport.RunForMachine(name, args, host, in, out, stderr, factories...)` to exercise the same checks on a fake host. Test both a match and a refusal before any mutation.
+
 ## Choose the command name
 
 The default command is `pipal-root`. In `examples/webapp`, the module path ends in `/pipal-root`, so `go build .` gives the executable that name. For an amd64 server, build from the module directory with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath .`. If your main package's import path ends in a different name, add `-o pipal-root` before the final dot.
@@ -70,6 +80,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | API | Contract |
 | --- | --- |
 | `Main(extra ...func(Config) Component)` | Runs the CLI with ordered extra factories. |
+| `MainForMachine(name, extra...)` | Runs the CLI with an existing [machine claim](#bind-a-build-to-a-machine). |
 | `CommandName() string` | Returns the compiled command name. Use it for generated instructions and absolute launcher paths in units. |
 | `Config`, `Resource` | Aliases for the config and resource types. |
 | `Component` | Name, ordered resources, optional `Query` and `Execute` predicates. |
@@ -80,6 +91,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `RootFile(path, content)` | Local ID `root-file:<path>`. Creates root:root `0644` at an absent path under existing trusted directories. |
 | `OwnedFile(path, content, mode, then ...[]string)` | Local ID `file:<path>`. Creates or replaces an eligible root-owned file when bytes or permissions differ. Runs follow-up vectors in order after publication. |
 | `Unless(resource, guard)` | A guard returning a reason marks the resource present with that reason. A guard error fails inspection. |
+| `WaitFor(resource, guard)` | A reason marks the resource `waiting` until a new plan finds its prerequisite satisfied. A guard error fails inspection. |
 | `NeedsRoot` | Pass to `Unless` to skip inspecting a protected resource in developer reports. Root still checks it. |
 | `EmbeddedText(files)` | Returns a reader for text in an `embed.FS`. A missing file panics during declaration. |
 | `SecretPath(name)` | Path for a name that meets the `secret NAME` validation rules. |
@@ -99,7 +111,7 @@ For components with several files, use `//go:embed scripts files` on `var files 
 
 ## Command admission
 
-A component's `Query` and `Execute` predicates continue to authorize exact vectors on their respective surfaces. Resources can also provide `Vectors() (root, dev [][]string)`. Root declarations admit `System.ExecuteContext` and developer declarations admit `System.DevExecute`. Each declaration is an exact argument vector. `OwnedFile` declares its follow-ups as root vectors. Component ID prefixes and `Unless` preserve declarations. The CLI installs the policy for one plan, apply, status or run invocation and clears it on return.
+A component's `Query` and `Execute` predicates continue to authorize exact vectors on their respective surfaces. Resources can also provide `Vectors() (root, dev [][]string)`. Root declarations admit `System.ExecuteContext` and developer declarations admit `System.DevExecute`. Each declaration is an exact argument vector. `OwnedFile` declares its follow-ups as root vectors. Component ID prefixes, `Unless` and `WaitFor` preserve declarations. The CLI installs the policy for one plan, apply, status or run invocation and clears it on return.
 
 `DevExecute(ctx, user, argv, timeout)` requires the root administration session and a validated developer account with UID 1000 or higher. It runs the declared program as that developer, with the developer's home as its working directory and a fixed environment. Its program string must be nonempty and free of a leading hyphen or an equals sign. Use an absolute executable path for a fixed program. On timeout or cancellation, Root kills the foreground process group and waits for its direct child. Detached sessions are outside this contract.
 
@@ -122,7 +134,7 @@ Declare a `root.Script` in the component's ordered resources. Set `Kind` to `"se
 
 Declare the same script IDs with the same fields when the factory receives a zero `root.Config` and when it receives the loaded configuration. Root uses the first pass for `run --help`. If the second pass adds, drops or changes a script, `plan`, `status`, `apply` and `run` name the affected ID and exit 2 before inspecting resources or taking the lock.
 
-Use `root.Unless` to skip an optional script. Its guard can depend on configuration and may differ between passes. Configuration also selects the developer account for scripts with `As: "developer"`.
+Use `root.Unless` to skip an optional script. Use `root.WaitFor` for a prerequisite the operator must supply separately, such as installing credentials. Both take a read-only `func(root.Facts) (string, error)`. Return an empty reason to proceed, a visible reason to defer, or an error to stop. The first guard to return a reason or error wins, starting at the outside. A named operation refuses to run while guarded. The guards can depend on configuration and may differ between passes. Configuration also selects the developer account for scripts with `As: "developer"`.
 
 | Kind | Apply | Status and run |
 | --- | --- | --- |

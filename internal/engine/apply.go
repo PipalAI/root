@@ -58,10 +58,16 @@ func applyPending(
 			return fmt.Errorf("%s: %s %w", r.ID(), result.Message, err)
 		}
 		if !result.Pending {
-			if w.Compact {
+			label := "present"
+			if result.Waiting {
+				if err := w.EndProgress(); err != nil {
+					return err
+				}
+				label = "waiting"
+			} else if w.Compact {
 				continue
 			}
-			if err := w.Row("present", detail(r.ID(), result.Message)); err != nil {
+			if err := w.Row(label, detail(r.ID(), result.Message)); err != nil {
 				return err
 			}
 			continue

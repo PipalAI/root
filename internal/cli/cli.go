@@ -24,12 +24,19 @@ import (
 )
 
 // Run executes a command with the caller's streams and returns its exit code.
+// A non-nil name requires an existing machine claim.
 // Commands that can run actions or extension probes listen for interruption while waiting to run.
 func Run(
-	args []string, s system.System, in io.Reader, out, stderr io.Writer,
+	name *string, args []string, s system.System, in io.Reader, out, stderr io.Writer,
 	extra ...func(config.Config) resources.Component,
 ) int {
 	o, err := parse(args)
+	if name != nil {
+		if !paths.ValidName(*name) {
+			err = usage("Invalid machine name compiled into this build.")
+		}
+		o.machine = &machine{name: *name}
+	}
 	ctx := context.Background()
 	if err == nil && o.needsInterruptContext(len(extra) > 0) {
 		var stop context.CancelFunc
@@ -71,6 +78,9 @@ func dispatch(
 	if err == nil && (len(extra) > 0 || o.command == "run") {
 		declared, err = compose(ctx, config.Config{}, extra, o)
 	}
+	if err == nil && !o.help && o.command != "" && o.command != "version" {
+		err = o.machine.check(system.NewReadOnly(s))
+	}
 	if err != nil {
 		fmt.Fprintln(streams.Err, paths.Command+":", output.Redact(err.Error()))
 		return apperr.Code(err)
@@ -100,7 +110,7 @@ func dispatch(
 		code, err = runDoctor(system.NewReadOnly(s), o, w)
 	case o.command == "secret":
 		if _, _, err = loadConfig(system.NewReadOnly(s), o, false); err == nil {
-			err = storeSecret(ctx, s, streams.In, w, o.operand)
+			err = storeSecret(ctx, s, streams.In, w, o)
 		}
 	default:
 		code, err = runConfiguredCommand(ctx, s, streams, w, o, extra, declared.scripts)

@@ -217,6 +217,7 @@ type Resource interface {
 | --- | --- | --- | --- |
 | `missing`, no error | `pending  ID  message` | Confirmed, re-inspected, applied in order | 10 with `--exit-code`, else 0 |
 | Script health or last attempt needs attention in status | `attention  ID  message` | Status alone schedules no apply work | 10 with `--exit-code`, else 0 |
+| `WaitFor` guard gives a reason | `waiting  ID  message` | Deferred until a new plan | 0 unless status needs attention |
 | not missing, no error | `present  ID  message` | Skipped | 0 |
 | error | `ID  message` if a message exists, then the error | Stops before confirmation; no log | 1 |
 
@@ -235,7 +236,7 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 
 `OwnedFile` uses `RootFile` with `Replace` enabled. Zero mode defaults to `0644`, and bits outside `0755` are refused. Desired content can be at most 8 MiB. An eligible existing file above that limit is pending replacement. An eligible file is regular, root:root and single-link. A file with matching bytes and mode is present. The plan shows `Create` or `Replace` for each pending owned file, with its path, mode and ordered follow-up vectors. A fresh creation uses exclusive publication. Before replacing a file, the writer rechecks the destination's identity and eligibility. [File safety](security.md#managed-files)
 
-`WithID` wraps any resource with a new ID. It and `Unless` both preserve optional command declarations.
+`WithID` wraps any resource with a new ID. It, `Unless` and `WaitFor` preserve optional command declarations.
 
 ## Components
 
@@ -265,17 +266,17 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 
 ## Engine
 
-By default, `engine.Inspect(facts, components, writer)` prints one heading per nonempty component and one entry per resource. A multiline message continues on indented lines. It stops at the first inspection error. Plan and status both report `N pending.` or `Nothing to change.` Status also reports script health and the most recent operation attempt. When a script needs attention, the `N need attention.` total counts both `attention` and `pending` entries. [Plan and status](cli.md#plan-and-status)
+By default, `engine.Inspect(facts, components, writer)` prints one heading per nonempty component and one entry per resource. A multiline message continues on indented lines. It stops at the first inspection error. Plan and status report waiting and pending counts separately, or `Nothing to change.` when neither applies and status needs no attention. Status also reports script health and the most recent operation attempt. When a script needs attention, the `N need attention.` total counts both `attention` and `pending` entries. [Plan and status](cli.md#plan-and-status)
 
 `engine.Apply(ctx, system, components, writer, confirm)`:
 
 1. Check `/var/lib/pipal-root/logs` and its parents with `TrustedDirectory`, allowing missing parts. Create `/var/lib/pipal-root` (0755) if absent.
 2. `AcquireLock("/var/lib/pipal-root/lock")`. A held lock returns `apperr.Locked` (exit 4) at once. There is no wait.
-3. Inspect each resource on read-only facts. `resources.Describe` follows `WithID` and `Unless` wrappers. The same inspection that produces the plan message records whether the row permits only file creation. A bound script's body and companion check share one row. An inspection error stops apply.
+3. Inspect each resource on read-only facts. `resources.Describe` follows `WithID`, `Unless` and `WaitFor` wrappers. The same inspection that produces the plan message records whether the row permits only file creation. A bound script's body and companion check share one row. An inspection error stops apply.
 4. If anything is pending, call `confirm`. A decline or failure stops here.
 5. Create the logs directory (0755) and `NewLog` at `logs/apply-<UTC yyyymmddThhmmssZ>-<RunID>.log`. Print its path. A converged run still opens a log.
 6. Attach the log with `WithCommandLog` and `WithQueryLog`.
-7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. If the row now needs an owned-file replacement and none was planned for that row, stop and ask the operator to run plan again. Otherwise print `Applying ID` and check for cancellation again before calling `Apply`. For an owned file or script row planned without replacement, `createOnly` also blocks replacement at publication if a file appeared after the recheck. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
+7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. A blocked `WaitFor` item prints `waiting` even in compact mode. If the row now needs an owned-file replacement and none was planned for that row, stop and ask the operator to run plan again. Otherwise print `Applying ID` and check for cancellation again before calling `Apply`. For an owned file or script row planned without replacement, `createOnly` also blocks replacement at publication if a file appeared after the recheck. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
 8. Close the log, then release the lock.
 
 With [compact reports](cli.md#compact-reports), inspection omits headings and present rows. Only a fresh script installation can supply a shorter plan description. The engine still checks each progress write before applying the resource. `Writer.EndProgress` finishes a group of dots when the component changes, before a setup action and when apply returns.
@@ -290,8 +291,9 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 
 1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `upgrade TOOL`, `secret NAME`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
 2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds and `run`, `compose` then validates extension names, component requirements, script declarations and any operation selector with a zero `Config` before the first host query.
-3. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
-4. Dispatch:
+3. For a [machine-bound entry point](build-on-root.md#bind-a-build-to-a-machine), validate the machine claim before host commands. Help and version skip this step.
+4. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
+5. Dispatch:
 
 | Command | Flow |
 | --- | --- |
@@ -411,7 +413,7 @@ A separate module calls `root.Main(factories...)` with `func(Config) Component` 
 - **Composition.** `cli.compose` appends extras after the built-ins in argument order. It clones each resource list, binds script declarations with qualified names and prefixes other IDs with `WithID`. For example, `spool` becomes `webapp/spool`.
 - **Requirements.** Before appending an extra component, `compose` checks each name in `Requires` against the built-ins and the extras already appended. A missing or later component causes exit 2. A built-in counts even when its switches are off. [Component order](build-on-root.md#component-order)
 - **Names.** An empty name or one already used exits 2. Validation runs first with a zero `Config`, before the CLI reads through the supplied `System` interface, and again with the loaded configuration for `plan`, `status`, `apply` and `run`. `version` and `doctor` print `Extra components: ...`.
-- **Author API.** `AptPackages`, `RootFile`, `DeveloperDir`, `DeveloperFile` and `PinnedTool` reuse stock resources. `OwnedFile(path, content, mode, then ...[]string)` adds explicit file replacement and follow-ups. `Unless(resource, guard)` can skip a resource with a reason. The caller supplies a valid name to `SecretPath(name)`, which builds the path. The CLI validates the name passed to `secret NAME`. [Public API](build-on-root.md#public-api) · [Secret name rules](cli.md#secret)
+- **Author API.** `AptPackages`, `RootFile`, `DeveloperDir`, `DeveloperFile` and `PinnedTool` reuse stock resources. `OwnedFile(path, content, mode, then ...[]string)` adds explicit file replacement and follow-ups. `Unless(resource, guard)` can skip a resource with a reason. `WaitFor(resource, guard)` keeps a deferred prerequisite visible. The caller supplies a valid name to `SecretPath(name)`, which builds the path. The CLI validates the name passed to `secret NAME`. [Public API](build-on-root.md#public-api) · [Secret name rules](cli.md#secret)
 - **Command admission.** `setCommandPolicy` collects root and developer vectors through `resources.Vectors`, clones each vector and compares it exactly during admission. `OwnedFile` declares its follow-ups as root vectors. Component `Query` and `Execute` predicates still apply to their respective surfaces. Developer declarations are admitted only on the `DevExecute` surface. `SetCommands` installs the policy for one invocation under the CLI mutex, and the CLI clears it on return. [Command admission](build-on-root.md#command-admission)
 
 ### Compiled script lifecycle
