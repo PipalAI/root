@@ -19,7 +19,8 @@
         preflight || exit 2
         [[ $enablement == enabled ]] || exit 2
     fi
-    if [[ $service == stopped ]]; then
+    # A blocking start also waits for an existing start job.
+    if [[ $service == stopped || $service == starting ]]; then
         systemctl --user start docker.service || exit 2
         preflight || exit 2
     fi

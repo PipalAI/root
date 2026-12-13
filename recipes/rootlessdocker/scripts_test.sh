@@ -49,6 +49,10 @@ cat > "$bin/systemctl" <<'FAKE'
 #!/bin/bash
 printf 'synthetic diagnostic\n' >&2
 case "$*" in
+    'list-units --all --plain --no-legend --no-pager --full user@1234.service')
+        printf M >&3
+        printf '%s\n' "${manager-user@1234.service loaded active running}"
+        exit "${manager_error:-0}" ;;
     '--user list-sockets --state=active --full --no-legend --no-pager')
         printf B >&3
         printf '%s/bus %s dbus.service\n%s\n' "$XDG_RUNTIME_DIR" "${bus-dbus.socket}" "$extra"
@@ -97,17 +101,17 @@ socket() (
     /usr/bin/python3 -ISB -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$1"
 )
 
-# B = user bus, S = service, C = context, I = engine. Compare the exact
-# sequence separately from the two silent streams.
+# M = system manager, B = user bus, S = service, C = context, I = engine.
+# Every bus query must be preceded by a fresh manager check.
 expect() {
-    local code=0 trace script=check
+    local code=0 trace script=check expected=${2//B/MB}
     if [[ $3 == action ]]; then script=action; fi
     trace=$(/usr/bin/env -i HOME="$home" USER=dev XDG_RUNTIME_DIR="$run" \
         fixture_state="$tmp/state" meta="$meta" unit="$unit" config="$config" \
         PATH="$home/.local/bin:$bin" properties="$properties" "${@:4}" \
         /bin/bash "$tmp/$script" "$3" </dev/null 3>&1 >"$tmp/out" 2>"$tmp/err") || code=$?
-    if [[ $code != "$1" || $trace != "$2" || -s $tmp/out ]]; then
-        printf 'fixture line %s failed (%s exit %s trace %s, expected %s %s)\n' "${BASH_LINENO[0]}" "$3" "$code" "$trace" "$1" "$2" >&2
+    if [[ $code != "$1" || $trace != "$expected" || -s $tmp/out ]]; then
+        printf 'fixture line %s failed (%s exit %s trace %s, expected %s %s)\n' "${BASH_LINENO[0]}" "$3" "$code" "$trace" "$1" "$expected" >&2
         exit 1
     fi
     if [[ $script == action && $1 != 0 ]]; then
@@ -159,6 +163,15 @@ touch "$run/bus"
 expect 2 '' preflight
 rm "$run/bus"
 socket bus
+mkdir "$run/systemd"
+socket systemd/private
+inactive='user@1234.service loaded inactive dead'
+expect 2 M setup manager_error=1
+expect 2 M setup manager= manager_error=3
+for bad in "${inactive/1234/1235}" "${inactive/.service/xservice}" "${inactive/loaded/masked}" \
+    "${inactive/inactive/unknown}" "${inactive% dead}" "$inactive"$'\n'"$inactive"; do
+    expect 2 M setup "manager=$bad"
+done
 expect 2 B setup bus_error=1
 expect 2 B action bus_error=1
 expect 2 B preflight bus=other.socket
@@ -237,6 +250,7 @@ write_meta() {
 }
 write_meta unix:///var/run/docker.sock
 expect 2 '' preflight
+expect 2 '' setup manager=
 expect 2 '' action
 grep -q 'unix:///var/run/docker.sock' "$meta/meta.json"
 write_meta "unix://$run/docker.sock"
@@ -321,7 +335,31 @@ ln -s "$bin/docker" "$home/.local/bin/docker"
 expect 2 '' setup
 rm "$home/.local/bin/docker"
 
+# A stopped manager can leave both socket nodes behind. Never try either.
+for row in '' "$inactive" 'user@1234.service loaded activating start'; do
+    for mode in setup driver v2 action; do
+        expect 1 M "$mode" "manager=$row" bus_error=1
+    done
+done
+starting=${properties/inactive/activating}
+starting=${starting/dead/start}
+for mode in setup driver v2; do
+    expect 2 B "$mode" bus_error=1
+    expect 1 BSC "$mode" "properties=$starting"
+done
+expect 2 BS setup "properties=${starting/SubState=start/SubState=auto-restart}"
+expect 2 BS setup "properties=${starting/enabled/disabled}"
+expect 2 BS setup "properties=${starting/"$unit"/elsewhere}"
+echo '# changed' >> "$unit"
+expect 2 BS action "properties=$starting"
+cp "$tmp/template" "$unit"
+touch "$run/docker.sock"
+expect 2 BS setup "properties=$starting"
+rm "$run/docker.sock"
 socket docker.sock
+for mode in setup driver v2; do
+    expect 1 BSC "$mode" "properties=$starting"
+done
 expect 2 BS setup
 expect 2 BS action
 properties=${properties/inactive/active}
@@ -395,9 +433,16 @@ enable() {
 start() {
     local s
     s=$(<"$fixture_state")
+    if [[ $s == *ActiveState=activating* ]]; then
+        [[ ${fail-} != waiting ]] || exit 1
+        [[ ${fail-} != stuck ]] || exit 0
+        s=${s/activating/active}
+        s=${s/SubState=start/SubState=running}
+    fi
     s=${s/inactive/active}
     printf '%s\n' "${s/dead/running}" > "$fixture_state"
     cd "$XDG_RUNTIME_DIR"
+    [[ ! -S docker.sock ]] || return 0
     /usr/bin/python3 -ISB -c 'import socket; socket.socket(socket.AF_UNIX).bind("docker.sock")'
 }
 create() {
@@ -459,6 +504,15 @@ printf '%s\n' "${running/enabled/disabled}" > "$tmp/state"
 expect 0 BSCABSC action
 printf '%s\n' "${running/enabled/enabled-runtime}" > "$tmp/state"
 expect 0 BSCABSC action
+# Start joins the enabled unit's job even if its socket already exists.
+printf '%s\n' "$starting" > "$tmp/state"
+expect 2 BSCT action fail=waiting
+expect 2 BSCTBSC action fail=stuck
+expect 0 BSCTBSC action
+expect 0 BSCI setup
+rm "$run/docker.sock"
+printf '%s\n' "$starting" > "$tmp/state"
+expect 0 BSCTBSC action
 rm "$run/docker.sock"
 printf '%s\n' "${stopped/disabled/enabled}" > "$tmp/state"
 expect 1 BSC setup

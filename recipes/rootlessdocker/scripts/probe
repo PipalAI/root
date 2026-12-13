@@ -115,6 +115,21 @@ inspect_context() {
     fi
 }
 
+# Both user sockets can outlive the manager. Match user-manager/enable's
+# system unit query before attempting any systemctl --user command.
+check_manager() {
+    local unit="user@$EUID.service" row
+    row=$(systemctl list-units --all --plain --no-legend --no-pager --full "$unit") || exit 2
+    [[ -n $row ]] || exit 1
+    [[ $row != *$'\n'* ]] || exit 2
+    [[ $row =~ ^[[:blank:]]*"$unit"[[:blank:]]+loaded[[:blank:]]+([a-z]+)[[:blank:]]+[^[:blank:]] ]] || exit 2
+    case ${BASH_REMATCH[1]} in
+        active|reloading|refreshing) ;;
+        inactive|failed|activating|deactivating) exit 1 ;;
+        *) exit 2 ;;
+    esac
+}
+
 inspect_service() {
     local dir=$HOME/.config/systemd/user unit output line key digest
     unit=$dir/docker.service
@@ -164,6 +179,9 @@ inspect_service() {
     esac
     case ${state[ActiveState]}/${state[SubState]} in
         active/running) service=running ;;
+        activating/start)
+            [[ $enablement == enabled ]] || exit 2
+            service=starting ;;
         inactive/dead|failed/failed) service=stopped ;;
         *) exit 2 ;;
     esac
@@ -194,17 +212,20 @@ preflight() {
     inspect_context
     absent "$runtime/bus" && exit 1
     [[ ! -L $runtime/bus && -S $runtime/bus && -O $runtime/bus ]] || exit 2
+    check_manager
     # Query the user manager over its private connection. Do not connect
     # to a socket-activated service to test whether it is running.
     sockets=$(systemctl --user list-sockets --state=active --full --no-legend --no-pager) || exit 2
     [[ $sockets =~ (^|$'\n')"$runtime/bus"[[:blank:]]+dbus\.socket[[:blank:]] &&
         $sockets != *"$socket"* ]] || exit 2
     inspect_service
-    if [[ $service == running ]]; then
+    # The socket can appear before the daemon reports readiness.
+    if absent "$socket"; then
+        [[ $service != running ]] || exit 2
+    else
+        [[ $service == running || $service == starting ]] || exit 2
         [[ ! -L $socket && -S $socket && -O $socket && -w $socket ]] || exit 2
         single_link "$socket" || exit 2
-    else
-        absent "$socket" || exit 2
     fi
     if [[ $context == rootless ]]; then
         # No name or override. Ask the CLI for the effective selection and
