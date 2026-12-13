@@ -3,6 +3,7 @@ package root_test
 import (
 	"bytes"
 	"embed"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -163,6 +164,30 @@ func TestNeedsRoot(t *testing.T) {
 	host.UID = 0
 	if pending, msg, err := file.Inspect(host); !pending || err != nil || !strings.Contains(msg, "Replace") {
 		t.Fatalf("root inspection = %v %q %v", pending, msg, err)
+	}
+	if calls := host.Mutations(); len(calls) != 0 {
+		t.Fatalf("inspection mutated host: %v", calls)
+	}
+}
+
+func TestDockerConflictGuard(t *testing.T) {
+	host := testsupport.Workbench()
+	host.VendorHost()
+	file := root.Unless(root.RootFile("/etc/demo.conf", "demo"), root.DockerConflict)
+	if pending, msg, err := file.Inspect(host); !pending || err != nil {
+		t.Fatalf("clean host: %v %q %v", pending, msg, err)
+	}
+
+	const socket = "/etc/systemd/system/docker.socket"
+	host.Link(socket, "/lib/systemd/system/docker.socket")
+	if pending, msg, err := file.Inspect(host); pending || msg != "This host has its own Docker. Leaving Docker alone." || err != nil {
+		t.Fatalf("foreign socket: %v %q %v", pending, msg, err)
+	}
+
+	host.Link(socket, "/dev/null")
+	host.Errors["Lstat /etc/apt/sources.list.d/pipal-root-docker.sources"] = fs.ErrPermission
+	if pending, msg, err := file.Inspect(host); pending || msg != "" || err != fs.ErrPermission {
+		t.Fatalf("source inspection failed: %v %q %v", pending, msg, err)
 	}
 	if calls := host.Mutations(); len(calls) != 0 {
 		t.Fatalf("inspection mutated host: %v", calls)

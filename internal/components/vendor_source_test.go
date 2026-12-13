@@ -1,13 +1,76 @@
 package components_test
 
 import (
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/PipalAI/pipal-root"
 	"github.com/PipalAI/pipal-root/internal/system"
 	"github.com/PipalAI/pipal-root/internal/system/systemtest"
 )
+
+func TestDockerConflictMatchesStock(t *testing.T) {
+	const source = "/etc/apt/sources.list.d/pipal-root-docker.sources"
+	const foreign = "This host has its own Docker. Leaving Docker alone."
+	const occupied = source + " is occupied; left unchanged. Skipping dependent resources."
+	units := []string{"docker.service", "docker.socket", "containerd.service"}
+	rows := vendor(false, true)[1].Resources
+	if len(rows) != len(dockerIDs) {
+		t.Fatalf("got %d Docker rows, want %d", len(rows), len(dockerIDs))
+	}
+	for _, tc := range []struct {
+		name   string
+		masks  int
+		path   string
+		reason string
+		err    error
+	}{
+		{"clean", 0, "", "", nil},
+		{"partial masks", 2, "", "", nil},
+		{"partial masks with Docker", 2, "/usr/bin/docker", foreign, nil},
+		{"all masks with Docker", 3, "/usr/bin/docker", "", nil},
+		{"occupied unit", 1, "/etc/systemd/system/docker.socket", foreign, nil},
+		{"foreign source", 0, "/etc/apt/sources.list.d/docker.list", foreign, nil},
+		{"partial masks with foreign source", 1, "/etc/apt/sources.list.d/docker.sources", foreign, nil},
+		{"all masks with foreign source", 3, "/etc/apt/sources.list.d/docker.sources", "", nil},
+		{"occupied vendor source", 0, source, occupied, nil},
+		{"all masks with occupied vendor source", 3, source, occupied, nil},
+		{"unreadable vendor source", 3, source, "", fs.ErrPermission},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := systemtest.Workbench()
+			f.VendorHost()
+			for _, unit := range units[:tc.masks] {
+				f.Link("/etc/systemd/system/"+unit, "/dev/null")
+			}
+			if tc.path != "" {
+				f.File(tc.path, "foreign", 0, 0644)
+			}
+			if tc.err != nil {
+				f.Errors["ReadFile "+source] = tc.err
+			}
+			reason, err := root.DockerConflict(f)
+			if reason != tc.reason || err != tc.err {
+				t.Fatalf("DockerConflict = %q, %v, want %q, %v", reason, err, tc.reason, tc.err)
+			}
+			blocked := reason != "" || err != nil
+			for i, r := range rows {
+				pending, msg, inspectErr := r.Inspect(f)
+				// Without a conflict, only the existing masks are already present.
+				wantPending := !blocked && i >= tc.masks
+				if pending != wantPending || inspectErr != err || (blocked && msg != reason) {
+					t.Errorf("%s: pending=%v message=%q err=%v, want pending=%v with guard %q %v",
+						r.ID(), pending, msg, inspectErr, wantPending, reason, err)
+				}
+			}
+			if calls := f.Mutations(); len(calls) != 0 {
+				t.Fatalf("inspection mutated host: %v", calls)
+			}
+		})
+	}
+}
 
 func TestOccupiedVendorSourceSkipsWholeGroup(t *testing.T) {
 	for _, name := range []string{"docker", "tailscale"} {

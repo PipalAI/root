@@ -48,14 +48,14 @@ func docker(cfg config.Config) resources.Component {
 		resources.WithID(linger, "docker/linger:"+cfg.Developer),
 	)
 	for i, r := range c.Resources {
-		c.Resources[i] = resources.Unless(r, foreignDocker)
+		c.Resources[i] = resources.Unless(r, DockerConflict)
 	}
 	return c
 }
 
-// foreignDocker preserves foreign unit paths. Before all masks exist it also looks for
+// DockerConflict detects foreign unit paths. Before all masks exist it also looks for
 // another Docker installation or apt source.
-func foreignDocker(f system.Facts) (string, error) {
+func DockerConflict(f system.Facts) (string, error) {
 	const reason = "This host has its own Docker. Leaving Docker alone."
 	masked := 0
 	for _, unit := range dockerUnits {

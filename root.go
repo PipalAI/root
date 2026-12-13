@@ -177,6 +177,12 @@ func Unless(r Resource, skip func(Facts) (string, error)) Resource {
 	return resources.Unless(r, skip)
 }
 
+// DockerConflict returns the built-in rootless Docker skip reason or an inspection error.
+// An empty reason and nil error mean no conflict. Check Config.DockerRootless separately.
+func DockerConflict(f Facts) (string, error) {
+	return components.DockerConflict(f)
+}
+
 // NeedsRoot is an Unless guard for inspections that require root access.
 // It skips the protected resource in a developer's report.
 func NeedsRoot(f Facts) (string, error) {

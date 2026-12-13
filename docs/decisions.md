@@ -70,6 +70,7 @@ The host baseline design is approved. The switches are implemented and unrelease
 | The Docker switch loads `nf_tables` | Adopted | On a fresh provider server the rootless setup tool refused to run until the module was loaded, and an unprivileged user cannot load it. The switch adds one modules-load file and one `modprobe` vector. Local guests could not show this |
 | Baseline files are created, never edited | Reviewed | The sshd drop-in, the sysctl file, the swap unit, the apt sources and the linger file are new files at fixed paths. An occupied path is left alone. Swap uses a systemd unit because `/etc/fstab` already exists. The one exception is `ufw`, which rewrites its own rule and state files when the firewall switch enables it |
 | Skip a vendor group when its apt source path is occupied | Reviewed | 2026-12-11. Check the declared source in the vendor's skip predicate. A differing file or another occupant stays intact, and every resource for that vendor reports the reason. Package installation uses the ordinary `Packages` resource. [Shared rules](baseline.md#shared-rules) |
+| Share the Docker conflict check with extensions | Adopted | 2026-12-13. `root.DockerConflict` returns the same skip reason or inspection error as the built-in Docker resources. Extensions can check for conflicts without duplicating the rules. They check `Config.DockerRootless` separately. [Docker](baseline.md#docker) |
 
 ## Earlier engineering decisions
 
