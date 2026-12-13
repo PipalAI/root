@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/PipalAI/pipal-root/internal/components"
@@ -23,12 +24,20 @@ func compose(
 		components: components.All(cfg),
 		scripts:    make(map[string]*resources.Script),
 	}
+	hasComponent := func(name string) bool {
+		return slices.ContainsFunc(result.components, func(c resources.Component) bool {
+			return c.Name == name
+		})
+	}
 	for _, factory := range extra {
 		c := factory(cfg)
-		if c.Name == "" || slices.ContainsFunc(result.components, func(used resources.Component) bool {
-			return used.Name == c.Name
-		}) {
+		if c.Name == "" || hasComponent(c.Name) {
 			return composition{}, usage("Invalid or duplicate extension name: " + c.Name)
+		}
+		for _, required := range c.Requires {
+			if !hasComponent(required) {
+				return composition{}, usage(fmt.Sprintf("Component %q requires %q to be listed before it.", c.Name, required))
+			}
 		}
 		c.Resources = slices.Clone(c.Resources)
 		ids := map[string]bool{}

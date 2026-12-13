@@ -14,6 +14,14 @@ Build on Root lets a separate Go module add components to Pipal Root. The module
 2. Call `root.Main(webapp)`, where `webapp` is a `func(root.Config) root.Component`. Give each component a stable, unique name. Use the constructors below or implement `ID`, `Inspect` and `Apply`. Inspect live state using `Facts` and declare the exact command vectors the resource needs. Run `go mod tidy` after adding your imports.
 3. Use `testsupport.Workbench()` to test an extension on a fake Ubuntu 26.04 host where the minimal configuration has no pending changes. Start with `testsupport.Ubuntu()` to supply your own package, launcher and home fixtures. Both provide `root` and `dev`. Script results with `Script`, `OnQuery`, `OnExecute` and `OnDevExecute`. Use `testsupport.Run` to exercise the CLI and check `Mutations()` after plan and status. [Example tests](../examples/webapp/lifecycle_test.go)
 
+### Component order
+
+If `webapp` needs `database` to come first, set `Requires: []string{"database"}` on the `webapp` component and call `root.Main(database, webapp)`. Declare the requirements even when the factory receives a zero `root.Config`. Root keeps the order you supply and never adds a missing component.
+
+Check the order locally with `version`. In a Go test, pass the same factories in the same order to `testsupport.Run` and check that `version` exits 0. If a required component is missing or comes later, Root names both components and exits 2 before inspecting the host.
+
+`Requires` checks names and order only. A built-in counts even when its switches are off. If a resource needs `docker.rootless = true`, use `root.Unless` to skip it when `cfg.DockerRootless` is false.
+
 ## Choose the command name
 
 The default command is `pipal-root`. In `examples/webapp`, the module path ends in `/pipal-root`, so `go build .` gives the executable that name. For an amd64 server, build from the module directory with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath .`. If your main package's import path ends in a different name, add `-o pipal-root` before the final dot.
@@ -63,6 +71,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `CommandName() string` | Returns the compiled command name. Use it for generated instructions and absolute launcher paths in units. |
 | `Config`, `Resource` | Aliases for the config and resource types. |
 | `Component` | Name, ordered resources, optional `Query` and `Execute` predicates. |
+| `Component.Requires []string` | Each name must match a built-in or an earlier extra component. [Component order](#component-order) |
 | `Facts`, `System`, `User`, `Result` | Host boundary and values. |
 | `Tool`, `Asset` | Pinned tools and architecture-specific assets. |
 | `AptPackages(names...)` | Local ID `apt-packages`. Requests missing packages. |

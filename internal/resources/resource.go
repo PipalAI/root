@@ -24,6 +24,8 @@ type Resource interface {
 type Component struct {
 	// Name identifies the component in plan headings and extension resource IDs.
 	Name string
+	// Requires lists the names of components that must come before this one.
+	Requires []string
 	// Resources lists the items in inspection and apply order.
 	Resources []Resource
 	// Query admits additional read-only argument vectors for this invocation.

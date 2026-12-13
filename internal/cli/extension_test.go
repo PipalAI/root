@@ -8,6 +8,7 @@ import (
 
 	"github.com/PipalAI/pipal-root"
 	"github.com/PipalAI/pipal-root/internal/cli"
+	"github.com/PipalAI/pipal-root/internal/paths"
 	"github.com/PipalAI/pipal-root/testsupport"
 )
 
@@ -103,4 +104,87 @@ func TestActualExtensionNameValidation(t *testing.T) {
 			t.Fatalf("%s: code %d mutations %v stderr %s", command, code, f.Mutations(), &stderr)
 		}
 	}
+}
+
+func TestComponentRequirements(t *testing.T) {
+	database := func(root.Config) root.Component { return root.Component{Name: "database"} }
+	webapp := func(root.Config) root.Component {
+		return root.Component{
+			Name:      "webapp",
+			Requires:  []string{"docker", "database"},
+			Resources: []root.Resource{root.RootFile("/etc/webapp.conf", "")},
+		}
+	}
+
+	t.Run("earlier extra and built-in", func(t *testing.T) {
+		var out, stderr bytes.Buffer
+		code := testsupport.Run([]string{"version"}, testsupport.New(), nil, &out, &stderr, database, webapp)
+		if code != 0 || stderr.Len() != 0 || !strings.Contains(out.String(), "Extra components: database, webapp") {
+			t.Fatalf("version: code=%d stdout=%q stderr=%q", code, &out, &stderr)
+		}
+		for _, enabled := range []bool{false, true} {
+			f := testsupport.Workbench()
+			if enabled {
+				f.VendorHost()
+				f.File(paths.Config, vendorConfig, 0, 0644)
+			}
+			var out, stderr bytes.Buffer
+			code := testsupport.Run([]string{"plan"}, f, nil, &out, &stderr, database, webapp)
+			if code != 0 || stderr.Len() != 0 || len(f.Mutations()) != 0 ||
+				strings.Contains(out.String(), "\ndocker\n") != enabled ||
+				!strings.Contains(out.String(), "pending  webapp/root-file:/etc/webapp.conf") {
+				t.Fatalf("docker.rootless=%t: code=%d stdout=%q stderr=%q writes=%v", enabled, code, &out, &stderr, f.Mutations())
+			}
+		}
+	})
+
+	for _, tc := range []struct {
+		name  string
+		extra []func(root.Config) root.Component
+	}{
+		{"missing", []func(root.Config) root.Component{webapp}},
+		{"listed later", []func(root.Config) root.Component{webapp, database}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := root.CommandName() + `: Component "webapp" requires "database" to be listed before it.` + "\n"
+			for _, args := range [][]string{
+				nil, {"--help"}, {"version"}, {"init"}, {"init", "--print"}, {"doctor"}, {"plan"}, {"status"},
+				{"apply"}, {"upgrade", "mise"}, {"secret", "app-token"}, {"run", "--help"}, {"run", "webapp/job"},
+			} {
+				f := testsupport.Ubuntu()
+				var out, stderr bytes.Buffer
+				code := testsupport.Run(args, f, nil, &out, &stderr, tc.extra...)
+				if code != 2 || len(f.Calls) != 0 || out.Len() != 0 || stderr.String() != want {
+					t.Fatalf("%v: code=%d stdout=%q stderr=%q calls=%v", args, code, &out, &stderr, f.Calls)
+				}
+			}
+		})
+	}
+
+	want := root.CommandName() + `: Component "webapp" requires "webapp" to be listed before it.` + "\n"
+	t.Run("requires itself", func(t *testing.T) {
+		f := testsupport.Ubuntu()
+		var out, stderr bytes.Buffer
+		code := testsupport.Run([]string{"version"}, f, nil, &out, &stderr, func(root.Config) root.Component {
+			return root.Component{Name: "webapp", Requires: []string{"webapp"}}
+		})
+		if code != 2 || len(f.Calls) != 0 || out.Len() != 0 || stderr.String() != want {
+			t.Fatalf("version: code=%d stdout=%q stderr=%q calls=%v", code, &out, &stderr, f.Calls)
+		}
+	})
+
+	t.Run("requires itself with loaded config", func(t *testing.T) {
+		f := testsupport.Workbench()
+		var out, stderr bytes.Buffer
+		code := testsupport.Run([]string{"plan"}, f, nil, &out, &stderr, func(cfg root.Config) root.Component {
+			c := root.Component{Name: "webapp"}
+			if cfg.Developer != "" {
+				c.Requires = []string{"webapp"}
+			}
+			return c
+		})
+		if code != 2 || len(f.Mutations()) != 0 || out.Len() != 0 || stderr.String() != want {
+			t.Fatalf("plan: code=%d stdout=%q stderr=%q writes=%v", code, &out, &stderr, f.Mutations())
+		}
+	})
 }

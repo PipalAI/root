@@ -123,6 +123,8 @@ Ctrl-C or `SIGTERM` cancels the running command, starts no further item and exit
 
 A [Build on Root](build-on-root.md) binary runs its extra components after the built-ins, with IDs prefixed by the component name. Its `version` and `doctor` end with `Extra components: NAME`. An empty, duplicate or built-in component name exits 2.
 
+Root checks `Requires` on every command, including `version`. If a required component is missing or listed too late, Root names both components and exits 2 before inspecting the host. [Component order](build-on-root.md#component-order)
+
 A compiled setup action inherits the caller's stdin, stdout and stderr directly. Apply keeps its normal plan, confirmation and progress output. Check probes start with closed stdin and must stay silent. [Script actions and checks](build-on-root.md#compiled-scripts)
 
 ### upgrade

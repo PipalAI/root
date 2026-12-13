@@ -39,6 +39,7 @@ The maintainer approved owned files, declared command vectors and secret storage
 
 | Decision | Status | Rationale |
 | --- | --- | --- |
+| Check component order in custom builds | Adopted | 2026-12-13. Extra components name their prerequisites in `Requires`. Authors can catch missing or misplaced components locally with `version` while keeping control of the order passed to `root.Main`. [Component order](build-on-root.md#component-order) |
 | Select the CLI name at build time | Adopted | 2026-12-12. Custom builds default to `pipal-root`. A linker override lets an author keep the stock launcher and use a distinct name consistently in help, diagnostics and generated units. Configuration and state stay shared. [Command name](build-on-root.md#choose-the-command-name) |
 | Let custom builds update their own files | Adopted | `OwnedFile` plans content and mode changes at an explicit path and protects foreign occupants. It publishes atomically and reports failed and unrun follow-ups for manual recovery. Stock `RootFile` stays create-only. [File resources](architecture.md#resources) |
 | Recheck owned-file replacement for each pending row | Reviewed | 2026-12-11. Apply requires a fresh plan if a still-pending row first needs a replacement at recheck. A script body and its companion check share one row. Fresh creates use exclusive publication. [Managed files](security.md#managed-files) |

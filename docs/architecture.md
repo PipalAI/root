@@ -210,7 +210,7 @@ type Resource interface {
 }
 ```
 
-`Inspect` receives read-only facts. The engine uses `resources.Describe` to distinguish pending work from status-only attention. It rechecks pending resources before calling `Apply`. A `Component` is a name, ordered resources, and optional `Query` and `Execute` predicates (`resource.go`).
+`Inspect` receives read-only facts. The engine uses `resources.Describe` to distinguish pending work from status-only attention. It rechecks pending resources before calling `Apply`. A `Component` has a name, optional `Requires`, ordered resources, and optional `Query` and `Execute` predicates (`resource.go`).
 
 | Inspection result | Plan and status line | Apply | Exit code |
 | --- | --- | --- | --- |
@@ -288,7 +288,7 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 `Run` and `MainInput` both parse the arguments and pass the result to `dispatch`. It holds the `invocation` mutex through command selection, execution and policy cleanup.
 
 1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `upgrade TOOL`, `secret NAME`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
-2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds and `run`, `compose` then validates extension names, script declarations and any operation selector with a zero `Config` before the first host query.
+2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds and `run`, `compose` then validates extension names, component requirements, script declarations and any operation selector with a zero `Config` before the first host query.
 3. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
 4. Dispatch:
 
@@ -408,6 +408,7 @@ Recovery uses live-state inspection and manual steps for partial results. Apply 
 A separate module calls `root.Main(factories...)` with `func(Config) Component` values. Author guide and API: [Build on Root](build-on-root.md).
 
 - **Composition.** `cli.compose` appends extras after the built-ins in argument order. It clones each resource list, binds script declarations with qualified names and prefixes other IDs with `WithID`. For example, `spool` becomes `webapp/spool`.
+- **Requirements.** Before appending an extra component, `compose` checks each name in `Requires` against the built-ins and the extras already appended. A missing or later component causes exit 2. A built-in counts even when its switches are off. [Component order](build-on-root.md#component-order)
 - **Names.** An empty name or one already used exits 2. Validation runs first with a zero `Config`, before the CLI reads through the supplied `System` interface, and again with the loaded configuration for `plan`, `status`, `apply` and `run`. `version` and `doctor` print `Extra components: ...`.
 - **Author API.** `AptPackages`, `RootFile`, `DeveloperDir`, `DeveloperFile` and `PinnedTool` reuse stock resources. `OwnedFile(path, content, mode, then ...[]string)` adds explicit file replacement and follow-ups. `Unless(resource, guard)` can skip a resource with a reason. The caller supplies a valid name to `SecretPath(name)`, which builds the path. The CLI validates the name passed to `secret NAME`. [Public API](build-on-root.md#public-api) · [Secret name rules](cli.md#secret)
 - **Command admission.** `setCommandPolicy` collects root and developer vectors through `resources.Vectors`, clones each vector and compares it exactly during admission. `OwnedFile` declares its follow-ups as root vectors. Component `Query` and `Execute` predicates still apply to their respective surfaces. Developer declarations are admitted only on the `DevExecute` surface. `SetCommands` installs the policy for one invocation under the CLI mutex, and the CLI clears it on return. [Command admission](build-on-root.md#command-admission)

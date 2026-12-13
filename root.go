@@ -31,6 +31,7 @@ import (
 // Main runs the CLI with extra components after the built-ins, in argument order,
 // and exits with its status. Each factory must accept a zero Config during
 // declaration validation and give its component a stable, unique name.
+// Declare Requires even with a zero Config so Main can check the order before host inspection.
 func Main(extra ...func(Config) Component) {
 	os.Exit(cli.Run(os.Args[1:], system.New(), os.Stdin, os.Stdout, os.Stderr, extra...))
 }
@@ -46,6 +47,9 @@ type Config = config.Config
 // Component groups Resources under one Name in the order they should be applied.
 // Its optional Query and Execute predicates admit additional argument vectors for
 // inspection and root execution. Match only the exact vectors the component needs.
+// Requires lists the names of built-ins or earlier extra components. Built-ins
+// count even when their switches are off. Use Unless to guard resources that
+// depend on a setting.
 type Component = resources.Component
 
 // Resource describes one change. A custom resource implements these methods.
