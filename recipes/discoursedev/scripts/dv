@@ -1,0 +1,97 @@
+
+import ctypes
+import json
+import tempfile
+
+
+def mise(*args, **overrides):
+    env = dict(os.environ, MISE_AUTO_INSTALL="0", MISE_SELF_UPDATE_AUTO="0",
+               MISE_NO_HOOKS="1", **overrides)
+    return subprocess.run([MISE, *args], cwd=env["HOME"], env=env, check=True,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL).stdout
+
+
+def publish(source, target):
+    # Linux renameat2(AT_FDCWD, ..., RENAME_NOREPLACE). A kill cannot leave
+    # the published inode linked to both the stage and the installation.
+    require(regular(source))
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    if rename(-100, os.fsencode(source), -100, os.fsencode(target), 1):
+        raise OSError(ctypes.get_errno(), "exclusive publication failed")
+
+
+def publish_text(target, content):
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stage:
+        stage.write(content)
+    try:
+        publish(Path(stage.name), target)
+    except Exception:
+        os.unlink(stage.name)
+        raise
+
+
+def install(arch, version, checksum, binary):
+    # mise can reuse an existing version directory or remove it on failure.
+    # Give it an empty home, then move only verified files into vacant paths.
+    DATA.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=DATA) as tmp:
+        asset = f"dv_{version}_linux_{arch}.tar.gz"
+        request = f"{TOOL}[asset_pattern={asset},checksum=sha256:{checksum}]@{version}"
+        mise("--no-config", "install", request, HOME=tmp, PATH="/usr/local/bin:/usr/bin:/bin",
+             MISE_DATA_DIR=str(Path(tmp) / DATA.relative_to(HOME)), MISE_SYSTEM_DATA_DIR=tmp + "/system")
+        staged = Path(tmp) / INSTALLS.relative_to(HOME)
+        source = staged / version / "dv"
+        require(directory(staged) and directory(staged / version) and regular(source))
+        actual = digest(source)
+        require(binary is None or binary == actual)
+        verify(source, version)
+        # Recheck after the download, before publishing into the developer's home.
+        ready, _, installed, *current = inspect()
+        require(ready and not installed and current == [arch, version, checksum, binary])
+        content = pin(version, arch, checksum, actual)
+        if binary is None:
+            PIN.parent.mkdir(parents=True, exist_ok=True)
+            publish_text(PIN, content)
+
+        dest = INSTALLS / version
+        dest.mkdir(parents=True, exist_ok=True)
+        # Even with an existing shim, seeing the binary alone must not
+        # complete a setup interrupted before the real resolution checks.
+        if not pending():
+            publish_text(PENDING, content)
+        # Keep mise's tool-local backend identity. Leave its shared manifest alone.
+        for name in (".mise.backend.toml", f"{version}/LICENSE", f"{version}/README.md"):
+            if not regular(INSTALLS / name):
+                publish(staged / name, INSTALLS / name)
+        publish(source, dest / "dv")
+
+
+def resolve(version):
+    entry, = json.loads(mise("ls", "--current", "--json", TOOL, MISE_OFFLINE="1"))
+    require(entry["source"]["path"] == str(PIN) and entry["active"]
+            and entry["version"] == entry["requested_version"] == version)
+    path = INSTALLS / version / "dv"
+    require(mise("which", "dv", MISE_OFFLINE="1") == os.fsencode(path) + b"\n")
+    if not shim_ready():
+        SHIM.parent.mkdir(parents=True, exist_ok=True)
+        SHIM.symlink_to(MISE)
+    require(shutil.which("dv") == str(SHIM))
+
+
+def setup():
+    ready, resolved, installed, arch, version, checksum, binary = inspect()
+    require(ready)
+    if installed and resolved:
+        return
+    if not installed:
+        install(arch, version, checksum, binary)
+    resolve(version)
+    if pending():
+        PENDING.unlink()
+
+
+try:
+    setup()
+except Exception:
+    sys.exit("Cannot install or resolve pinned dv. Check the mise configuration, installation and PATH.")

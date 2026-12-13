@@ -2,7 +2,7 @@
 
 A recipe is a reusable [Build on Root](build-on-root.md#author-guide) component. Compile its factory into your binary and pass it to `root.Main`. Built-ins run first, then your components in order. Recipes add no runtime plugins, hooks or Root configuration keys.
 
-The [public API](build-on-root.md#public-api) and [webapp example](../examples/webapp/) are tested. Shared packages under `recipes/` and the Discourse example are planned. The stock binary stays independent.
+The [public API](build-on-root.md#public-api) and [webapp example](../examples/webapp/) are tested. The [user manager](../recipes/usermanager/) and [dv CLI](../recipes/discoursedev/) recipes have fake and script tests. The Discourse example is planned. The stock binary stays independent.
 
 ## Author contract
 
@@ -28,7 +28,7 @@ Use [testsupport](../testsupport/) to check order, IDs, identities and zero fram
 
 ## Planned Discourse example
 
-`discourse-dev` would install only the dv CLI as the developer, independently of Docker setup. The complete example would enable [stock preparation](baseline.md#docker) with `docker.rootless = true` and add `user-manager`, `rootless-docker` and `discourse-dev` in order. Setup without login, reboot, loopback preview over SSH and extraction remain untried.
+Pass `discoursedev.Component` to `root.Main` to install only the dv CLI as the developer. It needs Workbench and Python 3.11 or newer at `/usr/bin/python3`. Docker is optional. The complete example would enable [stock preparation](baseline.md#docker) with `docker.rootless = true` and add `user-manager`, `rootless-docker` and `discourse-dev` in order. Setup without login, reboot, loopback preview over SSH and extraction remain untried.
 
 ### dv and mise
 
@@ -41,9 +41,11 @@ Stable [dv v1.0.116](https://github.com/discourse/dv/releases/tag/v1.0.116) ship
 
 Root pins mise v2026.12.6. Its [GitHub backend](https://github.com/jdx/mise/blob/v2026.12.6/src/backend/github.rs#L3438-L3457) prefers the API digest and otherwise looks for a release checksum. Without an expected hash, mise can [generate one from the download](https://github.com/jdx/mise/blob/v2026.12.6/src/backend/mod.rs#L7535-L7542). A successful install alone cannot prove verification.
 
-**Planned install.** Pin `github:discourse/dv` to `1.0.116`, the exact platform filename (`asset_pattern`) and [checksum](https://github.com/jdx/mise/blob/v2026.12.6/docs/dev-tools/backends/github.md#L522-L551) (`sha256:` plus the digest). Test rejection of mismatches before extraction. Preserve foreign configuration. Check for PATH shadowing in Root's developer environment and a fresh login. Verify explicit updates before switching pins. [dv upgrade](https://github.com/discourse/dv/blob/v1.0.116/internal/cli/upgrade.go#L68-L125) replaces the executable without checking the published digest.
+**Setup.** `discourse-dev/dv` starts at `github:discourse/dv@1.0.116`. Setup requires `/usr/local/bin/mise` to point to Workbench's [v2026.12.6 binary](../internal/components/pins.go) with the reviewed SHA-256 for this architecture. Workbench can preserve another release. The recipe stages just dv in an empty home with an explicit [asset name and checksum](https://github.com/jdx/mise/blob/v2026.12.6/docs/dev-tools/backends/github.md#L538-L551). It creates `~/.config/mise/conf.d/dv.toml` exclusively and keeps later managed pins. An interrupted installation stays pending until setup verifies the active pin, `mise which dv` and the shim on Root's developer PATH.
 
-**Planned probe.** Bypass mise and shims. [Config loading](https://github.com/jdx/mise/blob/v2026.12.6/src/config/mod.rs#L5384-L5388) can [create or refresh tracking entries](https://github.com/jdx/mise/blob/v2026.12.6/src/config/tracking.rs#L35-L49). Run [`dv version`](https://github.com/discourse/dv/blob/v1.0.116/internal/cli/version.go) by absolute path with `DV_SKIP_UPDATE_CHECK=1` to suppress [background requests and state writes](https://github.com/discourse/dv/blob/v1.0.116/internal/cli/update_check.go#L66-L130). Compare the result silently against the pin. Side effects remain untested.
+**Configuration.** The stock Node seed and separate `conf.d/*.toml` files can coexist. Each additional file may contain a `[tools]` line and one distinct short tool name with a quoted three-part numeric version, such as `go = "1.27.5"`. The recipe refuses links, duplicate tools, dv overrides and hooks. Resolve conflicts such as `~/.local/bin/dv` manually. Explicit updates are planned. Avoid [dv upgrade](https://github.com/discourse/dv/blob/v1.0.116/internal/cli/upgrade.go#L68-L125), which replaces the executable without checking the published digest.
+
+**Inspection.** The probe checks the executable hash recorded in the developer-owned pin and runs [`dv version`](https://github.com/discourse/dv/blob/v1.0.116/internal/cli/version.go) directly from `~/.local/share/mise/installs/github-discourse-dv/<version>/dv`. It sets `DV_SKIP_UPDATE_CHECK=1` to suppress [background requests and state writes](https://github.com/discourse/dv/blob/v1.0.116/internal/cli/update_check.go#L66-L130). It bypasses mise and shims because [config loading](https://github.com/jdx/mise/blob/v2026.12.6/src/config/mod.rs#L5384-L5388) can [write tracking entries](https://github.com/jdx/mise/blob/v2026.12.6/src/config/tracking.rs#L35-L49). Live installation, checksum rejection, probe side effects and PATH in a fresh login remain untried.
 
 ### Rootless Docker
 
