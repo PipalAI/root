@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
 )
 
 func disk(s system.Facts) Finding {

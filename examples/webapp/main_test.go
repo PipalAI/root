@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/PipalAI/pipal-root"
-	"github.com/PipalAI/pipal-root/testsupport"
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/testsupport"
 )
 
 func TestRootFilePreservesOperatorContent(t *testing.T) {

@@ -6,7 +6,7 @@ package resources
 import (
 	"context"
 
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Resource describes one item in a plan. Implementations must support repeated inspection.

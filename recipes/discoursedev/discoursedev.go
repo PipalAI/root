@@ -5,7 +5,7 @@ import (
 	"embed"
 	"time"
 
-	"github.com/PipalAI/pipal-root"
+	"github.com/PipalAI/root"
 )
 
 //go:embed scripts

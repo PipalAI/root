@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/config"
-	"github.com/PipalAI/pipal-root/internal/resources"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/resources"
+	"github.com/PipalAI/root/internal/system"
 )
 
 //go:embed apt/pipal-root-tailscale.sources

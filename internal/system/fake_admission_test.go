@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/output"
-	"github.com/PipalAI/pipal-root/internal/system"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/root/internal/output"
+	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
 func TestPackageStatusRequiresCompleteInstallation(t *testing.T) {

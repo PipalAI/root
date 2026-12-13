@@ -2,10 +2,10 @@
 package main
 
 import (
-	"github.com/PipalAI/pipal-root"
-	"github.com/PipalAI/pipal-root/recipes/discoursedev"
-	"github.com/PipalAI/pipal-root/recipes/rootlessdocker"
-	"github.com/PipalAI/pipal-root/recipes/usermanager"
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/recipes/discoursedev"
+	"github.com/PipalAI/root/recipes/rootlessdocker"
+	"github.com/PipalAI/root/recipes/usermanager"
 )
 
 var recipes = []func(root.Config) root.Component{

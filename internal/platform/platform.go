@@ -6,9 +6,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/apperr"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/apperr"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Facts contains the host identifiers used by the platform checks.

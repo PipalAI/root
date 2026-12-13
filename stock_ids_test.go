@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/PipalAI/pipal-root"
-	"github.com/PipalAI/pipal-root/internal/components"
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/internal/components"
 )
 
 func TestStockResourceIDs(t *testing.T) {

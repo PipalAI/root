@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/version"
+	"github.com/PipalAI/root/internal/version"
 )
 
 func main() {

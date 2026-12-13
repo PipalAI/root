@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Fake implements the host boundary using mutable fixtures and a call log.

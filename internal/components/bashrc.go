@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/system"
 )
 
 const (

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/system"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
 func TestOwnedFileInspectAndApply(t *testing.T) {

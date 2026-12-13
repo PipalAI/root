@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // A dropped SSH session sends SIGHUP. Under the apply context it must neither

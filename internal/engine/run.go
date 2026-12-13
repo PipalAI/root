@@ -7,10 +7,10 @@ import (
 	"io"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/apperr"
-	"github.com/PipalAI/pipal-root/internal/output"
-	"github.com/PipalAI/pipal-root/internal/resources"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/apperr"
+	"github.com/PipalAI/root/internal/output"
+	"github.com/PipalAI/root/internal/resources"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Run executes a bound operation under the apply lock and records its result.

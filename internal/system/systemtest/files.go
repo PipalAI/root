@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Node stores file metadata and the content or link target for a fixture path.

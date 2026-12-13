@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // RootSSHSettings reads effective settings for root when sshd can evaluate them.

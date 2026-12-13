@@ -1,4 +1,4 @@
-module github.com/PipalAI/pipal-root
+module github.com/PipalAI/root
 
 go 1.27.0
 

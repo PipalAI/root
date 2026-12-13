@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PipalAI/pipal-root"
-	"github.com/PipalAI/pipal-root/internal/engine"
-	"github.com/PipalAI/pipal-root/internal/output"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/resources"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/internal/engine"
+	"github.com/PipalAI/root/internal/output"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/resources"
+	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
 func TestApplyRefusesNewOwnedFileReplacement(t *testing.T) {

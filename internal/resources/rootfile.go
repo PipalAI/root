@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/output"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/output"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // ErrCreationConflict reports a planned creation that now needs replacement.

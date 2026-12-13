@@ -130,7 +130,7 @@ On 2026-12-10 this log retired the entries for apt simulation, receipts, transie
 | Decision | Status | Rationale |
 |---|---|---|
 | CLI and package name `pipal-root` | Proposed | Not `root`, which would be confusing and unsafe to type |
-| The repository is `PipalAI/pipal-root` and the module path is `github.com/PipalAI/pipal-root` | Owner | The module path matches its repository, so fetching the module depends on one host |
+| The repository is `PipalAI/root` and the module path is `github.com/PipalAI/root` | Owner | The module path matches its repository, so fetching the module depends on one host |
 | Website name | Proposed | The umbrella site is `pipalai.org`. No subdomain has been reserved or checked |
 
 ## Open questions

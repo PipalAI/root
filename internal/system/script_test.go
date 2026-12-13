@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PipalAI/pipal-root"
-	"github.com/PipalAI/pipal-root/internal/cli"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/internal/cli"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
 func TestBoundProbeIdentityAndFixedPath(t *testing.T) {

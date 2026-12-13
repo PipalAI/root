@@ -6,9 +6,9 @@ import (
 	"context"
 	"io"
 
-	"github.com/PipalAI/pipal-root"
-	"github.com/PipalAI/pipal-root/internal/cli"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/internal/cli"
+	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
 // Fake records host calls while keeping files, accounts and command results in memory.

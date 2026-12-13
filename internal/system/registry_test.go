@@ -1,8 +1,8 @@
 package system_test
 
 import (
-	"github.com/PipalAI/pipal-root/internal/components"
-	"github.com/PipalAI/pipal-root/internal/config"
+	"github.com/PipalAI/root/internal/components"
+	"github.com/PipalAI/root/internal/config"
 	"os"
 	"regexp"
 	"slices"

@@ -8,11 +8,11 @@ import (
 	"io/fs"
 	"path/filepath"
 
-	"github.com/PipalAI/pipal-root/internal/apperr"
-	"github.com/PipalAI/pipal-root/internal/output"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/resources"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/apperr"
+	"github.com/PipalAI/root/internal/output"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/resources"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Apply locks the host, inspects the plan and asks for confirmation before applying changes.

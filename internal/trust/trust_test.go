@@ -4,9 +4,9 @@ import (
 	"io/fs"
 	"testing"
 
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
-	"github.com/PipalAI/pipal-root/internal/trust"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system/systemtest"
+	"github.com/PipalAI/root/internal/trust"
 )
 
 func TestOwnershipAndPathTypes(t *testing.T) {

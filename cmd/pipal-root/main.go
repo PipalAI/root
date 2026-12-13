@@ -2,7 +2,7 @@
 // It runs the built-in components in their standard order.
 package main
 
-import "github.com/PipalAI/pipal-root"
+import "github.com/PipalAI/root"
 
 func main() {
 	root.Main()

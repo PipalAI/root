@@ -11,7 +11,7 @@ export GOTOOLCHAIN=local GOTELEMETRY=off GOENV=off GOWORK=off GOPROXY=off GOSUMD
 cd "$work/source"
 cp -- "$repo"/{LICENSE,THIRD-PARTY-NOTICES.md} .
 cp -- "$repo"/packaging/{build-release.go,install.sh} packaging/
-printf 'module github.com/PipalAI/pipal-root\n\ngo 1.23\n' >go.mod
+printf 'module github.com/PipalAI/root\n\ngo 1.23\n' >go.mod
 printf 'package version\nconst Version = "0.0.0-fixture"\n' >internal/version/version.go
 printf 'package main\nfunc main() {}\n' >cmd/pipal-root/main.go
 go build -mod=readonly -trimpath -o "$work/builder" ./packaging/build-release.go

@@ -4,10 +4,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/PipalAI/pipal-root/internal/components"
-	"github.com/PipalAI/pipal-root/internal/config"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/resources"
+	"github.com/PipalAI/root/internal/components"
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/resources"
 )
 
 func TestBuiltInOrderAndIDs(t *testing.T) {

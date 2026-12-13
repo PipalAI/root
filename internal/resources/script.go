@@ -12,8 +12,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Script declares the executable files, identity and checks for one compiled extension action.

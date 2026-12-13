@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PipalAI/pipal-root/internal/config"
-	"github.com/PipalAI/pipal-root/internal/system"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
 func boundaryViolations(file *ast.File, cli bool) []string {
@@ -77,7 +77,7 @@ func boundaryViolations(file *ast.File, cli bool) []string {
 	return denied
 }
 
-const modulePath = "github.com/PipalAI/pipal-root"
+const modulePath = "github.com/PipalAI/root"
 
 // Check the stock binary's full dependency graph, including internal/system
 // and packages outside the source scan. Only direct recipe imports are restricted.

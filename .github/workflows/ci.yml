@@ -55,17 +55,17 @@ jobs:
           bash recipes/usermanager/scripts_test.sh
           bash recipes/rootlessdocker/scripts_test.sh
           bash recipes/discoursedev/scripts_test.sh
-      - run: go test -ldflags '-X github.com/PipalAI/pipal-root/internal/paths.Command=ops-root' ./internal/cli
+      - run: go test -ldflags '-X github.com/PipalAI/root/internal/paths.Command=ops-root' ./internal/cli
       - name: Check the Discourse example outside the checkout
         env:
           GOWORK: 'off'
         run: |
           cp -R examples/discourse "$RUNNER_TEMP/discourse"
           cd "$RUNNER_TEMP/discourse"
-          go mod edit -replace="github.com/PipalAI/pipal-root=$GITHUB_WORKSPACE"
+          go mod edit -replace="github.com/PipalAI/root=$GITHUB_WORKSPACE"
           go vet -mod=readonly ./...
           go test -mod=readonly -count=1 ./...
-          flags='-X github.com/PipalAI/pipal-root/internal/paths.Command=discourse-root'
+          flags='-X github.com/PipalAI/root/internal/paths.Command=discourse-root'
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath \
               -ldflags "$flags" -o "$RUNNER_TEMP/discourse-root-$arch" .
@@ -90,7 +90,7 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           deps=$(go list -deps ./cmd/pipal-root)
-          if grep -E '^github\.com/PipalAI/pipal-root/recipes(/|$)' <<< "$deps"; then
+          if grep -E '^github\.com/PipalAI/root/recipes(/|$)' <<< "$deps"; then
             echo 'The stock binary must stay independent of recipes.' >&2
             exit 1
           fi
@@ -115,7 +115,7 @@ jobs:
           go test ./...
           go build -trimpath -o "$RUNNER_TEMP/" .
           "$RUNNER_TEMP/pipal-root" --help | grep -Fx 'Usage: pipal-root <command> [options]'
-          flags='-X github.com/PipalAI/pipal-root/internal/paths.Command=webapp-root'
+          flags='-X github.com/PipalAI/root/internal/paths.Command=webapp-root'
           go test -ldflags "$flags" ./...
           go build -trimpath -ldflags "$flags" -o "$RUNNER_TEMP/webapp-root" .
           ln -s webapp-root "$RUNNER_TEMP/webapp-alias"

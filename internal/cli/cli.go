@@ -13,14 +13,14 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/PipalAI/pipal-root/internal/apperr"
-	"github.com/PipalAI/pipal-root/internal/config"
-	"github.com/PipalAI/pipal-root/internal/doctor"
-	"github.com/PipalAI/pipal-root/internal/output"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/resources"
-	"github.com/PipalAI/pipal-root/internal/system"
-	"github.com/PipalAI/pipal-root/internal/version"
+	"github.com/PipalAI/root/internal/apperr"
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/doctor"
+	"github.com/PipalAI/root/internal/output"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/resources"
+	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/version"
 )
 
 // Run executes a command with the caller's streams and returns its exit code.

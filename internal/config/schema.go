@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/version"
+	"github.com/PipalAI/root/internal/version"
 )
 
 // Problems lists the diagnostics for a configuration in reporting order.

@@ -7,9 +7,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/output"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/output"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
 )
 
 func confirm(

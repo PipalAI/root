@@ -1,16 +1,16 @@
 # Build on Root
 
-Build on Root lets a separate Go module add components to Pipal Root. The module imports `github.com/PipalAI/pipal-root` as `root` and builds a static binary that runs all built-ins first, then the extra components in order. Before compiled scripts, the webapp lifecycle passed in a disposable Ubuntu arm64 guest, including developer execution through `gnuenv -C`, secret storage, owned-file repair and repeat apply. A later webapp build also passed on an amd64 provider server. [Webapp runs](results/README.md)
+Build on Root lets a separate Go module add components to Pipal Root. The module imports `github.com/PipalAI/root` as `root` and builds a static binary that runs all built-ins first, then the extra components in order. Before compiled scripts, the webapp lifecycle passed in a disposable Ubuntu arm64 guest, including developer execution through `gnuenv -C`, secret storage, owned-file repair and repeat apply. A later webapp build also passed on an amd64 provider server. [Webapp runs](results/README.md)
 
 ## Author guide
 
-To share a component across builds, see [Recipes](recipes.md) for the author contract and a planned Discourse example.
+To share a component across builds, see [Recipes](recipes.md) for the author contract and the [Discourse example](../examples/discourse/README.md) for a working module.
 
-1. Create a module. Until Root has a public release, point the module at a checkout.
+1. Create a module. Until Root has a public release, point the module at a sibling checkout named `pipal-root`. For a new checkout, run `git clone https://github.com/PipalAI/root.git pipal-root` from the parent directory. Then run these commands in your module directory.
 
    ```sh
    go mod init example.com/webapp/pipal-root
-   go mod edit -require=github.com/PipalAI/pipal-root@v0.0.0 -replace=github.com/PipalAI/pipal-root=../pipal-root
+   go mod edit -require=github.com/PipalAI/root@v0.0.0 -replace=github.com/PipalAI/root=../pipal-root
    ```
 
 2. Call `root.Main(webapp)`, where `webapp` is a `func(root.Config) root.Component`. Give each component a stable, unique name. Use the constructors below or implement `ID`, `Inspect` and `Apply`. Inspect live state using `Facts` and declare the exact command vectors the resource needs. Run `go mod tidy` after adding your imports.
@@ -32,7 +32,7 @@ If the stock launcher already occupies `/usr/local/bin/pipal-root`, leave it in 
 
 ```sh
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o webapp-root \
-  -ldflags '-X github.com/PipalAI/pipal-root/internal/paths.Command=webapp-root' .
+  -ldflags '-X github.com/PipalAI/root/internal/paths.Command=webapp-root' .
 ```
 
 Use 1–63 lowercase ASCII letters, digits or hyphens, starting with a letter or digit. An invalid compiled name makes the CLI exit 2 before inspecting the host. Help, diagnostics and `root.CommandName()` use the compiled name even if you rename the file. The example uses it for the systemd unit, the helper and the secret hint. All builds share `/etc/pipal-root` and `/var/lib/pipal-root`, including secrets, the lock, logs, scripts and operation records.

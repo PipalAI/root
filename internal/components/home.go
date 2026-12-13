@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/resources"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/resources"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // DeveloperItem declares a path relative to the developer's home. A nil content pointer

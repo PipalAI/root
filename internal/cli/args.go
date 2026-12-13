@@ -4,8 +4,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/apperr"
-	"github.com/PipalAI/pipal-root/internal/paths"
+	"github.com/PipalAI/root/internal/apperr"
+	"github.com/PipalAI/root/internal/paths"
 )
 
 type options struct {

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PipalAI/pipal-root/internal/cli"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/root/internal/cli"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
 const baselineSwitches = "ssh=true\nfirewall=true\ntuning=true\n"

@@ -3,8 +3,8 @@ package systemtest
 import (
 	"io/fs"
 
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Workbench adds the installed core packages and the fd launcher to the Ubuntu fixture.

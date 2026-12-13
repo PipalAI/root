@@ -6,7 +6,7 @@ This standalone Go module adds a systemd user manager, rootless Docker and the D
 
 Review Root, the Go dependencies, the recipes and their embedded scripts. Compiled code has the privileges of the process. Root checks files and command vectors but cannot sandbox authors or guarantee that probes and their children are observational. The Docker switch adds a signed vendor apt source. Package maintainer scripts run as root. Setup and operation streams pass through unredacted.
 
-Use Go 1.27 or newer. [go.mod](go.mod) has one direct requirement, `github.com/PipalAI/pipal-root`. The local replacement supplies Root and all three recipes from the same reviewed checkout. The version `v0.0.0` is a placeholder. From the checkout root, try the consumer in a fresh directory outside the checkout.
+Use Go 1.27 or newer. [go.mod](go.mod) has one direct requirement, `github.com/PipalAI/root`. The local replacement supplies Root and all three recipes from the same reviewed checkout. The version `v0.0.0` is a placeholder. From the checkout root, try the consumer in a fresh directory outside the checkout.
 
 ```sh
 (
@@ -16,10 +16,10 @@ Use Go 1.27 or newer. [go.mod](go.mod) has one direct requirement, `github.com/P
   work=$(mktemp -d)
   cp -R examples/discourse "$work/discourse"
   cd "$work/discourse"
-  go mod edit -replace="github.com/PipalAI/pipal-root=$checkout"
+  go mod edit -replace="github.com/PipalAI/root=$checkout"
   go vet -mod=readonly ./...
   go test -mod=readonly -count=1 ./...
-  flags='-X github.com/PipalAI/pipal-root/internal/paths.Command=discourse-root'
+  flags='-X github.com/PipalAI/root/internal/paths.Command=discourse-root'
   for arch in amd64 arm64; do
     CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath \
       -ldflags "$flags" -o "$work/discourse-root-$arch" .

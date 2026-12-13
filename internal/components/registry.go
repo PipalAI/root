@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/PipalAI/pipal-root/internal/config"
-	"github.com/PipalAI/pipal-root/internal/resources"
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/resources"
 )
 
 // All returns the ordered stock components, including empty groups for disabled switches.

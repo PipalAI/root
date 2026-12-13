@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // BindScript records probes and actions separately and uses the account present at call time.

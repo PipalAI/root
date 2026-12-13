@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PipalAI/pipal-root"
-	"github.com/PipalAI/pipal-root/testsupport"
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/testsupport"
 )
 
 //go:embed config.toml

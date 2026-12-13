@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PipalAI/pipal-root"
-	"github.com/PipalAI/pipal-root/testsupport"
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/testsupport"
 )
 
 func TestRootScriptDeveloper(t *testing.T) {
@@ -138,7 +138,7 @@ var files embed.FS
 
 func TestEmbeddedText(t *testing.T) {
 	text := root.EmbeddedText(files)
-	if got := text("go.mod"); !strings.HasPrefix(got, "module github.com/PipalAI/pipal-root\n") {
+	if got := text("go.mod"); !strings.HasPrefix(got, "module github.com/PipalAI/root\n") {
 		t.Fatalf("unexpected embedded text %q", got)
 	}
 	defer func() {

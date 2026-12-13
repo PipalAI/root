@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PipalAI/pipal-root"
-	"github.com/PipalAI/pipal-root/internal/cli"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/testsupport"
+	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/internal/cli"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/testsupport"
 )
 
 func TestExtraComponents(t *testing.T) {

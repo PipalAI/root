@@ -63,7 +63,7 @@ Repository files and directories
 | `docs/` | [Product](product.md), [architecture](architecture.md), [code tour](code-tour.md), [CLI](cli.md), [security](security.md), [roadmap](roadmap.md), [testing](testing.md), [operations](operations.md), [decisions](decisions.md), [workbench pins](workbench.md), [host baseline](baseline.md) and [Build on Root](build-on-root.md) |
 | `docs/results/` | [What is proven](results/README.md) and the records for individual builds |
 | `branding/` | Logo, palette and copy. Not used by the binary |
-| `go.mod`, `go.sum` | Module `github.com/PipalAI/pipal-root`; one dependency, `github.com/BurntSushi/toml` v1.6.0 |
+| `go.mod`, `go.sum` | Module `github.com/PipalAI/root`; one dependency, `github.com/BurntSushi/toml` v1.6.0 |
 | `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md` | Agent rules, contributor guide, vulnerability reporting |
 | `README.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md` | Overview, MIT licence, the embedded LazyVim notice shipped in every archive |
 | `.editorconfig`, `.gitignore` | Editor settings, ignored paths |
@@ -91,7 +91,7 @@ The packages below make up the stock binary, its test support and the release bu
 | `testsupport` | Public fake and CLI test entry point | `fake.go`: `New`, `Ubuntu`, `Workbench`, `Run` |
 | `packaging` | Reproducible release builder (`package main`) | `build-release.go` |
 
-`examples/webapp` is a separate module (`example.com/webapp/pipal-root`) that imports Root through `replace github.com/PipalAI/pipal-root => ../..`.
+`examples/webapp` is a separate module (`example.com/webapp/pipal-root`) that imports Root through `replace github.com/PipalAI/root => ../..`.
 
 ## Package dependencies
 

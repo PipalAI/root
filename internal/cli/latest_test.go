@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PipalAI/pipal-root/internal/components"
-	"github.com/PipalAI/pipal-root/internal/config"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/root/internal/components"
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
 type releaseHost struct {

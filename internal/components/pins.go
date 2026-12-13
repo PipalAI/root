@@ -1,6 +1,6 @@
 package components
 
-import "github.com/PipalAI/pipal-root/internal/system"
+import "github.com/PipalAI/root/internal/system"
 
 var workbenchTools = []system.Tool{
 	{Name: "mise", Version: "2026.12.6", Format: "raw",

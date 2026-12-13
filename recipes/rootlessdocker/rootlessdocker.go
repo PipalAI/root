@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/PipalAI/pipal-root"
+	"github.com/PipalAI/root"
 )
 
 //go:embed scripts/probe

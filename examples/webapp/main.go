@@ -5,7 +5,7 @@ package main
 import (
 	"time"
 
-	"github.com/PipalAI/pipal-root"
+	"github.com/PipalAI/root"
 )
 
 func main() {

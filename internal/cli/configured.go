@@ -5,16 +5,16 @@ import (
 	"context"
 	"errors"
 
-	"github.com/PipalAI/pipal-root/internal/apperr"
-	"github.com/PipalAI/pipal-root/internal/components"
-	"github.com/PipalAI/pipal-root/internal/config"
-	"github.com/PipalAI/pipal-root/internal/engine"
-	"github.com/PipalAI/pipal-root/internal/output"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/platform"
-	"github.com/PipalAI/pipal-root/internal/resources"
-	"github.com/PipalAI/pipal-root/internal/system"
-	"github.com/PipalAI/pipal-root/internal/trust"
+	"github.com/PipalAI/root/internal/apperr"
+	"github.com/PipalAI/root/internal/components"
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/engine"
+	"github.com/PipalAI/root/internal/output"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/platform"
+	"github.com/PipalAI/root/internal/resources"
+	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/trust"
 )
 
 func runConfiguredCommand(

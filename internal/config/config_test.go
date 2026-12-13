@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PipalAI/pipal-root/internal/config"
+	"github.com/PipalAI/root/internal/config"
 )
 
 const minimal = "schema_version=1\nmachine.developer='dev'"

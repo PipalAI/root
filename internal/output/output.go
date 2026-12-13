@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Writer sends report lines and diagnostics to the streams supplied to New.

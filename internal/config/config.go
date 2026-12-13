@@ -8,7 +8,7 @@ import (
 	"regexp"
 
 	"github.com/BurntSushi/toml"
-	"github.com/PipalAI/pipal-root/internal/version"
+	"github.com/PipalAI/root/internal/version"
 )
 
 // Config holds the developer account and the optional changes selected by the operator.

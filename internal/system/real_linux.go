@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"github.com/PipalAI/pipal-root/internal/paths"
+	"github.com/PipalAI/root/internal/paths"
 )
 
 // New returns the Linux host and sets the process umask to 022.

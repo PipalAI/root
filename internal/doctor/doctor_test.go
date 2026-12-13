@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PipalAI/pipal-root/internal/apperr"
-	"github.com/PipalAI/pipal-root/internal/doctor"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
-	"github.com/PipalAI/pipal-root/internal/system/systemtest"
+	"github.com/PipalAI/root/internal/apperr"
+	"github.com/PipalAI/root/internal/doctor"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
 func runDoctor(t *testing.T, f *systemtest.Fake, configPath string) (doctor.Diagnosis, error) {

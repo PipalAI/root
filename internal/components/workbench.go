@@ -1,8 +1,8 @@
 package components
 
 import (
-	"github.com/PipalAI/pipal-root/internal/config"
-	"github.com/PipalAI/pipal-root/internal/resources"
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/resources"
 )
 
 const (

@@ -8,7 +8,7 @@ The [webapp example](../examples/webapp/) defines its own component. The [Discou
 
 Give each package one job, a unique component name and stable resource IDs. Script IDs determine installed paths and operation records. Export `Component(cfg root.Config) root.Component` unless you need build-time options. Use the standard library and Root's public API, with `root.Facts` and `root.System` for host access.
 
-Pin recipes and Root together with one `github.com/PipalAI/pipal-root` requirement. Use a local `replace` for a reviewed checkout. For distribution remove it and pin a reachable commit's Go pseudo-version or a published tag. Expect API changes before 1.0 and retest upgrades.
+Pin recipes and Root together with one `github.com/PipalAI/root` requirement. Use a local `replace` for a reviewed checkout. For distribution remove it and pin a reachable commit's Go pseudo-version or a published tag. Expect API changes before 1.0 and retest upgrades.
 
 **Compiled code has the privileges of the process.** Review Go, dependencies and [embedded scripts](security.md#compiled-scripts). Command and file checks provide no sandbox. Use fixed vectors. Run home and tool operations as the developer with `"$USER"` and `"$HOME"`. Root scripts receive `"$PIPAL_ROOT_DEVELOPER"` even before account creation. Never substitute root or embed secrets.
 

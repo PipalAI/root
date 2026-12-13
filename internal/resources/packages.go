@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/output"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/output"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Packages installs the requested apt packages that are missing from the host.

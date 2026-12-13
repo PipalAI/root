@@ -3,8 +3,8 @@ package systemtest
 import (
 	"encoding/base64"
 
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Minimal is the schema 1 configuration for the fixture developer, dev.

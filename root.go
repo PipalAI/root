@@ -20,12 +20,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/PipalAI/pipal-root/internal/cli"
-	"github.com/PipalAI/pipal-root/internal/components"
-	"github.com/PipalAI/pipal-root/internal/config"
-	"github.com/PipalAI/pipal-root/internal/paths"
-	"github.com/PipalAI/pipal-root/internal/resources"
-	"github.com/PipalAI/pipal-root/internal/system"
+	"github.com/PipalAI/root/internal/cli"
+	"github.com/PipalAI/root/internal/components"
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/resources"
+	"github.com/PipalAI/root/internal/system"
 )
 
 // Main runs the CLI with extra components after the built-ins, in argument order,
