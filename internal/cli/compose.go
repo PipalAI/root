@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/PipalAI/pipal-root/internal/components"
@@ -85,6 +86,13 @@ func (c composition) bindScripts(
 		allowAction := (o.command == "apply" && script.Kind == "setup") ||
 			(o.command == "run" && id == o.operand)
 		script.BindCalls(binder, developer, streams, allowAction, allowProbe)
+	}
+	if len(c.scripts) != len(declared) {
+		for _, id := range slices.Sorted(maps.Keys(declared)) {
+			if c.scripts[id] == nil {
+				return usage("Script missing from configured catalog: " + id)
+			}
+		}
 	}
 	return nil
 }

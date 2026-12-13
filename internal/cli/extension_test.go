@@ -106,6 +106,75 @@ func TestActualExtensionNameValidation(t *testing.T) {
 	}
 }
 
+func TestConfiguredScriptCatalog(t *testing.T) {
+	op := job("operation")
+	check := job("check")
+	check.Name = "health"
+	changed := check
+	changed.As = "developer"
+	guarded := root.Unless(changed, func(root.Facts) (string, error) {
+		t.Fatal("evaluated a guard before validating the catalog")
+		return "", nil
+	})
+	one := []root.Resource{op}
+	both := []root.Resource{op, check}
+	apply := []string{"apply", "--yes"}
+	run := []string{"run", "demo/job"}
+	const missing = "Script missing from configured catalog: demo/"
+	const differs = "Script differs from its compile-time declaration: demo/health"
+
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		declared   []root.Resource
+		configured []root.Resource
+		want       string
+	}{
+		{"dropped", apply, both, one, missing + "health"},
+		{"dropped last", apply, one, nil, missing + "job"},
+		{"dropped several", []string{"plan"}, both, nil, missing + "health"},
+		{"dropped before run", run, both, one, missing + "health"},
+		{"dropped selected operation", run, one, nil, "Unknown operation: demo/job"},
+		{"added", apply, one, both, differs},
+		{"changed", []string{"status"}, both, []root.Resource{op, changed}, differs},
+		{"changed under guard", apply, both, []root.Resource{op, guarded}, differs},
+		{"changed and dropped", apply, both, []root.Resource{changed}, differs},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			factory := func(cfg root.Config) root.Component {
+				rs := tc.declared
+				if cfg.Developer != "" {
+					rs = tc.configured
+				}
+				return root.Component{Name: "demo", Resources: rs}
+			}
+			f := testsupport.Workbench()
+			out, diag := scriptCLI(t, f, factory, 2, tc.args...)
+			if out != "" || diag != root.CommandName()+": "+tc.want+"\n" || len(f.Mutations()) != 0 {
+				t.Fatalf("stdout=%q stderr=%q writes=%v", out, diag, f.Mutations())
+			}
+		})
+	}
+}
+
+func TestConfiguredScriptGuard(t *testing.T) {
+	factory := func(cfg root.Config) root.Component {
+		guard := func(root.Facts) (string, error) {
+			t.Fatal("evaluated the zero-config guard")
+			return "", nil
+		}
+		if cfg.Developer != "" {
+			guard = func(root.Facts) (string, error) { return "disabled for " + cfg.Developer, nil }
+		}
+		return component(root.Unless(job("operation"), guard))(cfg)
+	}
+	f := testsupport.Workbench()
+	out, diag := scriptCLI(t, f, factory, 0, "plan", "--exit-code")
+	if !strings.Contains(out, "present  demo/job  disabled for dev\n") || diag != "" || len(f.Mutations()) != 0 {
+		t.Fatalf("stdout=%q stderr=%q writes=%v", out, diag, f.Mutations())
+	}
+}
+
 func TestComponentRequirements(t *testing.T) {
 	database := func(root.Config) root.Component { return root.Component{Name: "database"} }
 	webapp := func(root.Config) root.Component {
