@@ -57,7 +57,9 @@ webapp-root operations webapp/echo
 webapp-root operations --json
 ```
 
-Discovery reads the compiled declarations without loading configuration, evaluating guards, invoking scripts or recording an attempt. Older builds may only support `run --help`. Use `status --exit-code` on the target to check installation, health and previous attempts.
+Discovery reads the compiled declarations without loading configuration, evaluating guards, invoking scripts or recording an attempt. Older builds may only support `run --help`.
+
+On the target, use `webapp-root status webapp/echo --exit-code --json` to inspect the installed script and its last attempt. Check that `complete` is true and both `selector` and the one resource ID are `webapp/echo`. If the operation declares a probe, read `check` separately from `last`. A healthy probe can coexist with a failed attempt. If `status --help` lacks `[COMPONENT/NAME]`, use full `status --exit-code` and find the same ID.
 
 Read the body effect, execution identity, input and output notes, prerequisites and verification steps. Treat `unknown` as unresolved and check the component guide or source. The author supplies these notes. A `read-only` effect applies to the script body alone.
 

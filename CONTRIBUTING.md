@@ -4,7 +4,7 @@ Start with the [code tour](docs/code-tour.md), [architecture](docs/architecture.
 
 ## Run the checks
 
-Use Go 1.27 or newer, Bash and Python 3. With the Go dependencies cached, one offline command checks formatting, vets and tests the root module and all three examples, vets both Linux targets and checks the SVGs. On Linux it also runs all four recipe fixtures.
+Use Go 1.27 or newer, Bash and Python 3. With Go dependencies cached, one offline command checks formatting, vets and tests the root module and all three examples, tests a custom command name, vets both Linux targets and checks the SVGs. In a Git checkout it runs ShellCheck when available. Linux also runs all four recipe fixtures and needs `git`, `jq`, `openssl` and `python3` in `/usr/bin`.
 
 ```sh
 bash tests/check.sh
@@ -12,7 +12,9 @@ bash tests/check.sh
 
 Use Go for component and CLI tests against the in-memory host. Check command arguments and exit codes in Bash with fake commands. Reuse Python’s standard library for structured fixtures such as release archives. Run [the relevant checks](docs/testing.md#test-layers) before review.
 
-`gofmt -l .` should print nothing. CI also vets and cross-builds for Linux amd64 and arm64, runs unit tests on macOS and Linux, and runs ShellCheck on tracked shell scripts. Run integration tests only through [the runner](tests/integration/README.md), which creates and deletes its own guests. Never run `apply` on this machine or a real server.
+`gofmt -l .` should print nothing. Use `bash tests/shellcheck.sh` to lint scripts alone, including new recipe bodies and probes before staging. CI requires ShellCheck, builds for Linux amd64 and arm64 and runs unit tests on macOS and Linux. Run integration tests only through [the runner](tests/integration/README.md), which creates and deletes its own guests. Never run `apply` on this machine or a real server.
+
+For changes to the public API or CLI, also [check a dependent build](docs/testing.md#check-a-dependent-build) when you have one. Keep its configuration, fixtures and results outside this checkout.
 
 Estimate and report non-test Go lines for each named requirement across Core, Workbench, Build on Root and packaging. The command counts physical lines in tracked and non-ignored untracked Go files, including `root.go` and the release builder. It excludes Go tests, the example module and the test-helper directories.
 

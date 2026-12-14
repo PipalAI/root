@@ -27,11 +27,11 @@ type Diagnosis struct {
 // Finding reports the outcome of a single host check.
 type Finding struct {
 	// Title names the check in the report.
-	Title string
+	Title string `json:"title"`
 	// Status is pass, warn, fail, unknown or skip.
-	Status string
+	Status string `json:"status"`
 	// Message describes the result and any suggested operator action.
-	Message string
+	Message string `json:"message"`
 }
 
 // Run inspects the host and reports any failed checks in the diagnosis.

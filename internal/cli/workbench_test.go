@@ -165,7 +165,7 @@ func TestApplyConfirmationAndLock(t *testing.T) {
 			f := systemtest.Workbench()
 			f.Terminal = tc.tty
 			var out, msg bytes.Buffer
-			code := cli.MainInput(context.Background(), []string{"apply"}, f, bytes.NewBufferString(tc.answer), &out, &msg)
+			code := cli.RunContext(context.Background(), nil, []string{"apply"}, f, bytes.NewBufferString(tc.answer), &out, &msg)
 			if code != 1 || !strings.Contains(msg.String(), tc.detail) || !strings.Contains(out.String(), "pending") {
 				t.Fatal(code, out.String(), msg.String())
 			}
@@ -207,7 +207,7 @@ func TestPromptColorPreservesDefaultDecline(t *testing.T) {
 		}
 		var out, diag bytes.Buffer
 		in := bytes.NewBufferString("\nnext line\n")
-		code := cli.MainInput(context.Background(), args, f, in, &out, &diag)
+		code := cli.RunContext(context.Background(), nil, args, f, in, &out, &diag)
 		if code != 1 || !strings.Contains(diag.String(), "declined") || in.String() != "next line\n" {
 			t.Fatalf("confirmation changed: exit %d, input %q, diagnostic %q", code, in.String(), diag.String())
 		}
@@ -242,7 +242,7 @@ func TestApplyAndStatelessRepeat(t *testing.T) {
 			}
 		}
 		var out, stderr bytes.Buffer
-		code = cli.MainInput(context.Background(), []string{"apply"}, f, bytes.NewBufferString("yes\n"), &out, &stderr)
+		code = cli.RunContext(context.Background(), nil, []string{"apply"}, f, bytes.NewBufferString("yes\n"), &out, &stderr)
 		if code != 0 || stderr.Len() != 0 || !strings.Contains(out.String(), "Apply these changes?") || strings.Contains(out.String(), "Next steps in the root session") {
 			t.Fatal(code, out.String(), stderr.String())
 		}

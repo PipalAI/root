@@ -25,15 +25,17 @@ Compare the extra components with the expected build. Stop on a mismatch or miss
 | Request | Read-only command |
 | --- | --- |
 | Host health, security updates or reboot | `"$r" doctor --json` |
-| Drift, script health or last attempt | `"$r" status --exit-code --json` |
+| Drift or health across the machine | `"$r" status --exit-code --json` |
+| One script's state, health or last attempt | `"$r" status COMPONENT/NAME --exit-code --json` |
 | Proposed changes | `"$r" plan --exit-code --json` |
 | Available operations | `"$r" operations --json` |
 | Details for one operation | `"$r" operations COMPONENT/NAME --json` |
 | Latest stable Codex release | `"$r" upgrade codex --latest` |
 
-On older builds without JSON use the same reports without `--json`. If `operations` is absent, `"$r" run --help` and `"$r" run COMPONENT/NAME --help` print discovery information to stderr. Never probe by invoking a named operation.
+Use an exact script ID from the build. If `"$r" status --help` lacks `[COMPONENT/NAME]`, use full status and find the row by ID. On older builds without JSON use the same reports without `--json`. If `operations` is absent, `"$r" run --help` and `"$r" run COMPONENT/NAME --help` print discovery information to stderr. Never probe by invoking a named operation.
 
 - Capture stdout, stderr and the process exit separately. Check JSON `schema` (1), `command`, `exit_code` and `complete`. Treat a missing, incomplete or inconsistent report as unverified. If a connection drops during a change, inspect the machine before any retry.
+- For one script, require `selector` and the single resource ID to match the request. Completion and exit code cover only that script. For a machine-wide report, require `selector` to be absent.
 - With `--exit-code`, plan returns 10 for pending work. Status also returns 10 for unhealthy or unavailable checks and failed or incomplete attempts. A `present` row may describe a preserved item. Read `waiting` and `skipped` even on exit 0. Report unmet prerequisites without acting on them.
 - Check the resource ID and `last.started`. A start without an exit leaves the outcome unknown. Interpret a nonzero exit using that operation's guide. Check current health separately before reporting an outage.
 - Treat unavailable checks as unverified. Doctor can skip root-only checks as the developer. Read the findings even on exit 0. Report failures and any incomplete inspection. Exit 2 can indicate bad usage or configuration and 3 an unsupported platform.

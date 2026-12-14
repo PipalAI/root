@@ -36,17 +36,40 @@ func (o options) writesUnderLock() bool {
 	return o.command == "apply" || o.command == "run" || o.command == "upgrade" && o.yes
 }
 
+func (o options) singleScriptStatus() bool {
+	return o.command == "status" && o.operand != ""
+}
+
 func usage(message string) error {
 	return apperr.New(apperr.Invalid, message)
 }
 
 var planDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-func parse(args []string) (options, error) {
+func parse(args []string, name *string) (options, error) {
 	var o options
+	if name != nil {
+		if !paths.ValidName(*name) {
+			return o, usage("Invalid machine name compiled into this build.")
+		}
+		o.machine = &machine{name: *name}
+	}
+	flags := map[string]*bool{
+		"-h": &o.help, "--help": &o.help, "--no-color": &o.noColor,
+		"--json": &o.json, "--compact": &o.compact, "--exit-code": &o.exitCode,
+		"--print": &o.preview, "--latest": &o.latest, "--yes": &o.yes,
+		"--allow-experimental-platform": &o.experimental,
+	}
+	values := map[string]*string{
+		"--developer": &o.developer, "--config": &o.config, "--expect-plan": &o.expectPlan,
+	}
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
+		if flag := flags[arg]; flag != nil {
+			*flag = true
+			continue
+		}
 		if !strings.HasPrefix(arg, "-") {
 			if err := o.positional(arg); err != nil {
 				return o, err
@@ -54,54 +77,26 @@ func parse(args []string) (options, error) {
 			continue
 		}
 		key, value, assigned := strings.Cut(arg, "=")
-		if key == "--developer" || key == "--config" || key == "--expect-plan" {
-			if !assigned && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-				value, args = args[0], args[1:]
-			}
-			if value == "" {
-				return o, usage(key + " requires a value.")
-			}
-			switch key {
-			case "--expect-plan":
-				if o.expectPlan != "" || !planDigest.MatchString(value) {
-					return o, usage("--expect-plan requires one plan ID from plan --json.")
-				}
-				o.expectPlan = value
-			case "--developer":
-				o.developer = value
-			default:
-				o.config = value
-			}
-			continue
-		}
-		switch arg {
-		case "-h", "--help":
-			o.help = true
-		case "--no-color":
-			o.noColor = true
-		case "--json":
-			o.json = true
-		case "--compact":
-			o.compact = true
-		case "--allow-experimental-platform":
-			o.experimental = true
-		case "--print":
-			o.preview = true
-		case "--exit-code":
-			o.exitCode = true
-		case "--latest":
-			o.latest = true
-		case "--yes":
-			o.yes = true
-		default:
+		dest := values[key]
+		if dest == nil {
 			return o, usage("Unknown option. See " + paths.Command + " --help.")
 		}
+		if !assigned && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			value, args = args[0], args[1:]
+		}
+		if value == "" {
+			return o, usage(key + " requires a value.")
+		}
+		if key == "--expect-plan" && (o.expectPlan != "" || !planDigest.MatchString(value)) {
+			return o, usage("--expect-plan requires one plan ID from plan --json.")
+		}
+		*dest = value
 	}
 	return o, o.validate()
 }
 
 func (o *options) positional(arg string) error {
-	if arg != "" && o.operand == "" && slices.Contains([]string{"secret", "run", "operations", "upgrade"}, o.command) {
+	if arg != "" && o.operand == "" && slices.Contains([]string{"secret", "run", "operations", "status", "upgrade"}, o.command) {
 		if o.command == "secret" && !paths.ValidName(arg) {
 			return usage("Invalid secret name. Use 1–63 lowercase letters, digits or hyphens, " +
 				"starting with a letter or digit.")
@@ -166,8 +161,9 @@ var commandHelp = map[string]string{
 		"Preview the compiled pin or use --latest to look up the publisher's stable release.\n" +
 		"Use --yes as root to verify the download and switch the launcher.\n" +
 		"Tools: codex, gh, herdr-core, mise, tree-sitter.",
-	"status": " [--config PATH] [--exit-code] [--compact | --json]\n\n" +
+	"status": " [COMPONENT/NAME] [--config PATH] [--exit-code] [--compact | --json]\n\n" +
 		"Report resource state. On script rows, check= shows current health and last= shows the most recent attempt.\n" +
+		"Give one exact setup, check or operation ID to inspect only that script.\n" +
 		"With --exit-code, pending changes or items needing attention return 10.\n" +
 		"Use --compact to show pending and waiting resources and items needing attention.",
 	"secret": " NAME [--config PATH]\n\n" +

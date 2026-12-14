@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/PipalAI/root/internal/apperr"
 	"github.com/PipalAI/root/internal/components"
@@ -56,11 +57,11 @@ func runConfiguredCommand(
 		}
 		return 0, engine.Apply(ctx, s, only, w, func([]engine.PendingRow) error { return revalidate() })
 	}
-	selected, err := compose(ctx, cfg, extra, o)
+	selected, err := compose(ctx, cfg, extra, o, declared)
 	if err != nil {
 		return 0, err
 	}
-	if err := selected.bindScripts(s, declared, cfg.Developer, &streams, o, trusted); err != nil {
+	if err := selected.bindScripts(s, cfg.Developer, &streams, o, trusted); err != nil {
 		return 0, err
 	}
 	setCommandPolicy(selected.components)
@@ -96,6 +97,13 @@ func runConfiguredCommand(
 		}
 		return 0, nil
 	default: // plan, status
+		// Keep the full catalog and query policy for guards. Only narrow inspection.
+		if o.singleScriptStatus() {
+			name, _, _ := strings.Cut(o.operand, "/")
+			selected.components = []resources.Component{{
+				Name: name, Resources: []resources.Resource{selected.scripts[o.operand]},
+			}}
+		}
 		var pending []engine.PendingRow
 		if report != nil {
 			pending, err = engine.InspectRows(facts, selected.components, nil, report.row)

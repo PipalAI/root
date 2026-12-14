@@ -145,7 +145,7 @@ func TestSecretCancellationBeforeMutation(t *testing.T) {
 			return copy(p, marker), io.EOF
 		})
 		var out, stderr bytes.Buffer
-		if code := cli.MainInput(ctx, []string{"secret", "demo"}, f, in, &out, &stderr); code != 1 ||
+		if code := cli.RunContext(ctx, nil, []string{"secret", "demo"}, f, in, &out, &stderr); code != 1 ||
 			!strings.Contains(stderr.String(), "context canceled") || len(f.Mutations()) != 0 ||
 			strings.Contains(stderr.String()+out.String()+fmt.Sprint(f.Calls), marker) {
 			t.Fatal(code, stderr.String(), f.Mutations())

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,15 +19,17 @@ import (
 type reportContract struct {
 	Schema    int
 	Command   string
+	Selector  string
 	ExitCode  int `json:"exit_code"`
 	Complete  bool
 	PlanID    string   `json:"plan_id"`
 	Extra     []string `json:"extra_components"`
 	Findings  []map[string]string
 	Resources []struct {
-		Component, ID, State, Message, Check  string
-		Skipped, Waiting, Preserved, Replaces bool
-		Last                                  *struct {
+		Component, ID, State, Message, Check, As string
+		ScriptKind                               string `json:"script_kind"`
+		Skipped, Waiting, Preserved, Replaces    bool
+		Last                                     *struct {
 			Started  string
 			ExitCode *int `json:"exit_code"`
 		}
@@ -38,7 +41,7 @@ func inspectJSON(t *testing.T, f *systemtest.Fake, args []string, code int, comp
 	t.Helper()
 	f.Terminal, f.Calls = true, nil
 	var out, diag bytes.Buffer
-	got := cli.MainInput(t.Context(), append(args, "--json"), f, nil, &out, &diag, extras...)
+	got := cli.RunContext(t.Context(), nil, append(args, "--json"), f, nil, &out, &diag, extras...)
 	var r reportContract
 	if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Schema != 1 || r.Command != args[0] ||
 		got != code || r.ExitCode != code || r.Complete != complete || r.Extra == nil ||
@@ -60,7 +63,7 @@ func TestReviewedApply(t *testing.T) {
 	review := func(f *systemtest.Fake) string {
 		t.Helper()
 		var out bytes.Buffer
-		code := cli.Run(new("example"), []string{"plan", "--json", "--exit-code"}, f, nil, &out, &out, extra)
+		code := cli.RunContext(t.Context(), new("example"), []string{"plan", "--json", "--exit-code"}, f, nil, &out, &out, extra)
 		var r reportContract
 		if code != 10 || len(f.Mutations()) > 0 || json.Unmarshal(out.Bytes(), &r) != nil || !r.Complete || len(r.PlanID) != 64 ||
 			strings.Contains(out.String(), testID) {
@@ -89,7 +92,7 @@ func TestReviewedApply(t *testing.T) {
 			}
 			var diag bytes.Buffer
 			args := []string{"apply", "--compact", "--yes", "--expect-plan", id}
-			code := cli.Run(new("example"), args, f, nil, io.Discard, &diag, extra)
+			code := cli.RunContext(t.Context(), new("example"), args, f, nil, io.Discard, &diag, extra)
 			if change == "none" {
 				if code != 0 || f.Nodes[path] == nil || f.Nodes[path].Data != "desired" {
 					t.Fatalf("apply exit %d: %s", code, &diag)
@@ -202,8 +205,12 @@ func TestJSONCheckAndAttempt(t *testing.T) {
 				probes++
 			}
 		}
-		if row.ID != "demo/job" || row.State != tc.state || row.Check != tc.health || probes != 1 {
+		if row.ID != "demo/job" || row.ScriptKind != "operation" || row.As != "root" || row.State != tc.state || row.Check != tc.health || probes != 1 {
 			t.Fatal(tc, row, probes)
+		}
+		one := inspectJSON(t, f, []string{"status", "demo/job", "--exit-code"}, tc.code, tc.code != 1, factory)
+		if r.Selector != "" || one.Selector != row.ID || len(one.Resources) != 1 || !reflect.DeepEqual(one.Resources[0], row) {
+			t.Fatalf("single script report differs from full status: %+v, want %+v", one, row)
 		}
 		last := row.Last
 		if tc.code == 1 {
@@ -249,7 +256,7 @@ func TestJSONWriteFailure(t *testing.T) {
 	reader, writer := io.Pipe()
 	reader.Close()
 	var diag bytes.Buffer
-	if code := cli.MainInput(t.Context(), []string{"plan", "--json", "--exit-code"}, f, nil, writer, &diag); code != 1 || diag.Len() == 0 || len(f.Mutations()) > 0 {
+	if code := cli.RunContext(t.Context(), nil, []string{"plan", "--json", "--exit-code"}, f, nil, writer, &diag); code != 1 || diag.Len() == 0 || len(f.Mutations()) > 0 {
 		t.Fatal(code, diag.String(), f.Mutations())
 	}
 }
@@ -263,7 +270,8 @@ func TestJSONUnavailableProbe(t *testing.T) {
 	for _, command := range []string{"plan", "status"} {
 		r := inspectJSON(t, f, []string{command, "--exit-code"}, 10, true, component(setup))
 		row := r.Resources[len(r.Resources)-1]
-		if row.ID != "demo/job" || row.Check != "unavailable" || row.Last != nil || row.Skipped {
+		if row.ID != "demo/job" || row.Check != "unavailable" || row.Last != nil || row.Skipped ||
+			row.As != "root" || row.ScriptKind != "setup" || r.Selector != "" || r.Resources[0].ScriptKind != "" {
 			t.Fatal(row)
 		}
 		for _, call := range f.Calls {

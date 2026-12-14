@@ -1,14 +1,34 @@
 package system_test
 
 import (
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/PipalAI/root"
 	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/testsupport"
 )
+
+func TestMachineFixturePreservesSignalHandlers(t *testing.T) {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, syscall.SIGHUP, syscall.SIGPIPE)
+	defer signal.Stop(ch)
+	host := testsupport.Workbench()
+	host.ClaimMachine("server", strings.Repeat("1", 32))
+	extra := func(root.Config) root.Component { return root.Component{Name: "demo"} }
+	if code := testsupport.RunForMachine("server", []string{"status"}, host, nil, io.Discard, io.Discard, extra); code != 0 {
+		t.Fatal(code)
+	}
+	if signal.Ignored(syscall.SIGHUP) || signal.Ignored(syscall.SIGPIPE) {
+		t.Fatal("fake inspection changed the test process's signal handlers")
+	}
+}
 
 // A dropped SSH session sends SIGHUP. Under the apply context it must neither
 // cancel Root nor kill the command Root is running.

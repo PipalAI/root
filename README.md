@@ -50,6 +50,7 @@ Your agent uses the same CLI you can run yourself. Check `pipal-root version` fo
 | `pipal-root doctor --json` | Host health, including disk space, update settings and reboot requests |
 | `pipal-root plan --exit-code --json` | What apply would change, including replacements |
 | `pipal-root status --exit-code --json` | Resource state, current checks and previous operation attempts |
+| `pipal-root status COMPONENT/NAME --exit-code --json` | One compiled script in a custom build. Other resources and probes are skipped |
 | `pipal-root operations --json` | Available operations, who runs them, their effects, inputs and verification steps. The stock list is empty. |
 
 Omit `--json` for text. With `--exit-code`, 10 means pending work or, for status, a check or attempt that needs attention. Look for `waiting` even on exit 0. A missing prerequisite can leave the plan with nothing to apply. [Reading JSON reports](docs/cli.md#json-reports)

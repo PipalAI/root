@@ -2,12 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 
 	"github.com/PipalAI/root/internal/components"
 	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/output"
 	"github.com/PipalAI/root/internal/resources"
 	"github.com/PipalAI/root/internal/system"
 )
@@ -18,8 +20,31 @@ type composition struct {
 	scripts    map[string]*resources.Script
 }
 
+// ValidateConfig checks a build locally without a host, command policy or script calls.
+func ValidateConfig(data []byte, extra []func(config.Config) resources.Component) (config.Config, error) {
+	if len(data) > system.InspectionLimit {
+		return config.Config{}, system.ErrInspectionLimit
+	}
+	cfg, err := config.Parse(data)
+	if err == nil && len(extra) > 0 {
+		ctx := context.Background()
+		var declared composition
+		declared, err = compose(ctx, config.Config{}, extra, options{}, nil)
+		if err == nil {
+			_, err = compose(ctx, cfg, extra, options{}, declared.scripts)
+		}
+	}
+	if err != nil {
+		return config.Config{}, errors.New(output.Redact(err.Error()))
+	}
+	return cfg, nil
+}
+
+// The first pass builds the catalog. The configured pass checks each script
+// against it in declaration order before any calls can be bound.
 func compose(
-	ctx context.Context, cfg config.Config, extra []func(config.Config) resources.Component, o options,
+	ctx context.Context, cfg config.Config, extra []func(config.Config) resources.Component,
+	o options, declared map[string]*resources.Script,
 ) (composition, error) {
 	result := composition{
 		components: components.All(cfg),
@@ -52,6 +77,9 @@ func compose(
 				return composition{}, usage("Duplicate script ID: " + id)
 			}
 			if script != nil {
+				if d := declared[id]; declared != nil && (d == nil || !d.SameDeclaration(*script)) {
+					return composition{}, usage("Script differs from its compile-time declaration: " + id)
+				}
 				result.scripts[id] = script
 				c.Resources[i] = script
 			} else {
@@ -62,37 +90,36 @@ func compose(
 		result.components = append(result.components, c)
 		result.extraNames = append(result.extraNames, c.Name)
 	}
+	if o.singleScriptStatus() && result.scripts[o.operand] == nil {
+		return composition{}, usage("Unknown script. Use an exact COMPONENT/NAME from status.")
+	}
 	if (o.command == "run" || o.command == "operations") && o.operand != "" {
 		if op := result.scripts[o.operand]; op == nil || op.Kind != "operation" {
 			return composition{}, usage("Unknown operation: " + o.operand)
+		}
+	}
+	if len(result.scripts) < len(declared) {
+		for _, id := range slices.Sorted(maps.Keys(declared)) {
+			if result.scripts[id] == nil {
+				return composition{}, usage("Script missing from configured catalog: " + id)
+			}
 		}
 	}
 	return result, nil
 }
 
 func (c composition) bindScripts(
-	s system.System, declared map[string]*resources.Script, developer string,
-	streams *system.Streams, o options, trusted bool,
+	s system.System, developer string, streams *system.Streams, o options, trusted bool,
 ) error {
 	binder, ok := s.(system.ScriptBinder)
 	if len(c.scripts) > 0 && !ok {
 		return system.ErrUnsupported
 	}
-	allowProbe := trusted && o.command != "run"
 	for id, script := range c.scripts {
-		if d := declared[id]; d == nil || !d.SameDeclaration(*script) {
-			return usage("Script differs from its compile-time declaration: " + id)
-		}
+		allowProbe := trusted && o.command != "run" && (o.operand == "" || id == o.operand)
 		allowAction := (o.command == "apply" && script.Kind == "setup") ||
 			(o.command == "run" && id == o.operand)
 		script.BindCalls(binder, developer, streams, allowAction, allowProbe)
-	}
-	if len(c.scripts) != len(declared) {
-		for _, id := range slices.Sorted(maps.Keys(declared)) {
-			if c.scripts[id] == nil {
-				return usage("Script missing from configured catalog: " + id)
-			}
-		}
 	}
 	return nil
 }

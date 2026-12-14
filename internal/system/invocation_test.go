@@ -108,7 +108,7 @@ func TestDeclaredVectorInvocation(t *testing.T) {
 	for _, args := range [][]string{{"plan"}, {"status"}, {"apply", "--yes"}} {
 		f.Calls = nil
 		var out, stderr bytes.Buffer
-		got := cli.MainInput(context.Background(), args, f, nil, &out, &stderr, checkAdmission)
+		got := cli.RunContext(context.Background(), nil, args, f, nil, &out, &stderr, checkAdmission)
 		if args[0] == "apply" {
 			if got != 1 || !strings.Contains(stderr.String(), stop.Error()) {
 				t.Fatal(got, stderr.String())
@@ -158,7 +158,7 @@ func TestStockFileFollowUpAdmission(t *testing.T) {
 			return root.Component{Name: "probe", Resources: []root.Resource{probe}}
 		}
 		var out bytes.Buffer
-		code := cli.MainInput(t.Context(), []string{"plan"}, f, nil, &out, &out, extra)
+		code := cli.RunContext(t.Context(), nil, []string{"plan"}, f, nil, &out, &out, extra)
 		if code != 0 || !strings.Contains(out.String(), "probe/commands") || len(f.Mutations()) != 0 {
 			t.Fatalf("plan with %q: %d %s", tc.config, code, out.String())
 		}
@@ -199,7 +199,7 @@ func TestInvocationCommandIsolation(t *testing.T) {
 	var out, stderr bytes.Buffer
 	run := func(command string, factories ...func(root.Config) root.Component) {
 		t.Helper()
-		if code := cli.MainInput(context.Background(), []string{command}, f, nil, &out, &stderr, factories...); code != 0 {
+		if code := cli.RunContext(context.Background(), nil, []string{command}, f, nil, &out, &stderr, factories...); code != 0 {
 			t.Fatalf("%s exited %d: %s", command, code, &stderr)
 		}
 	}

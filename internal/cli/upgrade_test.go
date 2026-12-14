@@ -129,7 +129,7 @@ func TestUpgradeDoesNotRunExtensions(t *testing.T) {
 		}}
 	}
 	var out bytes.Buffer
-	code := cli.MainInput(t.Context(), []string{"upgrade", "codex", "--yes"}, f, nil, &out, &out, extra)
+	code := cli.RunContext(t.Context(), nil, []string{"upgrade", "codex", "--yes"}, f, nil, &out, &out, extra)
 	if code != 0 || f.Nodes[codexLink].Target == previousCodex {
 		t.Fatal(code, out.String())
 	}

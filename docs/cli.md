@@ -17,7 +17,7 @@ The examples use the default command `pipal-root`. For a [custom build](build-on
 | `init --print` | No | No | The starter configuration |
 | `doctor` | No. Two checks need root | No | Eleven findings and a summary |
 | `plan` | No. Run as root or as the developer | No | Each resource with its state, then a count |
-| `status` | Same as `plan` | No | Resource state, plus check results and last attempts for compiled scripts |
+| `status [COMPONENT/NAME]` | Same as `plan` | No | Resource state, checks and last attempts across the machine or for one compiled script |
 | `apply` | Yes | Yes | The plan, a prompt, the log path, progress and next steps |
 | `upgrade TOOL [--latest]` | No | No | The current launcher and the target release, or a refusal |
 | `upgrade TOOL [--latest] --yes` | Yes | Installs a verified newer release and switches its launcher when needed | The plan for that tool, the log path and progress |
@@ -76,11 +76,13 @@ Every report has `schema` (currently 1), `command`, `exit_code`, `complete` and 
 | `plan`, `status` | `resources` in inspection order with `component`, `id`, `state` and `message`. State is `present`, `pending`, `waiting`, `attention` or `error`. An error ends the list at the failing resource |
 | `operations` | `operations` sorted by ID, empty on stock builds. An exact selector returns a one-element list. [Operation fields](#operations) |
 
+Only `status COMPONENT/NAME --json` includes a top-level `selector`. A complete report for one script has exactly one resource with that ID. Both `complete` and `exit_code` refer to that script alone. For a machine-wide status report, check that `selector` is absent.
+
 A complete `plan --json` with pending work includes `plan_id` when run as root with a trusted executable and configuration. Developer reports, untrusted inputs, incomplete reports and converged plans omit it.
 
 A resource can have `waiting: true` for an unmet prerequisite (even when a failed attempt takes precedence as `attention`), `skipped: true` when an `Unless` guard prevented inspection, `preserved: true` when a root file or script path has a foreign occupant, or `replaces: true` when apply would replace an owned file or script. Other resource types can explain preservation or manual steps in the message. A `present` row alone gives no assurance of health.
 
-On a script row, `check` is `healthy`, `unhealthy` or `unavailable` when assessed. Plan assesses setup checks. Status also assesses standalone checks and operation probes. A successful inspection of operation history adds `last` to the status row. A healthy check and an unsuccessful attempt can appear together, even if the row is pending.
+Script rows include `script_kind` (`setup`, `check` or `operation`) and `as` (`root` or `developer`), even when a guard defers the script. The `check` field is `healthy`, `unhealthy` or `unavailable` when assessed. Plan assesses setup checks. Status also assesses standalone checks and operation probes. A successful inspection of operation history adds `last` to the status row. A healthy check and an unsuccessful attempt can appear together, even if the row is pending.
 
 | Example `last` value | Meaning |
 | --- | --- |
@@ -118,7 +120,11 @@ A missing default configuration is a `skip` with an `init` hint. Invalid content
 
 ### plan and status
 
-Both inspect the machine against the configuration and show resource state. Status adds live script health and operation history in custom builds. Neither writes anything. Run them as root or as the developer. As another account the developer's home cannot be inspected and the command exits 1. A shortened first plan on amd64 looks like this:
+Both inspect the machine against the configuration and show resource state. Status adds live script health and operation history in custom builds. Neither writes anything. Run them as root or as the developer. As another account the full report exits 1 when it cannot inspect the developer's home.
+
+Use `status COMPONENT/NAME` for one exact setup, check or operation ID from a custom build. Root still checks the machine claim when required, the platform, configuration, trust and the full script catalog. It inspects the selected script and its guards, skipping other resources and probes. Unknown IDs, patterns and ordinary resource IDs exit 2 before host inspection. Omit the ID for full status. Both `plan` and `apply` always cover the full configuration.
+
+Here is a shortened first plan on amd64.
 
 ```text
 account

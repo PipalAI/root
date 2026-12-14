@@ -13,6 +13,42 @@ import (
 	"github.com/PipalAI/root/testsupport"
 )
 
+func TestValidateConfig(t *testing.T) {
+	const text = "schema_version = 1\nmachine.developer = 'dev'\nagents.codex = true\n"
+	want := root.Config{Developer: "dev", Codex: true}
+	data := []byte(text)
+	if cfg, err := root.ValidateConfig(data); err != nil || cfg != want {
+		t.Fatal(cfg, err)
+	}
+	var passes []root.Config
+	factory := func(cfg root.Config) root.Component {
+		passes = append(passes, cfg)
+		op := root.DeveloperOperation("report", "Report usage", time.Minute, "#!/bin/sh\nexit 0\n")
+		guard := func(root.Facts) (string, error) {
+			t.Fatal("local validation ran a guard")
+			return "", nil
+		}
+		return root.Component{Name: "demo", Resources: []root.Resource{root.WaitFor(op, guard)}}
+	}
+	cfg, err := root.ValidateConfig(data, factory)
+	if err != nil || cfg != want || !slices.Equal(passes, []root.Config{{}, want}) {
+		t.Fatal(cfg, err, passes)
+	}
+	for _, tc := range []struct {
+		data []byte
+		want string
+	}{
+		{[]byte(text + "machine.develper = 'private-fixture'\n"), "Did you mean machine.developer?"},
+		{[]byte(text + "[private-fixture"), "invalid TOML at line 4"},
+		{make([]byte, (8<<20)+1), "inspection limit"},
+	} {
+		got, err := root.ValidateConfig(tc.data, factory)
+		if got != (root.Config{}) || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-fixture") {
+			t.Errorf("want %q and a zero Config, got %v, %v", tc.want, got, err)
+		}
+	}
+}
+
 func TestRootScriptDeveloper(t *testing.T) {
 	const path = "/var/lib/pipal-root/scripts/demo/prepare"
 	const body = "#!/bin/sh\nexit 0\n"

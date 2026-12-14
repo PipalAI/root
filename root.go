@@ -50,6 +50,13 @@ func CommandName() string { return paths.Command }
 // and DockerRootless select host features.
 type Config = config.Config
 
+// ValidateConfig parses TOML and checks the build's component order and script
+// declarations with both a zero Config and the parsed Config. It returns a zero
+// Config on error. It does not check a machine claim, inspect resources or run guards.
+func ValidateConfig(data []byte, extra ...func(Config) Component) (Config, error) {
+	return cli.ValidateConfig(data, extra)
+}
+
 // Component groups Resources under one Name in the order they should be applied.
 // Its optional Query and Execute predicates admit additional argument vectors for
 // inspection and root execution. Match only the exact vectors the component needs.

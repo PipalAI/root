@@ -20,9 +20,21 @@ To share a component across builds, see [Recipes](recipes.md) for the author con
 
 If `webapp` needs `database` to come first, set `Requires: []string{"database"}` on the `webapp` component and call `root.Main(database, webapp)`. Declare the requirements even when the factory receives a zero `root.Config`. Root keeps the order you supply and never adds a missing component.
 
-Check the order locally with `version`. In a Go test, pass the same factories in the same order to `testsupport.Run` and check that `version` exits 0. If a required component is missing or comes later, Root names both components and exits 2 before inspecting the host.
+Check the order locally with `version`. If a required component is missing or comes later, Root names both components and exits 2 before inspecting the host.
 
 `Requires` checks names and order only. A built-in counts even when its switches are off. If a resource needs `docker.rootless = true`, use `root.Unless` to skip it when `cfg.DockerRootless` is false.
+
+### Validate a configuration locally
+
+In a Go test, pass the TOML bytes and the same factories in the same order as the entry point. Repeat for each build that uses the file. [Personal starter test](../examples/personal/machines_test.go)
+
+```go
+if _, err := root.ValidateConfig(data, database, webapp); err != nil {
+    t.Fatal(err)
+}
+```
+
+Root accepts up to 8 MiB, parses the strict schema, checks names and requirements with both a zero and a parsed `Config`, then compares the two script catalogs. Declaration errors identify the script and the field to fix. Keep factories free of host access. Validation runs no guards, probes or actions. Use a fake host to test resource behavior and machine claims. Only the installed build can check trust and live state on the target.
 
 ## Bind a build to a machine
 
@@ -83,6 +95,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `MainForMachine(name, extra...)` | Runs the CLI with an existing [machine claim](#bind-a-build-to-a-machine). |
 | `CommandName() string` | Returns the compiled command name. Use it for generated instructions and absolute launcher paths in units. |
 | `Config`, `Resource` | Aliases for the config and resource types. |
+| `ValidateConfig(data []byte, extra ...func(Config) Component) (Config, error)` | [Validate TOML and compiled declarations locally](#validate-a-configuration-locally). Returns a zero `Config` on error. |
 | `Component` | Name, ordered resources, optional `Query` and `Execute` predicates. |
 | `Component.Requires []string` | Each name must match a built-in or an earlier extra component. [Component order](#component-order) |
 | `Facts`, `System`, `User`, `Result` | Host boundary and values. |

@@ -41,6 +41,7 @@ The maintainer approved owned files, declared command vectors and secret storage
 
 | Decision | Status | Rationale |
 | --- | --- | --- |
+| Validate TOML and declarations without a host | Adopted | 2026-12-14. [ValidateConfig](build-on-root.md#validate-a-configuration-locally) lets machine repositories test their actual file and both factory passes without simulating a doctor report. The CLI and the test share catalog checks. |
 | Bind custom builds to an existing machine claim | Adopted | [MainForMachine](build-on-root.md#bind-a-build-to-a-machine) checks the claim before built-ins, operations and secret input. A guard on an extra resource would cover only commands that inspect that resource. Claim creation stays with the provisioning owner. |
 | Show unmet prerequisites separately | Adopted | [WaitFor](cli.md#plan-and-status) distinguishes a blocked resource from an optional skip without scheduling work outside the confirmed plan. Existing guards keep their reporting and exit codes. |
 | Offer single-repository GitHub App access as a recipe | Adopted | [The recipe](recipes.md#github-app-access) keeps repository policy in each build and leaves credential handling out of the stock binary. The operator controls key installation, checkout approval and access verification separately. |
@@ -60,6 +61,7 @@ The maintainer approved owned files, declared command vectors and secret storage
 
 | Decision | Status | Rationale |
 | --- | --- | --- |
+| Inspect one compiled script by exact ID | Adopted | 2026-12-14. A single [status](cli.md#plan-and-status) request can check an operation after a failure without running every probe. JSON marks the scope with `selector`. Catalog validation, plan and apply still cover the full build. |
 | Require the same script catalog in both factory passes | Adopted | 2026-12-13. Matching IDs and declarations keep `run --help` consistent with the operations available after configuration loads. Authors can still skip optional work with a configuration-dependent `Unless` guard. [Compiled scripts](build-on-root.md#compiled-scripts) |
 | Pass the configured developer name to root scripts | Adopted | 2026-12-13. A compiled action or probe that runs as root reads `machine.developer` from `PIPAL_ROOT_DEVELOPER`. The same body works across accounts and command names. The environment keeps the logged vector fixed and lets a probe run before account creation. [Compiled scripts](build-on-root.md#compiled-scripts) |
 | Retire fixed Go line caps and reserves | Owner | Require a named requirement for every non-test line. Estimate, measure and report each piece, excluding embedded seeds, pin data and test helpers. Explain variances greater than 20%. The maintainer rejects unnecessary code at any size. Estimate the update path separately. [Counting rule](../CONTRIBUTING.md#run-the-checks) |

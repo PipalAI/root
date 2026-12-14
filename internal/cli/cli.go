@@ -28,13 +28,7 @@ func Run(
 	name *string, args []string, s system.System, in io.Reader, out, stderr io.Writer,
 	extra ...func(config.Config) resources.Component,
 ) int {
-	o, err := parse(args)
-	if name != nil {
-		if !paths.ValidName(*name) {
-			err = usage("Invalid machine name compiled into this build.")
-		}
-		o.machine = &machine{name: *name}
-	}
+	o, err := parse(args, name)
 	ctx := context.Background()
 	if err == nil && o.needsInterruptContext(len(extra) > 0) {
 		var stop context.CancelFunc
@@ -44,13 +38,12 @@ func Run(
 	return dispatch(ctx, o, err, s, system.Streams{In: in, Out: out, Err: stderr}, extra)
 }
 
-// MainInput runs a command with the supplied context, streams and optional component factories.
-// The caller controls cancellation.
-func MainInput(
-	ctx context.Context, args []string, s system.System, in io.Reader, out, stderr io.Writer,
+// RunContext uses the caller's cancellation policy and leaves process signals alone.
+func RunContext(
+	ctx context.Context, name *string, args []string, s system.System, in io.Reader, out, stderr io.Writer,
 	extra ...func(config.Config) resources.Component,
 ) int {
-	o, err := parse(args)
+	o, err := parse(args, name)
 	return dispatch(ctx, o, err, s, system.Streams{In: in, Out: out, Err: stderr}, extra)
 }
 
@@ -73,8 +66,8 @@ func dispatch(
 	// The zero-config pass validates the compiled declarations before the first host query.
 	var declared composition
 	err := errors.Join(parseErr, ctx.Err())
-	if err == nil && (len(extra) > 0 || o.command == "run" || o.command == "operations") {
-		declared, err = compose(ctx, config.Config{}, extra, o)
+	if err == nil && (len(extra) > 0 || o.command == "run" || o.command == "operations" || o.singleScriptStatus()) {
+		declared, err = compose(ctx, config.Config{}, extra, o, nil)
 	}
 	if err == nil && !o.help && o.command != "" && o.command != "version" && o.command != "operations" {
 		err = o.machine.check(system.NewReadOnly(s))
@@ -94,6 +87,9 @@ func dispatch(
 	var report *jsonReport
 	if o.json && !showHelp {
 		report = &jsonReport{Schema: 1, Command: o.command}
+		if o.singleScriptStatus() {
+			report.Selector = output.Redact(o.operand)
+		}
 	}
 	code := apperr.OK
 	switch {
@@ -147,8 +143,9 @@ func runDoctor(s system.Facts, o options, w output.Writer, report *jsonReport) (
 		return 0, err
 	}
 	if report != nil {
-		for _, f := range d.Findings {
-			report.Findings = append(report.Findings, finding{f.Title, f.Status, output.Redact(f.Message)})
+		report.Findings = d.Findings
+		for i, f := range report.Findings {
+			report.Findings[i].Message = output.Redact(f.Message)
 		}
 		return d.ExitCode, nil
 	}

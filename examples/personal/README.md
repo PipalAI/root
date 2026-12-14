@@ -34,7 +34,7 @@ go run ./machines/server version
 go run ./machines/server operations workspace/space --json
 ```
 
-The [tests](machines_test.go) check your TOML with Root's configuration parser. Separate in-memory fixtures exercise both builds, refusals for missing or mismatched claims, applying a reviewed plan, a failed operation and a checkout waiting for credentials. The tests cannot establish live account access or run the shell bodies.
+The [tests](machines_test.go) call `root.ValidateConfig` with your TOML and each build's ordered components. Separate in-memory fixtures exercise both builds, refusals for missing or mismatched claims, applying a reviewed plan, inspecting one failed operation and a checkout waiting for credentials. The tests cannot establish live account access or run the shell bodies.
 
 For local preparation, stop after the build. Before connecting, fill in only the requested target in [AGENTS.md](AGENTS.md) with a verified SSH alias and installed path. Keep keys, credentials and system IDs outside Git. To share a component across machines, import its factory. Keep its IDs stable because they identify installed scripts and attempt records.
 

@@ -49,14 +49,20 @@ type Inspection struct {
 	Skipped, Preserved bool
 	// Replaces marks a pending replacement of an owned file or script.
 	Replaces bool
-	// Check is the result of a script probe, when assessed.
-	Check string
-	// Last carries operation history on a successful status inspection.
-	Last *Attempt
+	ScriptStatus
 	// Message explains the inspection result or failure.
 	Message string
 	// Brief optionally abbreviates the plan for new script files.
 	Brief string
+}
+
+// ScriptStatus contains only reportable script fields, including the identity
+// of a guarded script. Check and Last are present only when assessed.
+type ScriptStatus struct {
+	ScriptKind string   `json:"script_kind,omitempty"`
+	As         string   `json:"as,omitempty"`
+	Check      string   `json:"check,omitempty"`
+	Last       *Attempt `json:"last,omitempty"`
 }
 
 // Describe inspects a resource and reports its plan or status state in a single result.

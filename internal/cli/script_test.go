@@ -39,7 +39,7 @@ func component(rs ...root.Resource) func(root.Config) root.Component {
 func scriptCLI(t *testing.T, host root.System, factory func(root.Config) root.Component, want int, args ...string) (string, string) {
 	t.Helper()
 	var out, diag bytes.Buffer
-	code := cli.MainInput(context.Background(), args, host, nil, &out, &diag, factory)
+	code := cli.RunContext(context.Background(), nil, args, host, nil, &out, &diag, factory)
 	if code != want {
 		t.Fatalf("%q: exit %d want %d\n%s\n%s", args, code, want, out.String(), diag.String())
 	}
@@ -74,18 +74,95 @@ func TestCompiledOperationHelp(t *testing.T) {
 	}
 }
 
+func TestSingleScriptStatus(t *testing.T) {
+	f := systemtest.Workbench()
+	// A broken earlier resource or an unrelated guard must not block this report.
+	f.Errors["LookupUser dev"] = fs.ErrPermission
+	other := job("check")
+	other.Name = "other"
+	guarded := root.Unless(other, func(root.Facts) (string, error) {
+		t.Fatal("inspected an unrelated script")
+		return "", nil
+	})
+	args := []string{"status", "--exit-code", "demo/job"}
+	installed := job("operation")
+	installed.Check = installed.Body
+	f.File(jobPath, installed.Body, 0, 0755)
+	f.File(jobPath+".check", installed.Check, 0, 0755)
+	f.Script(root.Result{}, jobPath+".check")
+	report := inspectJSON(t, f, args, 0, true, component(guarded, installed))
+	if len(report.Resources) != 1 || report.Resources[0].Check != "healthy" {
+		t.Fatal(report)
+	}
+	var probes [][]string
+	for _, call := range f.Calls {
+		switch call.Method {
+		case "LookupUser", "DevQuery":
+			t.Fatal(call)
+		case "ObserveScript":
+			probes = append(probes, call.Args)
+		}
+	}
+	if len(probes) != 1 || !slices.Equal(probes[0], []string{jobPath + ".check"}) {
+		t.Fatal(probes)
+	}
+	f.Script(root.Result{Code: 2}, jobPath+".check")
+	if failed := inspectJSON(t, f, args, 1, false, component(installed)); failed.Selector != "demo/job" || failed.Resources[0].State != "error" {
+		t.Fatal(failed)
+	}
+}
+
+func TestScriptStatusScope(t *testing.T) {
+	f := systemtest.Workbench()
+	args := []string{"status", "--exit-code", "demo/job"}
+	for _, kind := range []string{"setup", "check", "operation"} {
+		s := job(kind)
+		s.As = "developer"
+		r := inspectJSON(t, f, args, 10, true, component(s))
+		if len(r.Resources) != 1 || r.Resources[0].ScriptKind != kind || r.Resources[0].As != s.As || r.Resources[0].State != "pending" {
+			t.Fatal(r)
+		}
+	}
+	guarded := root.WaitFor(job("operation"), func(root.Facts) (string, error) { return "Not ready.", nil })
+	r := inspectJSON(t, f, args, 0, true, component(guarded))
+	if !r.Resources[0].Waiting || r.Resources[0].Last == nil || r.Resources[0].State != "waiting" {
+		t.Fatal(r)
+	}
+	for _, bad := range [][]string{
+		{"status", "demo/other"}, {"status", "demo/job", "extra"}, {"status", "demo/*"},
+		{"status", "demo/file:/etc/demo"}, {"plan", "demo/job"}, {"apply", "demo/job", "--yes"},
+	} {
+		f.Calls = nil
+		out, _ := scriptCLI(t, f, component(guarded, root.OwnedFile("/etc/demo", "", 0644)), 2, bad...)
+		if out != "" || len(f.Calls) != 0 {
+			t.Fatal(bad, out, f.Calls)
+		}
+	}
+}
+
 func TestScriptRegistration(t *testing.T) {
-	for _, change := range []func(*root.Script){
-		func(s *root.Script) { s.Check = "" }, func(s *root.Script) { s.Kind = "custom" }, func(s *root.Script) { s.Name = "../bad" },
-		func(s *root.Script) { s.As = "someone" }, func(s *root.Script) { s.Timeout = 0 }, func(s *root.Script) { s.Body = "from disk" },
-		func(s *root.Script) { s.Body += "\x00" }, func(s *root.Script) { s.Summary = "two\nlines" },
+	for _, tc := range []struct {
+		field  string
+		change func(*root.Script)
+	}{
+		{"Check", func(s *root.Script) { s.Check = "" }},
+		{"Check", func(s *root.Script) { s.Kind = "check" }},
+		{"Check", func(s *root.Script) { s.Check = "#!/usr/bin/env private-fixture\n" }},
+		{"Kind", func(s *root.Script) { s.Kind = "custom" }},
+		{"Name", func(s *root.Script) { s.Name = "../bad" }},
+		{"As", func(s *root.Script) { s.As = "someone" }},
+		{"Timeout", func(s *root.Script) { s.Timeout = 0 }},
+		{"Body", func(s *root.Script) { s.Body = "private-fixture" }},
+		{"Body", func(s *root.Script) { s.Body += "\x00" }},
+		{"Summary", func(s *root.Script) { s.Summary = "two\nprivate-fixture" }},
 	} {
 		s := job("setup")
-		change(&s)
+		tc.change(&s)
 		f := systemtest.New()
-		scriptCLI(t, f, component(s), 2, "--help")
-		if len(f.Calls) != 0 {
-			t.Fatal(f.Calls)
+		_, diag := scriptCLI(t, f, component(s), 2, "--help")
+		if len(f.Calls) != 0 || !strings.Contains(diag, "demo/"+s.Name) ||
+			!strings.Contains(diag, tc.field) || strings.Contains(diag, "private-fixture") {
+			t.Fatal(diag, f.Calls)
 		}
 	}
 	s := job("operation")
@@ -257,7 +334,7 @@ func TestRunStreamsAndLastAttempt(t *testing.T) {
 	for _, code := range []int{7, 0} {
 		want = code
 		var out, diag bytes.Buffer
-		got := cli.MainInput(context.Background(), []string{"run", "demo/job"}, h, bytes.NewReader(raw), &out, &diag, factory)
+		got := cli.RunContext(context.Background(), nil, []string{"run", "demo/job"}, h, bytes.NewReader(raw), &out, &diag, factory)
 		if got != want || !bytes.Equal(out.Bytes(), raw) || !bytes.Contains(diag.Bytes(), []byte("error-stream\x00\xff")) {
 			t.Fatal(got, out.Bytes(), diag.String())
 		}
@@ -381,6 +458,10 @@ func TestScriptPrivilegedChecksAndRunGates(t *testing.T) {
 		change(f)
 		f.Calls = nil
 		scriptCLI(t, f, factory, 10, "status", "--exit-code")
+		out, _ := scriptCLI(t, f, factory, 10, "status", "demo/job", "--exit-code")
+		if !strings.Contains(out, "check=unavailable") {
+			t.Fatal(out)
+		}
 		scriptCLI(t, f, factory, 1, "run", "demo/job")
 		if len(f.Mutations()) != 0 {
 			t.Fatal(f.Mutations())
@@ -522,7 +603,7 @@ func TestSetupInheritsOnlyItsOwnStreams(t *testing.T) {
 				_, writeErr := streams.Err.Write(childErr)
 				return root.Result{}, errors.Join(copyErr, writeErr)
 			}}
-			code := cli.MainInput(t.Context(), tc.args, h, in, &out, &diag, factory)
+			code := cli.RunContext(t.Context(), nil, tc.args, h, in, &out, &diag, factory)
 			if code != 0 || !followup || !setup || !strings.Contains(out.String(), payload) || bytes.Contains(out.Bytes(), childErr) ||
 				!strings.Contains(out.String(), "\nApplying demo/job\n"+payload) || !bytes.Equal(diag.Bytes(), childErr) {
 				t.Fatal(code, followup, setup, out.String(), diag.String())
@@ -600,7 +681,7 @@ func TestRunCancellationIsRecorded(t *testing.T) {
 		return root.Result{Code: 124}, ctx.Err()
 	}}
 	var out, diag bytes.Buffer
-	if got := cli.MainInput(ctx, []string{"run", "demo/job"}, h, nil, &out, &diag, component(s)); got != 124 || !strings.HasSuffix(f.Nodes[recordPath].Data, " 124\n") {
+	if got := cli.RunContext(ctx, nil, []string{"run", "demo/job"}, h, nil, &out, &diag, component(s)); got != 124 || !strings.HasSuffix(f.Nodes[recordPath].Data, " 124\n") {
 		t.Fatal(got, diag.String(), f.Nodes[recordPath])
 	}
 }
@@ -672,8 +753,9 @@ func TestCompactStatusKeepsAttemptsAndHealth(t *testing.T) {
 			state, health = "attention", "unhealthy"
 		}
 		out, _ := scriptCLI(t, f, factory, 10, "status", "--compact", "--exit-code")
+		one, _ := scriptCLI(t, f, factory, 10, "status", "--compact", "demo/job", "--exit-code")
 		for _, want := range []string{state + "  demo/job", "check=" + health, "last=2026-12-01T00:00:00Z exit=7"} {
-			if !strings.Contains(out, want) || len(f.Mutations()) != 0 {
+			if !strings.Contains(out, want) || !strings.Contains(one, want) || len(f.Mutations()) != 0 {
 				t.Fatal(out, f.Mutations())
 			}
 		}

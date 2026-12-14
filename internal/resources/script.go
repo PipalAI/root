@@ -71,8 +71,8 @@ func BindScript(
 	if !ok {
 		return nil, nil
 	}
-	if !paths.ValidName(component) || !s.validDeclaration() {
-		return nil, fmt.Errorf("invalid script %s/%s", component, s.Name)
+	if problem := s.declarationProblem(component); problem != "" {
+		return nil, fmt.Errorf("invalid script %q: %s", component+"/"+s.Name, problem)
 	}
 	s.Name = component + "/" + s.Name
 	s.scriptBinding = &scriptBinding{
@@ -87,11 +87,6 @@ func BindScript(
 		s.files = append(s.files, RootFile{
 			Path: path + ".check", Content: s.Check, Mode: 0755, Replace: true,
 		})
-	}
-	for _, file := range s.files {
-		if !validScriptBody(file.Content) {
-			return nil, fmt.Errorf("invalid executable body for %s", file.Path)
-		}
 	}
 	return &s, nil
 }
@@ -178,8 +173,8 @@ func (s Script) AttemptPath() string {
 // Attempt is the validated last operation record. An empty start means never run.
 // A start without an exit code means the attempt is incomplete.
 type Attempt struct {
-	Started  string
-	ExitCode *int
+	Started  string `json:"started,omitempty"`
+	ExitCode *int   `json:"exit_code,omitempty"`
 }
 
 // LastAttempt reads the operation's start and exit record. The bool flags an incomplete
@@ -232,34 +227,42 @@ type scriptBinding struct {
 	guards          []guard
 }
 
-func (s Script) validDeclaration() bool {
-	if !paths.ValidName(s.Name) || s.Timeout <= 0 || (s.As != "root" && s.As != "developer") {
-		return false
-	}
+// Identify the field without echoing script bytes or operation notes.
+func (s Script) declarationProblem(component string) string {
 	printable := func(text string) bool {
 		return strings.TrimSpace(text) != "" && !strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) })
 	}
-	if !printable(s.Summary) {
-		return false
+	switch {
+	case !paths.ValidName(component) || !paths.ValidName(s.Name):
+		return "component and script Name must each match [a-z0-9][a-z0-9-]{0,62}"
+	case !slices.Contains([]string{"setup", "operation", "check"}, s.Kind):
+		return "Kind must be setup, operation or check"
+	case s.As != "root" && s.As != "developer":
+		return "As must be root or developer"
+	case s.Timeout <= 0:
+		return "Timeout must be positive"
+	case !printable(s.Summary):
+		return "Summary must be one nonempty printable line"
+	case s.Kind == "setup" && s.Check == "":
+		return "setup requires a Check"
+	case s.Kind == "check" && s.Check != "":
+		return "a check uses Body as its probe, so leave Check empty"
+	case !validScriptBody(s.Body):
+		return "Body needs a system interpreter shebang, no NUL bytes and a size of at most 8 MiB"
+	case s.Check != "" && !validScriptBody(s.Check):
+		return "Check needs a system interpreter shebang, no NUL bytes and a size of at most 8 MiB"
+	case s.Effect != "" && (s.Kind != "operation" ||
+		!slices.Contains([]string{"read-only", "changes", "destructive", "unknown"}, s.Effect)):
+		return "only an operation accepts Effect (read-only, changes, destructive or unknown)"
 	}
-	for _, text := range []string{s.Stdin, s.Output, s.Prerequisites, s.Verify} {
-		if text != "" && (s.Kind != "operation" || !printable(text)) {
-			return false
+	for _, note := range []struct{ field, text string }{
+		{"Stdin", s.Stdin}, {"Output", s.Output}, {"Prerequisites", s.Prerequisites}, {"Verify", s.Verify},
+	} {
+		if note.text != "" && (s.Kind != "operation" || !printable(note.text)) {
+			return note.field + " must be one printable line on an operation"
 		}
 	}
-	if s.Effect != "" && (s.Kind != "operation" ||
-		!slices.Contains([]string{"read-only", "changes", "destructive", "unknown"}, s.Effect)) {
-		return false
-	}
-	switch s.Kind {
-	case "setup":
-		return s.Check != ""
-	case "check":
-		return s.Check == ""
-	case "operation":
-		return true
-	}
-	return false
+	return ""
 }
 
 var interpreter = regexp.MustCompile(`^#![ \t]*/(?:usr/)?bin/([[:alnum:]_+.-]+)(?:[ \t]+[^\r\n]*)?$`)
@@ -273,6 +276,7 @@ func validScriptBody(body string) bool {
 
 func (s Script) describe(f system.Facts) (Inspection, error) {
 	result, err := s.evaluate(nil, f, nil)
+	result.ScriptKind, result.As = s.Kind, s.As
 	if err == nil && s.command == "status" && s.Kind == "operation" {
 		result.Last, err = s.readAttempt(f)
 		last, failed := result.Last.describe()

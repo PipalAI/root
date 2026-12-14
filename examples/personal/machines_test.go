@@ -18,22 +18,14 @@ import (
 const operation = "workspace/space"
 
 //go:embed config.toml
-var config string
+var config []byte
 
 func TestLocalConfig(t *testing.T) {
-	f := testsupport.Ubuntu()
-	f.File("/etc/pipal-root/config.toml", config, 0, 0644)
-	var out bytes.Buffer
-	code := testsupport.Run([]string{"doctor", "--json"}, f, nil, &out, &out)
-	type finding struct{ Title, Status string }
-	var report struct {
-		Complete bool
-		Findings []finding
+	if _, err := root.ValidateConfig(config, workspace.Component); err != nil {
+		t.Errorf("dev config.toml: %v", err)
 	}
-	// A real account may be absent on the fixture. Only check the configuration.
-	if code > 1 || len(f.Mutations()) != 0 || json.Unmarshal(out.Bytes(), &report) != nil ||
-		!report.Complete || !slices.Contains(report.Findings, finding{"Configuration", "pass"}) {
-		t.Fatalf("config.toml failed the configuration check: %s", &out)
+	if _, err := root.ValidateConfig(config, workspace.Component, usermanager.Component); err != nil {
+		t.Errorf("server config.toml: %v", err)
 	}
 }
 
@@ -144,7 +136,7 @@ func TestOperationHistory(t *testing.T) {
 	run(1, "run", operation)
 	f.UID = f.Accounts["dev"].UID
 	run(0, "plan", "--exit-code")
-	if out := run(10, "status", "--exit-code"); !strings.Contains(out, "attention  "+operation) || !strings.Contains(out, "exit=1") {
+	if out := run(10, "status", operation, "--exit-code"); !strings.Contains(out, "attention  "+operation) || !strings.Contains(out, "exit=1") {
 		t.Fatal(out)
 	}
 }

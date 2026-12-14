@@ -43,7 +43,7 @@ Each rule names the code that enforces it and the test that checks it.
 | Stock apply installs pinned Workbench tools without executing them as root | `installTool` uses `tar` or `gzip` to unpack archives, checks members with `Lstat` and links the tools. Vendor apt packages can run maintainer scripts as root | `TestToolPublication`, `TestMutationCommandPolicy` |
 | Developer-home work runs as the developer | `homeItem` and `CreateAuthorizedKeys` use only `DevQuery` and `DevRun`, which wrap `runuser` | `TestDeveloperCommandPolicy`, `TestWorkbenchEditsBashrcAsDeveloper`, scenario 08 |
 | Read-only commands stay read-only | The CLI passes `system.NewReadOnly(s)` to `doctor`, `plan`, `status` and `init --print`; it exposes no write method | `TestReadOnlyBoundary`, `TestReadOnlyCommandEntryPoints`, `TestDoctorConfigAtCommandBoundary`, scenarios 01, 06, 10 |
-| Only `internal/system` touches the OS | AST scan of `root.go`, `cmd/`, `internal/` and `testsupport/` | `TestOnlySystemAccessesHost`, `TestBoundaryScannerControls` |
+| Only `internal/system` touches the OS | AST scan of module-root Go files, `cmd/`, `internal/`, `recipes/` and `testsupport/` | `TestOnlySystemAccessesHost`, `TestBoundaryScannerControls` |
 
 ## Repository map
 
@@ -88,7 +88,7 @@ The packages below make up the stock binary, its test support and the release bu
 | `internal/version` | Release identity | `Version`, `ConfigSchemaVersion` (1) |
 | `internal/system` | The only host boundary | `system.go`, `host.go`, `real_linux.go`, `command_linux.go`, `write_linux.go`, `developer.go`, `developer_linux.go`, `download_linux.go`, `provision.go`, `policy.go`, `audit.go`, `account.go`, `stub.go`, `terminal_*.go` |
 | `internal/system/systemtest` | In-memory fake host (test helper) | `fake.go` records calls. `files.go` models nodes and files, `developer.go` models home operations, and `provision.go` models privileged commands, locks and logs. `ubuntu.go` and `workbench.go` supply host and tool fixtures |
-| `testsupport` | Public fake and CLI test entry point | `fake.go`: `New`, `Ubuntu`, `Workbench`, `Run` |
+| `testsupport` | Public fake and CLI test entry points | `fake.go` provides `New`, `Ubuntu`, `Workbench`, `Run` and `RunForMachine` |
 | `packaging` | Reproducible release builder (`package main`) | `build-release.go` |
 
 `examples/webapp` is a separate module (`example.com/webapp/pipal-root`) that imports Root through `replace github.com/PipalAI/root => ../..`.
@@ -179,7 +179,7 @@ The read-only wrapper rejects unlisted `Query` and `DevQuery` vectors with code 
 
 ### Import and call bans
 
-Outside `internal/system`, `TestOnlySystemAccessesHost` parses the module-root package (`root.go`) and every Go file under `cmd/`, `internal/` and `testsupport/`, and rejects imports of `os/exec`, `os/user`, `syscall`, `net` and `net/*` except `net/url` and `net/netip`; any `os.X` selector; and `filepath.Walk`, `WalkDir`, `Glob`, `EvalSymlinks` and `Abs`, including through aliases and dot imports. `root.go`, `internal/cli` and `cmd/` may use `os.Args`, `os.Stdin`, `os.Stdout`, `os.Stderr` and `os.Exit`. `TestBoundaryScannerControls` proves the scanner catches each form. `packaging/` is outside the scan: it is the release builder, a development tool that is not part of the product binary.
+Outside `internal/system`, `TestOnlySystemAccessesHost` parses the module-root Go files and every Go file under `cmd/`, `internal/`, `recipes/` and `testsupport/`, and rejects imports of `os/exec`, `os/user`, `syscall`, `net` and `net/*` except `net/url` and `net/netip`; any `os.X` selector; and `filepath.Walk`, `WalkDir`, `Glob`, `EvalSymlinks` and `Abs`, including through aliases and dot imports. `root.go`, `internal/cli` and `cmd/` may use `os.Args`, `os.Stdin`, `os.Stdout`, `os.Stderr` and `os.Exit`. `TestBoundaryScannerControls` proves the scanner catches each form. `packaging/` is outside the scan: it is the release builder, a development tool that is not part of the product binary.
 
 ### Platform gate
 
@@ -287,12 +287,12 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 
 ## CLI
 
-`root.Main` passes `os.Args`, `system.New()`, the standard streams and the extras to `cli.Run`, and exits with its code. On Linux, `system.New()` sets the process umask to `022`. `Run` calls `InterruptContext` for `apply` and `run`, and for `plan` and `status` in builds with extra component factories. The context cancels on SIGINT and SIGTERM. It ignores SIGHUP and SIGPIPE with `signal.Ignore`, and ignored signals stay ignored across exec. A dropped SSH session can prevent further progress output, and a child writing to a disconnected pipe can fail. `TestInterruptContextSurvivesHangup` and `TestInterruptContextCancelsOnInterruptAndTerminate` cover signal handling.
+`root.Main` passes `os.Args`, `system.New()`, the standard streams and the extras to `cli.Run`, and exits with its code. On Linux, `system.New()` sets the process umask to `022`. `Run` calls `InterruptContext` for `apply`, `run`, upgrades with `--yes` or `--latest` and, in builds with extra component factories, `plan` and `status`. The context cancels on SIGINT and SIGTERM. It ignores SIGHUP and SIGPIPE with `signal.Ignore`, and ignored signals stay ignored across exec. A dropped SSH session can prevent further progress output, and a child writing to a disconnected pipe can fail. `TestInterruptContextSurvivesHangup` and `TestInterruptContextCancelsOnInterruptAndTerminate` cover signal handling.
 
-`Run` and `MainInput` both parse the arguments and pass the result to `dispatch`. It holds the `invocation` mutex through command selection, execution and policy cleanup.
+`Run` and `RunContext` parse the arguments and pass the result to `dispatch`. It holds the `invocation` mutex through command selection, execution and policy cleanup. Both `testsupport` entry points use `RunContext` to leave the test process’s signal handlers alone.
 
-1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `upgrade TOOL`, `secret NAME`, `operations [COMPONENT/NAME]`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
-2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds, `operations` and `run`, `compose` then validates extension names, component requirements, script declarations and any operation selector with a zero `Config` before the first host query.
+1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status [COMPONENT/NAME]`, `upgrade TOOL`, `secret NAME`, `operations [COMPONENT/NAME]`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
+2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds, `operations`, `run` and single-script `status`, `compose` then validates extension names, component requirements, script declarations and any selector with a zero `Config` before the first host query.
 3. For a [machine-bound entry point](build-on-root.md#bind-a-build-to-a-machine), validate the machine claim before host commands. Help, version and compiled operation discovery skip this step.
 4. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `operations`, `--json`, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
 5. Dispatch:
@@ -304,7 +304,7 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 | `init --print` | Generate the starter using read-only facts. Print the exact bytes or exit 2 if the output filter would alter them |
 | `init` | `RequireMutation`; existing config: report and stop; require root; `starter` picks `--developer`, `SUDO_USER`, the caller, or the only login account with UID 1000–59999, else `dev`; `create_developer` is true only when the account is absent; `TrustedDirectory` on `/etc/pipal-root`; `MkdirAll` 0755; `WriteFileAtomic` 0644 without replace |
 | `doctor` | `doctor.Run` on read-only facts; 11 findings; list extras |
-| `plan`, `status` | `loadConfig` on read-only facts, compose with extras, install invocation policy, then `engine.InspectRows` directly for JSON or through `engine.Inspect` for text. Status also reports health and attempts |
+| `plan`, `status` | `loadConfig` on read-only facts, compose with extras, install invocation policy, then `engine.InspectRows` directly for JSON or through `engine.Inspect` for text. Status also reports health and attempts. With an exact script ID, validate the full catalog and keep the query policy for guards, then inspect only that script |
 | `apply` | `loadConfig` with trust checks; compose; `SetCommands`; `engine.Apply` with `confirm`; next steps |
 | `upgrade TOOL` | `WorkbenchTool` selects an enabled stock tool. Only `--latest` requests release metadata. `WorkbenchUpgrade` builds a one-tool plan. Preview uses `engine.Inspect`. With `--yes`, `engine.Apply` revalidates the configuration under the lock and applies only that tool |
 | `secret NAME` | Validate the name, then `loadConfig` with the apply gates. Read bounded stdin, create trusted parents and publish atomically as root:root `0600`. Print the name |
@@ -416,6 +416,7 @@ Recovery uses live-state inspection and manual steps for partial results. Apply 
 A separate module calls `root.Main(factories...)` with `func(Config) Component` values. Author guide and API: [Build on Root](build-on-root.md).
 
 - **Composition.** `cli.compose` appends extras after the built-ins in argument order. It clones each resource list, binds script declarations with qualified names and prefixes other IDs with `WithID`. For example, `spool` becomes `webapp/spool`.
+- **Local validation.** `root.ValidateConfig` parses bounded TOML and uses the same two passes through `compose` as the CLI. It checks declarations without binding calls or installing command permissions.
 - **Requirements.** Before appending an extra component, `compose` checks each name in `Requires` against the built-ins and the extras already appended. A missing or later component causes exit 2. A built-in counts even when its switches are off. [Component order](build-on-root.md#component-order)
 - **Names.** An empty name or one already used exits 2. Validation runs first with a zero `Config`, before the CLI reads through the supplied `System` interface, and again with the loaded configuration for `plan`, `status`, `apply` and `run`. `version` and `doctor` print `Extra components: ...`.
 - **Author API.** `AptPackages`, `RootFile`, `DeveloperDir`, `DeveloperFile` and `PinnedTool` reuse stock resources. `OwnedFile(path, content, mode, then ...[]string)` adds explicit file replacement and follow-ups. `Unless(resource, guard)` can skip a resource with a reason. `WaitFor(resource, guard)` keeps a deferred prerequisite visible. The caller supplies a valid name to `SecretPath(name)`, which builds the path. The CLI validates the name passed to `secret NAME`. [Public API](build-on-root.md#public-api) · [Secret name rules](cli.md#secret)

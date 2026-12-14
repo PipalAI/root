@@ -28,7 +28,8 @@ func claimedHost() *testsupport.Fake {
 func TestMachineCommandGate(t *testing.T) {
 	for _, args := range [][]string{
 		{"doctor"}, {"init"}, {"init", "--print"}, {"plan", "--config", "/etc/other"},
-		{"status"}, {"status", "--json"}, {"apply", "--yes"}, {"secret", "example"}, {"run", "demo/job"},
+		{"status"}, {"status", "--json"}, {"status", "demo/job", "--json"},
+		{"apply", "--yes"}, {"secret", "example"}, {"run", "demo/job"},
 		{"upgrade", "mise", "--latest"}, {"upgrade", "mise", "--yes"},
 	} {
 		f := claimedHost()
@@ -187,7 +188,7 @@ func TestMachineChangeUnderLock(t *testing.T) {
 		h.File(jobPath, op.Body, 0, 0755)
 		name := "example"
 		var diag bytes.Buffer
-		code := cli.Run(&name, args, h, nil, io.Discard, &diag, component(op))
+		code := cli.RunContext(t.Context(), &name, args, h, nil, io.Discard, &diag, component(op))
 		if code != 1 || !strings.Contains(diag.String(), "machine identity mismatch") {
 			t.Fatalf("%v: exit %d, diagnostic %s", args, code, &diag)
 		}

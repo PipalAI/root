@@ -53,7 +53,7 @@ func Run(
 	args []string, f *Fake, in io.Reader, out, stderr io.Writer,
 	extra ...func(root.Config) root.Component,
 ) int {
-	return cli.MainInput(context.Background(), args, f, in, out, stderr, extra...)
+	return cli.RunContext(context.Background(), nil, args, f, in, out, stderr, extra...)
 }
 
 // RunForMachine exercises the same claim checks as root.MainForMachine.
@@ -61,5 +61,5 @@ func RunForMachine(
 	name string, args []string, f *Fake, in io.Reader, out, stderr io.Writer,
 	extra ...func(root.Config) root.Component,
 ) int {
-	return cli.Run(&name, args, f, in, out, stderr, extra...)
+	return cli.RunContext(context.Background(), &name, args, f, in, out, stderr, extra...)
 }

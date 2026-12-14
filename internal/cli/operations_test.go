@@ -90,17 +90,20 @@ func TestOperationsStock(t *testing.T) {
 }
 
 func TestOperationDeclarationNotes(t *testing.T) {
-	for _, change := range []func(*root.Script){
-		func(s *root.Script) { s.Effect = "safe" }, func(s *root.Script) { s.Stdin = "two\nlines" },
-		func(s *root.Script) { s.Output = "\x1b[0m" }, func(s *root.Script) { s.Prerequisites = "  " },
-		func(s *root.Script) { s.Verify = "tab\there" }, func(s *root.Script) { s.Kind, s.Effect = "check", "read-only" },
+	for field, change := range map[string]func(*root.Script){
+		"Effect":        func(s *root.Script) { s.Effect = "safe" },
+		"Stdin":         func(s *root.Script) { s.Stdin = "two\nlines" },
+		"Output":        func(s *root.Script) { s.Output = "\x1b[0m" },
+		"Prerequisites": func(s *root.Script) { s.Prerequisites = "  " },
+		"Verify":        func(s *root.Script) { s.Verify = "tab\there" },
+		"operation":     func(s *root.Script) { s.Kind, s.Effect = "check", "read-only" },
 	} {
 		op := job("operation")
 		change(&op)
 		f := testsupport.New()
-		scriptCLI(t, f, component(op), 2, "operations")
-		if len(f.Calls) != 0 {
-			t.Fatal(f.Calls)
+		_, diag := scriptCLI(t, f, component(op), 2, "operations")
+		if len(f.Calls) != 0 || !strings.Contains(diag, field) {
+			t.Fatal(diag, f.Calls)
 		}
 	}
 	f := testsupport.Workbench()

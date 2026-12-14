@@ -8,13 +8,26 @@ Pipal Root is tested in layers. Core and Workbench had their first full run on o
 | --- | --- | --- | --- |
 | Unit | `go test ./...` | Go 1.27, macOS or Linux | Provisioning runs against the fake in `internal/system/systemtest`. Boundary checks read source files. Signal tests use the test process and a child process |
 | Linux system | `go test ./...` on Linux | The suite runs unprivileged. Atomic root-owned file tests skip unless run as root | Temporary directories, child processes and a fixture HTTP transport |
-| Examples | `go test ./...` inside each of `examples/personal`, `examples/webapp` and `examples/discourse` | Go | In-memory fixtures. The personal starter also checks its own TOML |
+| Examples | `go test ./...` inside each of `examples/personal`, `examples/webapp` and `examples/discourse` | Go | In-memory fixtures. The personal starter also checks its TOML and both builds' catalogs with `root.ValidateConfig` |
 | Release controls | `bash tests/integration/test-release.sh` | Go 1.27, Bash, Python 3, `shasum` | A temporary directory |
 | Integration | `bash tests/integration/run.sh` | macOS, OrbStack, a reviewed release | Disposable guests only |
 
 `TestOnlySystemAccessesHost` enforces the system boundary. It parses the module-root Go files and the Go files under `cmd`, `internal`, `recipes` and `testsupport` outside the `internal/system` package. It fails on imports of `os/exec`, `os/user`, `syscall`, `net` and `net/` packages other than `net/url` and `net/netip`; on `filepath.Walk`, `WalkDir`, `Glob`, `EvalSymlinks` and `Abs`; and on any `os` member except `Args`, `Stdin`, `Stdout`, `Stderr` and `Exit` in the module-root package, `internal/cli` and `cmd`. `TestReadOnlyBoundary` checks that the read-only wrapper refuses mutation and unlisted commands. `TestReadOnlyCommandEntryPoints` runs `doctor`, `plan` and `status` against the recording fake. `TestStockResourceIDs` pins every stock resource ID.
 
 The webapp with compiled scripts passed its lifecycle checks in a local Ubuntu arm64 guest, including PTY confirmation, raw streams, cancellation and the Linux foreground and stream tests. A later amd64 provider run verified the webapp and binary streaming over SSH. [Webapp runs](results/README.md)
+
+## Check a dependent build
+
+From a trusted machine repository that uses a local `replace` for Root, verify which checkout Go resolves before testing. Follow that repository's test instructions. These commands use cached dependencies and leave the module files alone.
+
+```sh
+export GOWORK=off GOPROXY=off GOTOOLCHAIN=local
+go list -mod=readonly -m -f '{{.Dir}}' github.com/PipalAI/root
+go vet -mod=readonly ./...
+go test -mod=readonly -count=1 ./...
+```
+
+Compare the first path with the checkout you changed. A module cache path means the tests cover a pinned version. Root's own checks never search for private repositories. Use [the personal starter](../examples/personal/README.md#copy-and-test-locally) for a public example.
 
 ## Integration scenarios
 
@@ -47,7 +60,7 @@ The unit job also runs the CLI tests with the command name `ops-root`. The examp
 
 CI checks formatting, vets the host and both Linux targets, runs Go tests on Ubuntu and macOS and builds static Linux binaries for amd64 and arm64. It vets and tests all three examples, copying the personal starter and Discourse outside the checkout first. It also builds the web app and Discourse examples. On Linux, CI runs all four recipe fixtures and checks the generated SVGs. Use `bash tests/check.sh` for the local offline checks.
 
-CI verifies the ShellCheck 0.12.0 archive against a pinned SHA-256 before checking tracked shell scripts. Use the same version locally to match CI on commands quoted for execution inside a guest. Integration tests, the release builder and the size count run separately.
+CI verifies the ShellCheck 0.12.0 archive against a pinned SHA-256 before running `tests/shellcheck.sh`. The same script checks tracked and non-ignored untracked `*.sh` files and recipe files with shell shebangs, including extensionless probes. Use the same version locally to match CI on commands quoted for execution inside a guest. The offline checks print a skip when ShellCheck or the Git checkout is unavailable. Integration tests, the release builder and the size count run separately.
 
 Use the following command for the raw physical count, including new untracked Go files. It includes `root.go` and the release builder, and filters out Go tests, the examples module and the named test-helper directories. Report the raw count and identify each subtraction for the comparable product count. [Counting rule](../CONTRIBUTING.md#run-the-checks)
 

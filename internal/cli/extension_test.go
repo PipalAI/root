@@ -27,7 +27,7 @@ func TestExtraComponents(t *testing.T) {
 		t.Helper()
 		out.Reset()
 		stderr.Reset()
-		got := cli.MainInput(context.Background(), argv, f, nil, &out, &stderr, built("webapp"), built("other"))
+		got := cli.RunContext(context.Background(), nil, argv, f, nil, &out, &stderr, built("webapp"), built("other"))
 		if got != want {
 			t.Fatalf("%v exited %d, want %d\n%s\n%s", argv, got, want, &out, &stderr)
 		}
@@ -80,7 +80,7 @@ func TestExtensionNameValidation(t *testing.T) {
 					return root.Component{Name: name}
 				})
 			}
-			code := cli.MainInput(context.Background(), args, f, nil, &out, &stderr, factories...)
+			code := cli.RunContext(context.Background(), nil, args, f, nil, &out, &stderr, factories...)
 			want := "Invalid or duplicate extension name: " + names[len(names)-1]
 			if code != 2 || len(f.Calls) != 0 || out.Len() != 0 || !strings.Contains(stderr.String(), want) {
 				t.Fatalf("%v %q: code=%d stdout=%q stderr=%q calls=%v", args, names, code, &out, &stderr, f.Calls)
@@ -93,7 +93,7 @@ func TestActualExtensionNameValidation(t *testing.T) {
 	for _, command := range []string{"plan", "apply"} {
 		f := testsupport.Ubuntu()
 		var out, stderr bytes.Buffer
-		code := cli.MainInput(context.Background(), []string{command}, f, nil, &out, &stderr,
+		code := cli.RunContext(context.Background(), nil, []string{command}, f, nil, &out, &stderr,
 			func(cfg root.Config) root.Component {
 				if cfg.Developer != "" {
 					return root.Component{Name: "core"}
@@ -137,6 +137,7 @@ func TestConfiguredScriptCatalog(t *testing.T) {
 		{"dropped selected operation", run, one, nil, "Unknown operation: demo/job"},
 		{"added", apply, one, both, differs},
 		{"changed", []string{"status"}, both, []root.Resource{op, changed}, differs},
+		{"changed outside selection", []string{"status", "demo/job"}, both, []root.Resource{op, changed}, differs},
 		{"changed under guard", apply, both, []root.Resource{op, guarded}, differs},
 		{"changed and dropped", apply, both, []root.Resource{changed}, differs},
 	} {
@@ -149,6 +150,9 @@ func TestConfiguredScriptCatalog(t *testing.T) {
 				return root.Component{Name: "demo", Resources: rs}
 			}
 			f := testsupport.Workbench()
+			if _, err := root.ValidateConfig([]byte(f.Nodes[paths.Config].Data), factory); err == nil || !strings.Contains(err.Error(), "demo/") {
+				t.Fatalf("local validation missed catalog change: %v", err)
+			}
 			out, diag := scriptCLI(t, f, factory, 2, tc.args...)
 			if out != "" || diag != root.CommandName()+": "+tc.want+"\n" || len(f.Mutations()) != 0 {
 				t.Fatalf("stdout=%q stderr=%q writes=%v", out, diag, f.Mutations())
@@ -216,6 +220,9 @@ func TestComponentRequirements(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := root.CommandName() + `: Component "webapp" requires "database" to be listed before it.` + "\n"
+			if _, err := root.ValidateConfig([]byte(testsupport.Ubuntu().Nodes[paths.Config].Data), tc.extra...); err == nil || !strings.Contains(err.Error(), "database") {
+				t.Fatalf("local validation missed requirement: %v", err)
+			}
 			for _, args := range [][]string{
 				nil, {"--help"}, {"version"}, {"init"}, {"init", "--print"}, {"doctor"}, {"plan"}, {"status"},
 				{"apply"}, {"upgrade", "mise"}, {"secret", "app-token"}, {"run", "--help"}, {"run", "webapp/job"},

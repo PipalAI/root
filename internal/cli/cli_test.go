@@ -17,7 +17,7 @@ import (
 
 func run(s system.System, args ...string) (int, string, string) {
 	var stdout, stderr bytes.Buffer
-	n := cli.MainInput(context.Background(), args, s, nil, &stdout, &stderr)
+	n := cli.RunContext(context.Background(), nil, args, s, nil, &stdout, &stderr)
 	return n, stdout.String(), stderr.String()
 }
 
@@ -49,6 +49,7 @@ func TestPublicCommandsAndOptions(t *testing.T) {
 		{[]string{"init", "--help"}, 0, "--developer"}, {[]string{"doctor", "-h"}, 0, "--config PATH"},
 		{[]string{"plan", "--help"}, 0, "--exit-code"}, {[]string{"--help", "status"}, 0, "--exit-code"}, {[]string{"--help", "apply"}, 0, "--yes"},
 		{[]string{"status", "--help"}, 0, "check= shows current health and last= shows the most recent attempt"},
+		{[]string{"status", "--help"}, 0, "[COMPONENT/NAME]"}, {[]string{"status", "demo/job"}, 2, "Unknown script"},
 		{[]string{"apply", "--help"}, 0, "--compact"}, {[]string{"version", "--compact"}, 2, "--compact belongs"},
 		{[]string{"apply", "--yes", "--expect-plan", "short"}, 2, "one plan ID"},
 		{[]string{"apply", "--expect-plan=" + strings.Repeat("a", 64)}, 2, "requires apply --yes"},
