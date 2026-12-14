@@ -13,7 +13,7 @@ func TestInterruptContextSelection(t *testing.T) {
 	}{
 		{"apply", true, true}, {"run", true, true},
 		{"plan", false, true}, {"status", false, true},
-		{"doctor", false, false}, {"version", false, false},
+		{"doctor", false, false}, {"operations", false, false}, {"version", false, false},
 		{"init", false, false}, {"secret", false, false},
 	} {
 		o := options{command: tc.command}

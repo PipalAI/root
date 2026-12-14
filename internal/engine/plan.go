@@ -22,48 +22,33 @@ type PendingRow struct {
 func Inspect(
 	s system.Facts, components []resources.Component, w output.Writer,
 ) ([]PendingRow, error) {
-	var pending []PendingRow
 	var attention bool
 	var waiting int
-	for _, c := range components {
-		if !w.Compact && len(c.Resources) > 0 {
-			if err := w.Heading(c.Name); err != nil {
-				return nil, err
+	heading := w.Heading
+	if w.Compact {
+		heading = nil
+	}
+	pending, err := InspectRows(s, components, heading, func(_, id, state string, result resources.Inspection) error {
+		if state == "error" {
+			if result.Message == "" {
+				return nil
 			}
+			return w.Text("  " + id + "  " + result.Message)
 		}
-		for _, r := range c.Resources {
-			result, err := resources.Describe(r, s)
-			if err != nil {
-				if result.Message != "" {
-					line := "  " + r.ID() + "  " + result.Message
-					if e := w.Text(line); e != nil {
-						return nil, e
-					}
-				}
-				return nil, fmt.Errorf("%s: %w", r.ID(), err)
-			}
-			label := "present"
-			switch {
-			case result.Pending:
-				label = "pending"
-			case result.Attention:
-				label, attention = "attention", true
-			case result.Waiting:
-				label = "waiting"
-				waiting++
-			}
-			if result.Pending || result.Attention {
-				pending = append(pending, PendingRow{r, result.CreateOnly})
-			} else if w.Compact && !result.Waiting {
-				continue
-			}
-			if w.Compact && result.Brief != "" {
-				result.Message = result.Brief
-			}
-			if err := w.Row(label, detail(r.ID(), result.Message)); err != nil {
-				return nil, err
-			}
+		if w.Compact && state == "present" {
+			return nil
 		}
+		if state == "waiting" {
+			waiting++
+		}
+		attention = attention || state == "attention"
+		if w.Compact && result.Brief != "" {
+			result.Message = result.Brief
+		}
+		return w.Row(state, detail(id, result.Message))
+	})
+	if err != nil {
+		return nil, err
 	}
 	if waiting > 0 {
 		if err := w.Summary("waiting", fmt.Sprintf("%d waiting.", waiting)); err != nil {
@@ -80,6 +65,46 @@ func Inspect(
 		return pending, w.Summary("attention", fmt.Sprintf("%d need attention.", len(pending)))
 	}
 	return pending, w.Summary("pending", fmt.Sprintf("%d pending.", len(pending)))
+}
+
+// InspectRows reports each inspection once in component order, including the first
+// failure. A nil heading skips component headings.
+func InspectRows(
+	s system.Facts, components []resources.Component, heading func(string) error,
+	row func(component, id, state string, result resources.Inspection) error,
+) ([]PendingRow, error) {
+	var pending []PendingRow
+	for _, c := range components {
+		if heading != nil && len(c.Resources) > 0 {
+			if err := heading(c.Name); err != nil {
+				return nil, err
+			}
+		}
+		for _, r := range c.Resources {
+			result, err := resources.Describe(r, s)
+			state := "present"
+			switch {
+			case err != nil:
+				state = "error"
+			case result.Pending:
+				state = "pending"
+			case result.Attention:
+				state = "attention"
+			case result.Waiting:
+				state = "waiting"
+			}
+			if e := row(c.Name, r.ID(), state, result); e != nil {
+				return nil, e
+			}
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", r.ID(), err)
+			}
+			if result.Pending || result.Attention {
+				pending = append(pending, PendingRow{r, result.CreateOnly})
+			}
+		}
+	}
+	return pending, nil
 }
 
 // Indent continuation lines under the resource ID.

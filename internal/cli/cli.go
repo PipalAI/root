@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
-	"slices"
 	"strings"
 	"sync"
 
@@ -75,10 +73,10 @@ func dispatch(
 	// The zero-config pass validates the compiled declarations before the first host query.
 	var declared composition
 	err := errors.Join(parseErr, ctx.Err())
-	if err == nil && (len(extra) > 0 || o.command == "run") {
+	if err == nil && (len(extra) > 0 || o.command == "run" || o.command == "operations") {
 		declared, err = compose(ctx, config.Config{}, extra, o)
 	}
-	if err == nil && !o.help && o.command != "" && o.command != "version" {
+	if err == nil && !o.help && o.command != "" && o.command != "version" && o.command != "operations" {
 		err = o.machine.check(system.NewReadOnly(s))
 	}
 	if err != nil {
@@ -91,8 +89,12 @@ func dispatch(
 		messages = streams.Err
 	}
 	showHelp := o.help || o.command == ""
-	w := output.New(s, messages, streams.Err, o.noColor || showHelp)
+	w := output.New(s, messages, streams.Err, o.noColor || showHelp || o.json || o.command == "operations")
 	w.Compact = o.compact
+	var report *jsonReport
+	if o.json && !showHelp {
+		report = &jsonReport{Schema: 1, Command: o.command}
+	}
 	code := apperr.OK
 	switch {
 	case showHelp:
@@ -101,22 +103,34 @@ func dispatch(
 			body += declared.operationHelp(o.operand)
 		}
 		err = w.Text(body)
+	case o.command == "operations":
+		if report != nil {
+			report.Operations = declared.operations(o.operand)
+		} else if text := strings.TrimSpace(declared.operationHelp(o.operand)); text != "" {
+			err = w.Text(text)
+		} else {
+			err = w.Text("No compiled operations.")
+		}
 	case o.command == "version":
 		err = w.Text(fmt.Sprintf("Pipal Root %s  (configuration schema %d)",
 			version.Version, version.ConfigSchemaVersion))
 	case o.command == "init":
 		err = initConfig(s, o, w)
 	case o.command == "doctor":
-		code, err = runDoctor(system.NewReadOnly(s), o, w)
+		code, err = runDoctor(system.NewReadOnly(s), o, w, report)
 	case o.command == "secret":
 		if _, _, err = loadConfig(system.NewReadOnly(s), o, false); err == nil {
 			err = storeSecret(ctx, s, streams.In, w, o)
 		}
 	default:
-		code, err = runConfiguredCommand(ctx, s, streams, w, o, extra, declared.scripts)
+		code, err = runConfiguredCommand(ctx, s, streams, w, o, extra, declared.scripts, report)
 	}
 
-	if err == nil && !showHelp && !o.compact && len(declared.extraNames) != 0 &&
+	if report != nil {
+		if writeErr := report.write(streams.Out, declared.extraNames, code, err); writeErr != nil {
+			err = writeErr
+		}
+	} else if err == nil && !showHelp && !o.compact && len(declared.extraNames) != 0 &&
 		(o.command == "version" || o.command == "doctor") {
 		err = w.Text("Extra components: " + strings.Join(declared.extraNames, ", "))
 	}
@@ -127,25 +141,16 @@ func dispatch(
 	return code
 }
 
-func (c composition) operationHelp(selector string) string {
-	var b strings.Builder
-	for _, id := range slices.Sorted(maps.Keys(c.scripts)) {
-		s := c.scripts[id]
-		if s.Kind != "operation" || selector != "" && selector != id {
-			continue
-		}
-		if b.Len() == 0 {
-			b.WriteString("\n\nCompiled operations")
-		}
-		fmt.Fprintf(&b, "\n  %s (%s, %s)  %s", id, s.As, s.Timeout, s.Summary)
-	}
-	return b.String()
-}
-
-func runDoctor(s system.Facts, o options, w output.Writer) (int, error) {
+func runDoctor(s system.Facts, o options, w output.Writer, report *jsonReport) (int, error) {
 	d, err := doctor.Run(s, o.config, o.experimental)
 	if err != nil {
 		return 0, err
+	}
+	if report != nil {
+		for _, f := range d.Findings {
+			report.Findings = append(report.Findings, finding{f.Title, f.Status, output.Redact(f.Message)})
+		}
+		return d.ExitCode, nil
 	}
 	if err := w.Heading("Pipal Root  doctor"); err != nil {
 		return 0, err

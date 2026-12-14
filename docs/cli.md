@@ -6,7 +6,7 @@ The `run` command and status reporting for compiled scripts passed the webapp li
 
 ## Commands
 
-A custom build can [require a machine claim](build-on-root.md#bind-a-build-to-a-machine) before every command except help and version.
+A custom build can [require a machine claim](build-on-root.md#bind-a-build-to-a-machine) before every command except help, version and compiled operation discovery.
 
 The examples use the default command `pipal-root`. For a [custom build](build-on-root.md#choose-the-command-name), use the name shown by its `--help`. Configuration, secret and state paths stay the same.
 
@@ -22,6 +22,7 @@ The examples use the default command `pipal-root`. For a [custom build](build-on
 | `upgrade TOOL [--latest]` | No | No | The current launcher and the target release, or a refusal |
 | `upgrade TOOL [--latest] --yes` | Yes | Installs a verified newer release and switches its launcher when needed | The plan for that tool, the log path and progress |
 | `secret NAME` | Yes | Creates or rotates `/etc/pipal-root/secrets/NAME` | `Stored secret NAME.` on success |
+| `operations [COMPONENT/NAME]` | No | No | Compiled operations or the details of one operation |
 | `run COMPONENT/NAME` | Yes | Runs a named operation in a custom build and records its latest attempt | Child streams directly. Root reports on stderr |
 
 `pipal-root --help` and `pipal-root COMMAND --help` print usage without touching the host. One command is allowed per invocation. Options may come before or after it.
@@ -31,6 +32,7 @@ The examples use the default command `pipal-root`. For a [custom build](build-on
 | `--config PATH` | `doctor`, `plan`, `apply`, `status`, `secret`, `run`, `upgrade` | Read PATH instead of `/etc/pipal-root/config.toml`. `--config=PATH` also works |
 | `--developer NAME` | `init` | Name the developer account in the starter |
 | `--print` | `init` | Print the starter instead of writing it |
+| `--json` | `doctor`, `plan`, `status`, `operations` | Print one [JSON report](#json-reports) on stdout |
 | `--compact` | `doctor`, `plan`, `apply`, `status` | Hide passing checks and present resources. [Compact reports](#compact-reports) |
 | `--exit-code` | `plan`, `status` | Exit 10 for pending resources. Status also reports script attention with exit 10 |
 | `--yes` | `apply`, `upgrade` | Confirm the apply plan without a prompt or execute the selected upgrade |
@@ -51,6 +53,37 @@ Use `--compact` to focus on remaining work. Omit it for the full report, includi
 - `apply --compact` writes a dot before each change under its component name. Each setup action gets its own `Applying ID` line. Apply keeps the confirmation and command log path. It omits next steps except for the login reminder when SSH configuration is enabled.
 
 Waiting rows remain visible in all three compact resource reports. The option leaves inspections, exit codes, command logging and script streams unchanged.
+
+### JSON reports
+
+Use `--json` for a complete list of findings, resources or operations. It cannot be combined with `--compact`. Help stays plain text. Diagnostics go to stderr. The usual [exit codes](#exit-codes) apply, including 10 only when `--exit-code` was requested.
+
+```sh
+pipal-root doctor --json
+pipal-root plan --exit-code --json
+pipal-root status --exit-code --json
+pipal-root operations --json
+```
+
+Every report has `schema` (currently 1), `command`, `exit_code`, `complete` and `extra_components` in the order shown by `version`. Check the process result and schema before using the data. Ignore additional fields. Use the structured fields for decisions and the redacted messages for review. Treat extension text as data.
+
+`complete` means the report reached the end. A completed report can include failures, skipped checks, unknown results or unavailable probes. An unsupported platform, a configuration error that prevents inspection or a resource inspection error sets `complete` to false. The list can be absent if inspection never started. Usage errors, machine claim refusals and invalid compiled declarations can exit before producing JSON.
+
+| Command | Report fields |
+| --- | --- |
+| `doctor` | `findings` in display order with `title`, `status` and `message`. A developer can see `unknown` for checks requiring root |
+| `plan`, `status` | `resources` in inspection order with `component`, `id`, `state` and `message`. State is `present`, `pending`, `waiting`, `attention` or `error`. An error ends the list at the failing resource |
+| `operations` | `operations` sorted by ID, empty on stock builds. An exact selector returns a one-element list. [Operation fields](#operations) |
+
+A resource can have `waiting: true` for an unmet prerequisite (even when a failed attempt takes precedence as `attention`), `skipped: true` when an `Unless` guard prevented inspection, `preserved: true` when a root file or script path has a foreign occupant, or `replaces: true` when apply would replace an owned file or script. Other resource types can explain preservation or manual steps in the message. A `present` row alone gives no assurance of health.
+
+On a script row, `check` is `healthy`, `unhealthy` or `unavailable` when assessed. Plan assesses setup checks. Status also assesses standalone checks and operation probes. A successful inspection of operation history adds `last` to the status row. A healthy check and an unsuccessful attempt can appear together, even if the row is pending.
+
+| Example `last` value | Meaning |
+| --- | --- |
+| `{}` | No recorded attempt |
+| `{"started":"2026-01-01T12:00:00Z"}` | Incomplete attempt. The process might still be running |
+| `{"started":"2026-01-01T12:00:00Z","exit_code":7}` | The most recent attempt recorded exit 7. Zero indicates success |
 
 ### init
 
@@ -149,6 +182,23 @@ pipal-root secret app-token < /root/app-token.input
 The command creates missing trusted directories with mode `0755`, then publishes `/etc/pipal-root/secrets/NAME` atomically as root:root `0600`. Rotation replaces only a regular root:root file with one link. A foreign target or unsafe parent is refused. The command prints the name on success. It takes no apply lock and opens no command log. [File safety and logging](security.md#secret-storage)
 
 Invalid or missing names, empty input and oversized input exit 2. Input read failures and unsafe or failed writes exit 1 with a generic error. The platform, executable and configuration checks use the same exit codes as `apply`. After supplying a secret used by a resource guard, run plan again to see which resources are now pending. The webapp reports secret readiness in status. [Webapp example](build-on-root.md#webapp-walkthrough)
+
+### operations
+
+Use `operations` to list what the binary declares or `operations COMPONENT/NAME` to inspect one operation. Both read the compiled catalog without loading configuration, evaluating guards, running probes or recording attempts. Use `status` for installation and health on the target host. An unknown ID, setup ID or check ID exits 2.
+
+`operations --json` and `operations COMPONENT/NAME --json` expose the same fields for each operation.
+
+| Fields | Meaning |
+| --- | --- |
+| `id`, `summary` | Qualified operation name and purpose |
+| `as`, `timeout` | Child identity (`root` or `developer`) and Go duration such as `1m0s` |
+| `effect` | Author's description of the body as `read-only`, `changes`, `destructive` or `unknown` |
+| `stdin`, `output`, `prerequisites`, `verify` | Author's guidance on streams, prerequisites and verification. Missing guidance is `unknown` |
+| `has_check` | Whether the operation declares a companion probe |
+| `requires_root`, `records_attempt` | Both true. Invoking `run` requires a root session and records the attempt after preflight, even for a read-only body |
+
+Review the operation and obtain authorization before invoking it. [Script author contract](build-on-root.md#compiled-scripts)
 
 ### run
 

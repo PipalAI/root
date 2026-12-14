@@ -17,6 +17,7 @@
 
 | Decision | Status | Rationale |
 | --- | --- | --- |
+| Offer JSON for inspection and operation discovery | Adopted | 2026-12-14. This revisits the Core and Workbench decision to drop JSON. Agents can distinguish pending work, unavailable checks and incomplete attempts without parsing terminal prose. Schema 1 covers only `doctor`, `plan`, `status` and the compiled `operations` catalog. Discovery avoids the attempt record created by an actual `run`. [CLI](cli.md#json-reports) |
 | Offer compact terminal reports | Adopted | 2026-12-12. Keep full reports by default so operators can review preserved items and manual steps. The optional shorter report keeps replacements and failures visible and checks progress output before every change. [CLI](cli.md#compact-reports) · [Local checks and line counts](results/terminal-prompts.md) |
 | Upgrade one managed Workbench tool explicitly | Adopted | 2026-12-12. Ordinary apply keeps existing installations. `upgrade TOOL` previews the compiled pin and `--yes` switches a verified launcher under the existing lock. Keeping the old tree avoids overwriting running code. [CLI](cli.md#upgrade) |
 | Resolve a newer release on request | Adopted | 2026-12-12. `upgrade TOOL --latest` uses fixed publisher metadata to pin a stable version and SHA-256 for one invocation. This keeps setup reproducible and lets the operator update an installed tool without shipping another Root binary. [Trust boundary](security.md#downloads) |

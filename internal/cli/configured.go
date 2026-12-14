@@ -19,7 +19,7 @@ import (
 
 func runConfiguredCommand(
 	ctx context.Context, s system.System, streams system.Streams, w output.Writer, o options,
-	extra []func(config.Config) resources.Component, declared map[string]*resources.Script,
+	extra []func(config.Config) resources.Component, declared map[string]*resources.Script, report *jsonReport,
 ) (int, error) {
 	facts := system.NewReadOnly(s)
 	cfg, trusted, err := loadConfig(facts, o, len(declared) != 0)
@@ -86,7 +86,12 @@ func runConfiguredCommand(
 		}
 		return 0, nil
 	default: // plan, status
-		pending, err := engine.Inspect(facts, selected.components, w)
+		var pending []engine.PendingRow
+		if report != nil {
+			pending, err = engine.InspectRows(facts, selected.components, nil, report.row)
+		} else {
+			pending, err = engine.Inspect(facts, selected.components, w)
+		}
 		if err == nil && o.exitCode && len(pending) > 0 {
 			return apperr.Pending, nil
 		}

@@ -111,6 +111,11 @@ func TestWebappLifecycle(t *testing.T) {
 		}
 		return out.String()
 	}
+	requireInOrder(t, run(0, "operations", "webapp/echo"), "webapp/echo (developer", "read-only",
+		"Public sample bytes", "The same bytes on stdout", "Compare stdout", "records an attempt")
+	if len(f.Calls) != 0 {
+		t.Fatal(f.Calls)
+	}
 	for _, command := range []string{"plan", "status"} {
 		report := run(10, command, "--exit-code")
 		requireInOrder(t, report, "pending  webapp/apt-packages", "pending  webapp/root-file:/etc/webapp.conf",

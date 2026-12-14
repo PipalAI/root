@@ -37,7 +37,7 @@ func Main(extra ...func(Config) Component) {
 }
 
 // MainForMachine runs a custom build only on an already claimed machine.
-// Help and version remain available offline. Root never writes the claim.
+// Help, version and operations remain available offline. Root never writes the claim.
 func MainForMachine(name string, extra ...func(Config) Component) {
 	os.Exit(cli.Run(&name, os.Args[1:], system.New(), os.Stdin, os.Stdout, os.Stderr, extra...))
 }
@@ -76,6 +76,10 @@ type Resource = resources.Resource
 // supply one, and a check uses Body as its probe. Probes get closed stdin and
 // must run silently, exiting 0 for a satisfied check or 1 for an unmet condition.
 // Actions inherit the caller's stdin, stdout and stderr.
+// Operations may describe their body with Effect ("read-only", "changes",
+// "destructive" or "unknown") and single-line Stdin, Output, Prerequisites
+// and Verify notes. These are public guidance. A run always requires root
+// and records an attempt even for a read-only body.
 // Root actions and probes receive machine.developer in PIPAL_ROOT_DEVELOPER
 // even before the account exists. Developer scripts use USER.
 type Script = resources.Script

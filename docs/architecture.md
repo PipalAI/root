@@ -74,7 +74,7 @@ The packages below make up the stock binary, its test support and the release bu
 | --- | --- | --- |
 | `root` | Public Build on Root API | `root.go` defines `Main`, `CommandName`, `Script`, `AptPackages`, `PinnedTool`, `DeveloperDir`, `DeveloperFile`, `RootFile`, `OwnedFile`, `SecretPath` and `Unless` |
 | `cmd/pipal-root` | Stock binary | `main.go` |
-| `internal/cli` | Arguments, composition, dispatch, confirmation, `init`, secret storage | `args.go` parses options. `cli.go` dispatches commands. `compose.go` binds components and command permissions. `configured.go` loads configuration and routes plan, status, apply and run. `confirmation.go`, `init.go` and `secret.go` handle their respective inputs |
+| `internal/cli` | Arguments, composition, dispatch, confirmation, `init`, secret storage | `args.go` parses options. `cli.go` dispatches commands. `json.go` builds structured reports. `operations.go` lists compiled operations. `compose.go` binds components and command permissions. `configured.go` loads configuration and routes plan, status, apply and run. `confirmation.go`, `init.go` and `secret.go` handle their respective inputs |
 | `internal/engine` | Plan, status, apply and run | `plan.go` reports inspection results. `apply.go` applies confirmed work. `run.go` executes named operations. Both mutations use `acquireLock` and `openLog` |
 | `internal/components` | Built-in registry and workbench resources | `registry.go` orders the components. `core.go`, `baseline.go`, `docker.go` and `workbench.go` compose them. `pins.go` holds `workbenchTools`, `pinned_tool.go` inspects launchers, `home.go` manages home items and the embedded `lazyvim/` seed, and `bashrc.go` handles the PATH edit |
 | `internal/resources` | Resource interfaces, inspection and publication | `resource.go` defines `Resource`, `Component`, `Inspection`, `Describe`, `WithID`, `Unless` and `Vectors`. `rootfile.go` publishes files. `script.go` binds scripts, checks their health and reads their last attempts. `packages.go` implements `Packages`. `account.go`, `keys.go` and `symlink.go` handle accounts, initial keys and links |
@@ -268,6 +268,8 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 
 By default, `engine.Inspect(facts, components, writer)` prints one heading per nonempty component and one entry per resource. A multiline message continues on indented lines. It stops at the first inspection error. Plan and status report waiting and pending counts separately, or `Nothing to change.` when neither applies and status needs no attention. Status also reports script health and the most recent operation attempt. When a script needs attention, the `N need attention.` total counts both `attention` and `pending` entries. [Plan and status](cli.md#plan-and-status)
 
+The terminal and JSON reports share `engine.InspectRows`. It calls `resources.Describe` once per row, reports the state to the selected renderer and collects pending work. Script health, validated attempt records, guard skips and file decisions come directly from `Inspection`. An inspection error stops both renderers on the same row.
+
 `engine.Apply(ctx, system, components, writer, confirm)`:
 
 1. Check `/var/lib/pipal-root/logs` and its parents with `TrustedDirectory`, allowing missing parts. Create `/var/lib/pipal-root` (0755) if absent.
@@ -289,10 +291,10 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 
 `Run` and `MainInput` both parse the arguments and pass the result to `dispatch`. It holds the `invocation` mutex through command selection, execution and policy cleanup.
 
-1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `upgrade TOOL`, `secret NAME`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
-2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds and `run`, `compose` then validates extension names, component requirements, script declarations and any operation selector with a zero `Config` before the first host query.
-3. For a [machine-bound entry point](build-on-root.md#bind-a-build-to-a-machine), validate the machine claim before host commands. Help and version skip this step.
-4. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
+1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status`, `upgrade TOOL`, `secret NAME`, `operations [COMPONENT/NAME]`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
+2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds, `operations` and `run`, `compose` then validates extension names, component requirements, script declarations and any operation selector with a zero `Config` before the first host query.
+3. For a [machine-bound entry point](build-on-root.md#bind-a-build-to-a-machine), validate the machine claim before host commands. Help, version and compiled operation discovery skip this step.
+4. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `operations`, `--json`, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
 5. Dispatch:
 
 | Command | Flow |
@@ -302,13 +304,16 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 | `init --print` | Generate the starter using read-only facts. Print the exact bytes or exit 2 if the output filter would alter them |
 | `init` | `RequireMutation`; existing config: report and stop; require root; `starter` picks `--developer`, `SUDO_USER`, the caller, or the only login account with UID 1000–59999, else `dev`; `create_developer` is true only when the account is absent; `TrustedDirectory` on `/etc/pipal-root`; `MkdirAll` 0755; `WriteFileAtomic` 0644 without replace |
 | `doctor` | `doctor.Run` on read-only facts; 11 findings; list extras |
-| `plan`, `status` | `loadConfig` on read-only facts, compose with extras, install invocation policy, then `engine.Inspect`. Status also reports health and attempts |
+| `plan`, `status` | `loadConfig` on read-only facts, compose with extras, install invocation policy, then `engine.InspectRows` directly for JSON or through `engine.Inspect` for text. Status also reports health and attempts |
 | `apply` | `loadConfig` with trust checks; compose; `SetCommands`; `engine.Apply` with `confirm`; next steps |
 | `upgrade TOOL` | `WorkbenchTool` selects an enabled stock tool. Only `--latest` requests release metadata. `WorkbenchUpgrade` builds a one-tool plan. Preview uses `engine.Inspect`. With `--yes`, `engine.Apply` revalidates the configuration under the lock and applies only that tool |
 | `secret NAME` | Validate the name, then `loadConfig` with the apply gates. Read bounded stdin, create trusted parents and publish atomically as root:root `0600`. Print the name |
+| `operations [COMPONENT/NAME]` | List or select operations from the validated zero-configuration catalog. No host queries or script calls |
 | `run COMPONENT/NAME` | Resolve the compiled operation, load trusted configuration, bind its action, then call `engine.Run`. It takes the shared lock, checks the prior attempt, revalidates the configuration and opens the run log before dispatch |
 
 `confirm` returns at once with `--yes`. Otherwise stdin and stdout must both be terminals; it prints `Apply these changes? [y/N]` and accepts `y` or `yes`. Confirmation reads only through the answer's newline. A setup action inherits the remaining input. A cancelled context ends the wait.
+
+For [JSON reports](cli.md#json-reports), the CLI selects public report fields and filters dynamic text before encoding. It never serializes complete declarations, file contents, probe streams or raw errors. `complete` records whether inspection finished, independently of individual findings and operation results. Diagnostic text stays on stderr.
 
 Root's report text passes through `output.Redact`, which masks private and public keys, URL credentials, authorization and cookie headers, bearer tokens, sensitive assignments and known token formats, and strips control characters except newlines and tabs. Setup and operation actions inherit the caller's stdin, stdout and stderr directly. Root does not capture, discard or redact these streams. Probes receive closed stdin and must stay silent. Only `run` reserves stdout for the action. `apply` retains its ordinary plan, confirmation and progress output. Root sends errors to stderr with the validated [compiled command name](build-on-root.md#choose-the-command-name) as the prefix. `apperr.Code` maps an `apperr.Error` to its code and anything else to 1. A launched operation returns its direct result after successful bookkeeping. [Exit code table](cli.md#exit-codes)
 
@@ -332,7 +337,7 @@ Ordinary `plan` and `status` can use a developer-owned configuration. Running cu
 | Developer, from root | Every read and write in the developer home | `runuser -u <dev> -- /usr/bin/gnuenv -i PATH=... LANG=C.UTF-8 LC_ALL=C.UTF-8 HOME=<home> USER=<dev> /usr/bin/gnu<cmd> ...` |
 | Developer, from root | Declared developer vectors | `DevExecute` uses the validated developer and the fixed environment and working directory above |
 | Developer, own session | `doctor`, `plan`, `status` | `DevQuery` runs `/usr/bin/gnutest` or `/usr/bin/gnucat` directly when EUID equals the developer UID |
-| Any non-root user | `version`, `init --print`, `doctor`, `plan`, `status` | Root-only findings report unknown; home checks for another account fail |
+| Any non-root user | `version`, `operations`, `init --print`, `doctor`, `plan`, `status` | Root-only findings report unknown. Home checks for another account fail |
 
 Before each developer command, `developer` rereads the account and requires it to match the `User` value exactly, with a valid name, a UID above 0 and a safe home. Apart from `useradd` creating a new home, root never writes into a home directly, so a link planted there cannot redirect a root write. Scenario 08 runs apply with `dac_override` removed from the bounding set to show the writes need only the developer's rights. Root never grants sudo; doctor reports sudo access as `warn`.
 
@@ -466,4 +471,4 @@ Project notes report foreground timeout and cancellation checks, root-only secre
 
 ## Deliberately absent
 
-Absent by design are a state database, journal, receipts, rollback, package removal, automatic tool upgrades, JSON output, schema export, `--offline`, `--lock-timeout`, runtime plugins, hooks, template languages and automatic Claude Code installation. Stock SSH and firewall changes are opt-in, and custom owned files can converge on declared bytes and modes. [Decision log](decisions.md)
+Absent by design are a state database, journal, receipts, rollback, package removal, automatic tool upgrades, schema export, `--offline`, `--lock-timeout`, runtime plugins, hooks, template languages and automatic Claude Code installation. Stock SSH and firewall changes are opt-in, and custom owned files can converge on declared bytes and modes. [Decision log](decisions.md)

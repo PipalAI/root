@@ -62,7 +62,7 @@ func TestCompiledOperationHelp(t *testing.T) {
 		t.Fatal(out, diag)
 	}
 	out, diag = scriptCLI(t, f, factory, 0, "run", "demo/disk", "--help")
-	if out != "" || !strings.HasSuffix(diag, "Compiled operations\n  "+second+"\n") {
+	if out != "" || !strings.Contains(diag, "Compiled operations\n  "+second+"\n    Body effect: unknown") || strings.Contains(diag, first) {
 		t.Fatal(out, diag)
 	}
 	for _, id := range []string{"demo/job", "demo/missing"} {

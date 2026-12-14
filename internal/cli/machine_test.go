@@ -28,7 +28,7 @@ func claimedHost() *testsupport.Fake {
 func TestMachineCommandGate(t *testing.T) {
 	for _, args := range [][]string{
 		{"doctor"}, {"init"}, {"init", "--print"}, {"plan", "--config", "/etc/other"},
-		{"status"}, {"apply", "--yes"}, {"secret", "example"}, {"run", "demo/job"},
+		{"status"}, {"status", "--json"}, {"apply", "--yes"}, {"secret", "example"}, {"run", "demo/job"},
 		{"upgrade", "mise", "--latest"}, {"upgrade", "mise", "--yes"},
 	} {
 		f := claimedHost()
@@ -45,7 +45,7 @@ func TestMachineCommandGate(t *testing.T) {
 			}
 		}
 	}
-	for _, args := range [][]string{{"version", "--no-color"}, {"--help"}, {"run", "--help"}, {"secret", "--help"}} {
+	for _, args := range [][]string{{"version", "--no-color"}, {"--help"}, {"run", "--help"}, {"secret", "--help"}, {"operations", "--json"}, {"operations", "demo/job"}} {
 		f := testsupport.New()
 		if code := testsupport.RunForMachine("example", args, f, nil, io.Discard, io.Discard, component(job("operation"))); code != 0 || len(f.Calls) != 0 {
 			t.Fatalf("%v: exit %d, calls %v", args, code, f.Calls)

@@ -47,6 +47,22 @@ Use the persistent terminal to keep sessions alive through client disconnects. F
 
 Monitor disk space and security updates, including whether the host needs a reboot. Schedule reboots and OS maintenance explicitly. See the [security rules](security.md) before changing access or network policy.
 
+## Inspect a named operation
+
+Use the installed binary in the developer session. Check `version` for the expected extra components. The stock build has no named operations. In the [webapp example](build-on-root.md#webapp-walkthrough), the following commands show the list, one declaration and the complete machine-readable catalog.
+
+```sh
+webapp-root operations
+webapp-root operations webapp/echo
+webapp-root operations --json
+```
+
+Discovery reads the compiled declarations without loading configuration, evaluating guards, invoking scripts or recording an attempt. Older builds may only support `run --help`. Use `status --exit-code` on the target to check installation, health and previous attempts.
+
+Read the body effect, execution identity, input and output notes, prerequisites and verification steps. Treat `unknown` as unresolved and check the component guide or source. The author supplies these notes. A `read-only` effect applies to the script body alone.
+
+Every [run](cli.md#run) requires a root caller, even when the script runs as the developer. Once it passes preflight and takes the lock, Root logs the run and records the attempt before checking the installed script. The child receives the original streams. Get authorization for the exact operation and protect any sensitive streams before invoking it. Afterward, check the exit code and verify the result as documented. A failed or incomplete attempt can leave partial changes. Inspect the current state before retrying.
+
 ## Upgrade one Workbench tool
 
 Preview the latest stable release, then run the confirmed command in a root administration session. This works without a new Root binary. Omit `--latest` from both commands to select the compiled pin.

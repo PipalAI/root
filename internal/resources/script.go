@@ -33,6 +33,12 @@ type Script struct {
 	Check string
 	// Timeout bounds each action or check call.
 	Timeout time.Duration
+	// Effect describes the operation body only. A run also records the attempt.
+	Effect string
+	// Stdin and Output describe the streams, including any sensitive output.
+	Stdin, Output string
+	// Prerequisites and Verify describe what to check before and after a run.
+	Prerequisites, Verify string
 	*scriptBinding
 }
 
@@ -169,23 +175,49 @@ func (s Script) AttemptPath() string {
 	return paths.StateDir + "/last-" + strings.Replace(s.Name, "/", ".", 1)
 }
 
+// Attempt is the validated last operation record. An empty start means never run.
+// A start without an exit code means the attempt is incomplete.
+type Attempt struct {
+	Started  string
+	ExitCode *int
+}
+
 // LastAttempt reads the operation's start and exit record. The bool flags an incomplete
 // or unsuccessful attempt. An operation without a record reports "never".
 func (s Script) LastAttempt(f system.Facts) (string, bool, error) {
+	last, err := s.readAttempt(f)
+	text, failed := last.describe()
+	return text, failed, err
+}
+
+func (a *Attempt) describe() (string, bool) {
+	switch {
+	case a == nil:
+		return "", false
+	case a.Started == "":
+		return "never", false
+	case a.ExitCode == nil:
+		return a.Started + " (no exit recorded)", true
+	default:
+		return a.Started + " exit=" + strconv.Itoa(*a.ExitCode), *a.ExitCode != 0
+	}
+}
+
+func (s Script) readAttempt(f system.Facts) (*Attempt, error) {
 	if err := system.TrustedDirectory(f, paths.StateDir, true); err != nil {
-		return "", false, err
+		return nil, err
 	}
 	path := s.AttemptPath()
 	node, err := f.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "never", false, nil
+		return &Attempt{}, nil
 	}
 	if err != nil || !node.RootOwnedFile() || node.Mode != 0644 {
-		return "", false, errors.New("unsafe last-attempt file")
+		return nil, errors.New("unsafe last-attempt file")
 	}
 	data, err := f.ReadFile(path)
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
 	return parseAttempt(string(data))
 }
@@ -204,8 +236,19 @@ func (s Script) validDeclaration() bool {
 	if !paths.ValidName(s.Name) || s.Timeout <= 0 || (s.As != "root" && s.As != "developer") {
 		return false
 	}
-	if strings.TrimSpace(s.Summary) == "" ||
-		strings.ContainsFunc(s.Summary, func(r rune) bool { return !unicode.IsPrint(r) }) {
+	printable := func(text string) bool {
+		return strings.TrimSpace(text) != "" && !strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) })
+	}
+	if !printable(s.Summary) {
+		return false
+	}
+	for _, text := range []string{s.Stdin, s.Output, s.Prerequisites, s.Verify} {
+		if text != "" && (s.Kind != "operation" || !printable(text)) {
+			return false
+		}
+	}
+	if s.Effect != "" && (s.Kind != "operation" ||
+		!slices.Contains([]string{"read-only", "changes", "destructive", "unknown"}, s.Effect)) {
 		return false
 	}
 	switch s.Kind {
@@ -231,7 +274,8 @@ func validScriptBody(body string) bool {
 func (s Script) describe(f system.Facts) (Inspection, error) {
 	result, err := s.evaluate(nil, f, nil)
 	if err == nil && s.command == "status" && s.Kind == "operation" {
-		last, failed, err := s.LastAttempt(f)
+		result.Last, err = s.readAttempt(f)
+		last, failed := result.Last.describe()
 		result.Message += "  last=" + last
 		result.Attention = result.Attention || failed && !result.Pending
 		return result, err
@@ -257,11 +301,11 @@ func (s Script) evaluate(
 			if s.command == "run" && err == nil {
 				err = errors.New(reason)
 			}
-			return Inspection{Message: reason, Waiting: g.waiting}, err
+			return Inspection{Message: reason, Waiting: g.waiting, Skipped: err == nil && !g.waiting}, err
 		}
 	}
 	files, err := s.prepareFiles(f, publish)
-	result := Inspection{Message: fmt.Sprintf("%s (%s, %s, %s)", s.Summary, s.Kind, s.As, s.Timeout) +
+	result := Inspection{Preserved: files.blocked, Message: fmt.Sprintf("%s (%s, %s, %s)", s.Summary, s.Kind, s.As, s.Timeout) +
 		files.detail}
 	if err != nil {
 		return result, err
@@ -276,6 +320,7 @@ func (s Script) evaluate(
 		if err != nil {
 			return result, err
 		}
+		result.Check = health
 		result.Message += "  check=" + health
 		if publish != nil && health == "unavailable" {
 			return result, errors.New("setup check unavailable")
@@ -289,6 +334,7 @@ func (s Script) evaluate(
 	}
 	result.Pending = pending && !files.blocked
 	result.CreateOnly = !files.replaces
+	result.Replaces = result.Pending && files.replaces
 	result.Attention = status && attention && !result.Pending
 	if !status && files.pending == len(s.files) && result.CreateOnly {
 		result.Brief = fmt.Sprintf("Install %s (%s)  %s", s.Kind, s.As, s.Summary)
@@ -357,17 +403,17 @@ func (s Script) check(ctx context.Context, ready bool) (string, error) {
 	return []string{"healthy", "unhealthy"}[code], nil
 }
 
-func parseAttempt(data string) (string, bool, error) {
+func parseAttempt(data string) (*Attempt, error) {
 	line, newline := strings.CutSuffix(data, "\n")
 	start, exit, space := strings.Cut(line, " ")
 	stamp, timeErr := time.Parse(time.RFC3339, start)
 	code, exitErr := strconv.Atoi(exit)
 	validExit := exit == "-" || exitErr == nil && code >= 0 && code <= 255 && exit == strconv.Itoa(code)
 	if !newline || !space || timeErr != nil || start != stamp.UTC().Format(time.RFC3339) || !validExit {
-		return "", false, errors.New("invalid last-attempt record")
+		return nil, errors.New("invalid last-attempt record")
 	}
 	if exit == "-" {
-		return start + " (no exit recorded)", true, nil
+		return &Attempt{Started: start}, nil
 	}
-	return start + " exit=" + exit, code != 0, nil
+	return &Attempt{Started: start, ExitCode: &code}, nil
 }

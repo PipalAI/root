@@ -26,6 +26,12 @@ func TestWaitingResources(t *testing.T) {
 		root.Unless(root.RootFile("/etc/optional", ""), func(root.Facts) (string, error) { return "disabled", nil }),
 	)
 	for _, cmd := range []string{"plan", "status"} {
+		rows := inspectJSON(t, testsupport.Workbench(), []string{cmd, "--exit-code"}, 0, true, factory).Resources
+		for _, r := range rows[len(rows)-3 : len(rows)-1] {
+			if r.State != "waiting" || !r.Waiting || r.Skipped {
+				t.Fatal(r)
+			}
+		}
 		for _, compact := range []bool{false, true} {
 			args := []string{cmd, "--exit-code"}
 			if compact {

@@ -45,6 +45,14 @@ type Inspection struct {
 	Attention bool
 	// CreateOnly forbids replacing files when an owned file or script planned no replacement.
 	CreateOnly bool
+	// Skipped marks a guard that prevented inspection. Preserved marks a foreign file.
+	Skipped, Preserved bool
+	// Replaces marks a pending replacement of an owned file or script.
+	Replaces bool
+	// Check is the result of a script probe, when assessed.
+	Check string
+	// Last carries operation history on a successful status inspection.
+	Last *Attempt
 	// Message explains the inspection result or failure.
 	Message string
 	// Brief optionally abbreviates the plan for new script files.
@@ -58,12 +66,13 @@ func Describe(r Resource, f system.Facts) (Inspection, error) {
 		return Describe(item.Resource, f)
 	case skipped:
 		if reason, err := item.check(f); reason != "" || err != nil {
-			return Inspection{Message: reason, Waiting: item.waiting}, err
+			return Inspection{Message: reason, Waiting: item.waiting, Skipped: err == nil && !item.waiting}, err
 		}
 		return Describe(item.Resource, f)
 	case RootFile:
 		state, detail, err := item.inspect(f)
-		return Inspection{Pending: state == absent || state == drift, CreateOnly: state == absent, Message: detail}, err
+		return Inspection{Pending: state == absent || state == drift, CreateOnly: state == absent,
+			Preserved: state == occupied, Replaces: state == drift, Message: detail}, err
 	case *RootFile:
 		return Describe(*item, f)
 	case *Script:

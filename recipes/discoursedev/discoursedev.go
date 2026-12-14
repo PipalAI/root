@@ -26,8 +26,14 @@ func Component(root.Config) root.Component {
 				Body:    action + text("scripts/dv"),
 				Check:   common + text("scripts/dv.check"),
 			},
-			root.DeveloperOperation("update-dv", "Update the pinned dv CLI to the latest stable release",
-				5*time.Minute, action+text("scripts/update-dv")),
+			root.Script{
+				Name: "update-dv", Kind: "operation", As: "developer", Timeout: 5 * time.Minute,
+				Summary: "Update the pinned dv CLI to the latest stable release",
+				Body:    action + text("scripts/update-dv"),
+				Effect:  "changes", Stdin: "none", Output: "Silent on success. Diagnostics on stderr.",
+				Prerequisites: "Working dv setup, reviewed mise and access to GitHub releases.",
+				Verify:        "Check discourse-dev/dv in status and compare the version in ~/.config/mise/conf.d/dv.toml with the release.",
+			},
 		},
 	}
 }

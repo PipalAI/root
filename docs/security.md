@@ -46,7 +46,7 @@ The same ownership rule is checked before each write for every directory Pipal R
 
 ## Machine claims
 
-A build using [`MainForMachine`](build-on-root.md#bind-a-build-to-a-machine) checks the machine before command dispatch, with exceptions for help and version. The directories `/` and `/etc` must be root:root `0755`. Both identity files must be regular, single-link, root:root files. The claim requires `0644` and the system ID accepts `0444` or `0644`. Root refuses links, malformed IDs, the all-zero ID and any mismatch. A valid ID has 32 lowercase hexadecimal digits and one LF.
+A build using [`MainForMachine`](build-on-root.md#bind-a-build-to-a-machine) checks the machine before command dispatch, with exceptions for help, version and compiled operation discovery. The directories `/` and `/etc` must be root:root `0755`. Both identity files must be regular, single-link, root:root files. The claim requires `0644` and the system ID accepts `0444` or `0644`. Root refuses links, malformed IDs, the all-zero ID and any mismatch. A valid ID has 32 lowercase hexadecimal digits and one LF.
 
 Root remembers the initial ID for the invocation. It checks again after reading secret input and before storage, after confirming pending apply work, and under the lock before a named operation or pending tool upgrade. The check catches an accidental target mismatch. A privileged operator can change both files, and a cloned disk can carry both. Independently authenticate the SSH destination and pin the intended system ID before transferring a binary or secret.
 

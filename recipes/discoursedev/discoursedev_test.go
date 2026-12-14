@@ -34,11 +34,14 @@ func TestCatalog(t *testing.T) {
 		t.Fatal("expected a separate developer operation")
 	}
 	run(t, testsupport.Workbench(), 0, "version")
-	for _, args := range [][]string{{"run", "--help"}, {"run", operation, "--help"}} {
+	for _, args := range [][]string{{"run", "--help"}, {"run", operation, "--help"}, {"operations", operation}} {
 		f := testsupport.New()
 		out := run(t, f, 0, args...)
-		if !strings.HasSuffix(out, "Compiled operations\n  "+operation+" (developer, 5m0s)  "+op.Summary+"\n") || len(f.Calls) != 0 {
+		if !strings.Contains(out, "Compiled operations\n  "+operation+" (developer, 5m0s)  "+op.Summary+"\n") || len(f.Calls) != 0 {
 			t.Fatal(out, f.Calls)
+		}
+		if args[1] == operation && (!strings.Contains(out, "Body effect: changes") || !strings.Contains(out, "dv.toml")) {
+			t.Fatal(out)
 		}
 	}
 }

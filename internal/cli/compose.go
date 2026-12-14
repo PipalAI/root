@@ -62,7 +62,7 @@ func compose(
 		result.components = append(result.components, c)
 		result.extraNames = append(result.extraNames, c.Name)
 	}
-	if o.command == "run" && (!o.help || o.operand != "") {
+	if (o.command == "run" || o.command == "operations") && o.operand != "" {
 		if op := result.scripts[o.operand]; op == nil || op.Kind != "operation" {
 			return composition{}, usage("Unknown operation: " + o.operand)
 		}

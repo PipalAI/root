@@ -30,7 +30,7 @@ For a build intended for one preclaimed machine, call `root.MainForMachine("exam
 
 The provisioning owner creates the claim separately on a verified host. Use a stable build name of 1–63 lowercase ASCII letters, digits or hyphens, starting with a letter or digit. The complete contents of `/etc/pipal-root-machine` must be the name, one space and the exact contents of `/etc/machine-id`, including its single final LF. Root checks both files and their parents and never creates or repairs the claim. Keep machine IDs out of source, diagnostics and examples.
 
-Help and `version` work offline. All other commands, including `init --print`, check the claim before inspecting the host or accepting input. An invalid build name exits 2. An unsafe, absent or mismatched claim exits 1. Stop and verify the destination and build independently. [Trust checks](security.md#machine-claims)
+Help, `version` and `operations` work offline. All other commands, including `init --print`, check the claim before inspecting the host or accepting input. An invalid build name exits 2. An unsafe, absent or mismatched claim exits 1. Stop and verify the destination and build independently. [Trust checks](security.md#machine-claims)
 
 Use `testsupport.RunForMachine(name, args, host, in, out, stderr, factories...)` to exercise the same checks on a fake host. Test both a match and a refusal before any mutation.
 
@@ -55,7 +55,7 @@ Check the destination under `/usr/local/bin` before installing. If a file or lin
 
 The walkthrough with compiled scripts passed in a disposable Ubuntu 26.04 arm64 guest. A later build passed on an amd64 provider server, including binary streaming over SSH. [Webapp runs](results/README.md)
 
-The example installs PostgreSQL and Redis, preserves an existing `/etc/webapp.conf` and creates `~/projects/webapp`. The `webapp/git-init` setup checks for `.git/HEAD` and initializes the repository as the developer when needed. `webapp/health` checks the example-owned helper, `webapp/secret-ready` checks secret file and directory metadata, and `webapp/echo` runs as the developer and copies stdin to stdout. [Example component](../examples/webapp/main.go)
+The example installs PostgreSQL and Redis, preserves an existing `/etc/webapp.conf` and creates `~/projects/webapp`. The `webapp/git-init` setup checks for `.git/HEAD` and initializes the repository as the developer when needed. `webapp/health` checks the example-owned helper, `webapp/secret-ready` checks secret file and directory metadata, and `webapp/echo` runs as the developer and copies stdin to stdout. Inspect its declaration with `webapp-root operations webapp/echo` before supplying input. [Example component](../examples/webapp/main.go)
 
 In the root administration session, plan and apply before supplying the secret. Once publication and setup converge, `plan --exit-code` returns 0. `status --exit-code` returns 10 and the `webapp/secret-ready` line shows how to provide the secret.
 
@@ -121,18 +121,34 @@ For a short command, add an operation to a component's resources. This factory n
 
 ```go
 func tools(root.Config) root.Component {
-    return root.Component{Name: "tools", Resources: []root.Resource{
-        root.DeveloperOperation("disk", "Show disk usage", 10*time.Second,
-            "#!/bin/sh\nexec /usr/bin/df -h /\n"),
-    }}
+    disk := root.DeveloperOperation("disk", "Show disk usage", 10*time.Second,
+        "#!/bin/sh\nexec /usr/bin/df -h /\n")
+    disk.Effect = "read-only"
+    disk.Stdin = "none"
+    disk.Output = "Disk usage on stdout."
+    disk.Prerequisites = "Developer account."
+    disk.Verify = "Check the mount point in the output."
+    return root.Component{Name: "tools", Resources: []root.Resource{disk}}
 }
 ```
 
-Register `tools` with `root.Main`. For longer scripts, pass an embedded string as the body. Run `go run . run --help` locally to see the compiled catalog, including `tools/disk`. Rebuild, install and review the plan after changing a declaration or its body. Apply publishes the operation. In a root administration session, use the installed binary's `run tools/disk` to invoke it as the developer. Repeat runs need no rebuild. Use `RootOperation` only when the work needs root.
+Register `tools` with `root.Main`. For longer scripts, pass an embedded string as the body. Run `go run . operations tools/disk` locally to inspect that declaration or `go run . operations --json` for the complete catalog. Rebuild, install and review the plan after changing a declaration or its body. Apply publishes the operation. In a root administration session, use the installed binary's `run tools/disk` to invoke it as the developer. Repeat runs need no rebuild. Use `RootOperation` only when the work needs root.
+
+Only operations accept these optional fields. Omitted values appear as `unknown`. Keep each note printable, on one line and safe for public display. The catalog never includes the script or probe body.
+
+| Field | What to declare |
+| --- | --- |
+| `Effect` | Use `read-only` for an observational body, `changes` for a body that writes or changes state, `destructive` for possible data loss, or `unknown` when uncertain. Even an observational operation requires a root caller and records an attempt. |
+| `Stdin` | Describe the input format and any sensitivity. Use `none` when the operation takes no input. |
+| `Output` | Describe the output format and destination. Identify sensitive streams without giving sample values. |
+| `Prerequisites` | State the additional conditions a caller needs to check before a run. |
+| `Verify` | Explain how to confirm the result with an observation. |
+
+Root displays these notes for operators and agents. They grant no privileges and do not change stream handling or enforce the stated behavior. Test the actual script against the declaration. Keep safety checks in the script or an `Unless` guard.
 
 Declare a `root.Script` in the component's ordered resources. Set `Kind` to `"setup"`, `"operation"` or `"check"`. Provide `Name`, a printable one-line `Summary`, a compiled `Body`, `As` (`"root"` or `"developer"`) and a positive `Timeout`. A setup needs a separate nonempty `Check`. An operation may supply a `Check`, and a check-only declaration uses `Body` as the probe. Each body needs an absolute system-interpreter shebang, has an 8 MiB limit and rejects NUL bytes. The script-bearing component name and the script name follow the lowercase 1–63 character grammar used for secret names. The qualified ID is `component/name`. [Name rules](cli.md#secret)
 
-Declare the same script IDs with the same fields when the factory receives a zero `root.Config` and when it receives the loaded configuration. Root uses the first pass for `run --help`. If the second pass adds, drops or changes a script, `plan`, `status`, `apply` and `run` name the affected ID and exit 2 before inspecting resources or taking the lock.
+Declare the same script IDs with the same fields when the factory receives a zero `root.Config` and when it receives the loaded configuration. Root uses the first pass for `operations` and `run --help`. If the second pass adds, drops or changes a script, including its notes, `plan`, `status`, `apply` and `run` name the affected ID and exit 2 before inspecting resources or taking the lock.
 
 Use `root.Unless` to skip an optional script. Use `root.WaitFor` for a prerequisite the operator must supply separately, such as installing credentials. Both take a read-only `func(root.Facts) (string, error)`. Return an empty reason to proceed, a visible reason to defer, or an error to stop. The first guard to return a reason or error wins, starting at the outside. A named operation refuses to run while guarded. The guards can depend on configuration and may differ between passes. Configuration also selects the developer account for scripts with `As: "developer"`.
 

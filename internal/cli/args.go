@@ -17,6 +17,7 @@ type options struct {
 	help         bool
 	noColor      bool
 	compact      bool
+	json         bool
 	experimental bool
 	preview      bool
 	exitCode     bool
@@ -68,6 +69,8 @@ func parse(args []string) (options, error) {
 			o.help = true
 		case "--no-color":
 			o.noColor = true
+		case "--json":
+			o.json = true
 		case "--compact":
 			o.compact = true
 		case "--allow-experimental-platform":
@@ -88,7 +91,7 @@ func parse(args []string) (options, error) {
 }
 
 func (o *options) positional(arg string) error {
-	if arg != "" && o.operand == "" && (o.command == "secret" || o.command == "run" || o.command == "upgrade") {
+	if arg != "" && o.operand == "" && slices.Contains([]string{"secret", "run", "operations", "upgrade"}, o.command) {
 		if o.command == "secret" && !paths.ValidName(arg) {
 			return usage("Invalid secret name. Use 1–63 lowercase letters, digits or hyphens, " +
 				"starting with a letter or digit.")
@@ -124,6 +127,10 @@ func (o options) validate() error {
 		return usage("--yes belongs to apply and upgrade.")
 	case o.exitCode && o.command != "plan" && o.command != "status":
 		return usage("--exit-code belongs to plan and status.")
+	case o.json && !slices.Contains([]string{"doctor", "plan", "status", "operations"}, o.command):
+		return usage("--json belongs to doctor, plan, status and operations.")
+	case o.json && o.compact:
+		return usage("Choose either --json or --compact.")
 	case o.compact && !slices.Contains([]string{"doctor", "plan", "apply", "status"}, o.command):
 		return usage("--compact belongs to doctor, plan, apply and status.")
 	}
@@ -135,8 +142,8 @@ var commandHelp = map[string]string{
 	"version": "\n\nShow the release and configuration schema version.",
 	"init": " [--developer NAME] [--print]\n\nCreate " + paths.Config +
 		". Use --print for a read-only preview.",
-	"doctor": " [--config PATH] [--compact]\n\nInspect the host. Use --compact to hide passing findings.",
-	"plan": " [--config PATH] [--exit-code] [--compact]\n\n" +
+	"doctor": " [--config PATH] [--compact | --json]\n\nInspect the host. Use --compact to hide passing findings.",
+	"plan": " [--config PATH] [--exit-code] [--compact | --json]\n\n" +
 		"Inspect configured resources. With --exit-code, pending changes return 10.\n" +
 		"Use --compact to hide present resources.",
 	"apply": " [--config PATH] [--yes] [--compact]\n\n" +
@@ -146,13 +153,15 @@ var commandHelp = map[string]string{
 		"Preview the compiled pin or use --latest to look up the publisher's stable release.\n" +
 		"Use --yes as root to verify the download and switch the launcher.\n" +
 		"Tools: codex, gh, herdr-core, mise, tree-sitter.",
-	"status": " [--config PATH] [--exit-code] [--compact]\n\n" +
+	"status": " [--config PATH] [--exit-code] [--compact | --json]\n\n" +
 		"Report resource state. On script rows, check= shows current health and last= shows the most recent attempt.\n" +
 		"With --exit-code, pending changes or items needing attention return 10.\n" +
 		"Use --compact to show pending and waiting resources and items needing attention.",
 	"secret": " NAME [--config PATH]\n\n" +
 		"Store or rotate a secret as root. Redirect a protected file or pipe 1 byte to 1 MiB " +
 		"to standard input.",
+	"operations": " [COMPONENT/NAME] [--json]\n\n" +
+		"List compiled operations or describe one without inspecting the host or recording an attempt.",
 	"run": " COMPONENT/NAME [--config PATH]\n\n" +
 		"Run one installed operation as declared. Child input and output use the calling streams.",
 }
@@ -163,15 +172,18 @@ func help(cmd string) string {
 		body = `<command> [options]
 
 Commands
-  version   Show release and configuration schema version
-  init      Create the starter configuration
-  doctor    Check the host
-  plan      Show configured resources and proposed changes
-  apply     Confirm and apply planned changes
-  upgrade   Preview or apply one Workbench tool upgrade
-  status    Inspect current resources
-  secret    Store a named secret from standard input
-  run       Run a compiled operation`
+  version     Show release and configuration schema version
+  init        Create the starter configuration
+  doctor      Check the host
+  plan        Show configured resources and proposed changes
+  apply       Confirm and apply planned changes
+  upgrade     Preview or apply one Workbench tool upgrade
+  status      Inspect current resources
+  secret      Store a named secret from standard input
+  operations  List or describe compiled operations
+  run         Run a compiled operation
+
+Use --json with doctor, plan, status or operations for a structured report.`
 	}
 	return "Usage: " + paths.Command + " " + body + `
 
