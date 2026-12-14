@@ -50,7 +50,22 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath \
 shasum -a 256 "build/$machine/pipal-root" config.toml
 ```
 
-The `v0.0.0` requirement is a placeholder. The local replacement follows checkout edits. Review the source and embedded scripts before building. Record the exact Root and personal revisions with the checksums. Before distribution, remove the replacement, pin a reachable, reviewed Root commit or release and repeat the tests and build.
+The local replacement follows checkout edits. Review the source and embedded scripts. Keep the exact Root and personal revisions with the checksums.
+
+### Use the private copy on another computer
+
+Before distribution, pin Root to a reviewed public commit. From the private copy, with `source_dir` still set to the original checkout's directory name, use its published HEAD. Uncommitted edits stay behind.
+
+```sh
+export GOWORK=off
+revision=$(git -C "../${source_dir:?}" rev-parse HEAD) &&
+  version=$(go list -m -f '{{.Version}}' "github.com/PipalAI/root@$revision") &&
+  go mod edit -dropreplace=github.com/PipalAI/root -require="github.com/PipalAI/root@$version" &&
+  go mod download github.com/PipalAI/root &&
+  go mod verify
+```
+
+Review `go.mod` and `go.sum`. Repeat the tests, build and checksum above. The pin replaces `v0.0.0` and the sibling checkout is no longer needed to build.
 
 ## Bind the server
 
