@@ -7,87 +7,82 @@
 
 **Your machine. Always on.**
 
-Pipal Root turns a fresh Ubuntu server into your own development machine. Point Codex or Claude Code at this repository and describe what you want. Your agent can prepare the setup, show you the changes and check the result. Your projects and persistent terminal sessions stay on the server when you disconnect.
+Point your coding agent at this repository and tell it what you want to do on your Ubuntu server. Pipal Root gives it a way to set up a development environment, check a running machine and upgrade individual tools. You choose the server and approve changes in chat.
+
+Root is one static Go binary. Your projects and tools live on the server. A terminal session in herdr-core (`hc`) survives an SSH disconnect, so you can close your laptop and pick up the same shell later. A reboot ends that shell.
+
+[Website](https://root.pipalai.org/) · [Agent guide](https://root.pipalai.org/docs/agents/) · [Install from source](#quick-start) · [CLI reference](docs/cli.md) · [Test results](docs/results/README.md)
 
 ## Ask an agent
 
-Start on your computer. Try this even before you have a server.
+Start with Codex or Claude Code on your computer. You can ask for a proposal before you rent a server.
 
-> Use https://github.com/PipalAI/root to prepare a fresh development server with a new developer account, Git and a persistent terminal. Build and test it locally. Show me the proposed setup before connecting to the server.
+> Use https://github.com/PipalAI/root to prepare an Ubuntu development server for Node.js. I want a new developer account, Git and a terminal I can reconnect to. Build and test it locally. Show me the proposal and wait for my approval before connecting to the server.
 
-With Go 1.27 or newer, the agent can copy the [personal starter](examples/personal/README.md) into a private workspace and build it there. For installation you need Ubuntu Server 26.04 LTS on amd64, verified root SSH access by key and a way back in through your provider. You approve installation and review the live plan in chat. The agent can apply the approved plan and verify a new developer login. You handle personal sign-ins.
+1. **Prepare locally.** The agent follows [AGENTS.md](AGENTS.md), reuses your private machine repository or copies the [personal starter](examples/personal/README.md), and builds your chosen configuration with Go 1.27 or newer. It can do this without server access.
+2. **Approve installation.** Choose a fresh Ubuntu Server 26.04 LTS machine on amd64 with systemd. Keep console or rescue access and verify the SSH host key independently. With your approval and root SSH access by key, the agent installs the verified binary and configuration, then reads the live plan.
+3. **Review the plan.** Check the account, SSH key counts, tools, network changes and any file replacements. If you approve, the agent applies that plan, repeats the checks and verifies a fresh developer login before closing the administration session. You handle personal sign-ins. Keep credentials out of chat.
 
-For an **existing machine**, open your machine repository or use the [operator skill](.agents/skills/pipal-root/SKILL.md) with the installed binary. Use `$pipal-root` in Codex or `/pipal-root` in Claude Code. Name the machine and ask “Is it healthy?”, “What would change?” or “Is there a newer Codex?” The public checkout keeps live inspection read-only. Your own operator instructions govern changes. [Use the skill from other projects](docs/workbench.md#publication-and-setup)
+For a machine you already manage, open your private checkout or use the [operator skill](.agents/skills/pipal-root/SKILL.md) with the installed binary. In the checkout, invoke it with `$pipal-root` in Codex or `/pipal-root` in Claude Code. You can also [link the skill from other projects](docs/workbench.md#publication-and-setup). The public checkout limits live work to inspection. Your [private instructions](examples/personal/AGENTS.md) identify the machines and govern changes.
+
+| Try asking | What the agent can check |
+| --- | --- |
+| “Check my servers. Tell me what needs attention on each and what you couldn't verify.” | Host health, reboot requests, configuration drift and checks that need more access |
+| “Why is the plan clean but status still needs attention?” | Current service checks, unavailable probes and the last recorded operation attempt |
+| “Is there a newer Codex? Preview the upgrade only.” | The installed launcher and the latest stable release from the publisher |
+| “Prepare the Discourse build locally. Show me what it adds.” | [Three recipes](examples/discourse/README.md) for the user manager, rootless Docker and the `dv` CLI |
+
+## Choose a starting point
+
+| Start with | What you get |
+| --- | --- |
+| [Personal starter](examples/personal/README.md) | Both builds include the five built-ins and a workspace. The `server` build also requires a [machine claim](docs/build-on-root.md#bind-a-build-to-a-machine) and starts the developer's systemd manager without a login. The `dev` build needs no claim. The [sample configuration](examples/personal/config.toml) leaves optional switches off. For a new account, set `create_developer = true` under `[machine]`. |
+| [Stock CLI](#quick-start) | The five built-in components. `pipal-root init` writes a [configuration](examples/minimal.toml) that enables Codex, the Bash PATH block, key-only SSH, UFW, tuning and rootless Docker. It enables account creation if the chosen account is missing. Tailscale stays off. |
+
+Both paths use the same engine. A switch you omit stays off. To use a private build on another computer, [pin Root to a reviewed commit](examples/personal/README.md#use-the-private-copy-on-another-computer).
 
 ## Use the CLI
 
-Root is one static binary. A short TOML file describes the machine. `plan` shows what would change. `apply` makes approved changes. `doctor` checks the host's health. `status` shows drift and failed attempts. Root needs no Pipal account, sends no telemetry and leaves no resident process of its own. [Quick start](#quick-start)
+Your agent uses the same CLI you can run yourself. Check `pipal-root version` for the expected build first. These commands inspect the machine or list compiled operations without changing it.
 
-```text
-$ pipal-root plan
-account
-  pending  account/user-account:dev  Create dev with a private primary group, a locked password and /bin/bash. Copy plain root SSH keys into the new developer's default authorized_keys (1 ssh-ed25519). Test a second SSH login.
-core
-  pending  core/apt-packages:tools  Refresh apt lists and request missing packages: jq, ripgrep, fd-find, fzf, neovim, gcc, g++, make. Apt resolves dependencies and refuses any package removal.
-  pending  core/symlink:/usr/local/bin/fd  Link /usr/local/bin/fd to /usr/bin/fdfind.
-workbench
-  pending  workbench/tool:mise  Install mise 2026.12.6 (amd64) in /opt/pipal-root/mise-2026.12.6 and link /usr/local/bin/mise.
-           https://github.com/jdx/mise/releases/download/v2026.12.6/mise-v2026.12.6-linux-x64
-           SHA-256 78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef
-…
-  pending  workbench/home:projects  Create ~/projects after the developer account exists.
-…
-26 pending.
-```
+| Command | What it tells you |
+| --- | --- |
+| `pipal-root doctor --json` | Host health, including disk space, update settings and reboot requests |
+| `pipal-root plan --exit-code --json` | What apply would change, including replacements |
+| `pipal-root status --exit-code --json` | Resource state, current checks and previous operation attempts |
+| `pipal-root operations --json` | Available operations, who runs them, their effects, inputs and verification steps. The stock list is empty. |
 
-That is a first plan, shortened. Root is pre-release: there is nothing to download yet, and you build it from a checkout. [Status](#status)
+Omit `--json` for text. With `--exit-code`, 10 means pending work or, for status, a check or attempt that needs attention. Look for `waiting` even on exit 0. A missing prerequisite can leave the plan with nothing to apply. [Reading JSON reports](docs/cli.md#json-reports)
 
-## Opinions
-
-Root is opinionated on purpose. It does not try to fit every server. It tries to be one good answer for a personal one.
-
-- **Two doors.** Root administers. The developer works. Root grants no sudo and leaves an existing account's privileges alone.
-- **Plan, ask, log.** Apply shows the plan first. Pending changes wait for your yes, at the prompt or with `--yes`. Apply then logs the commands it runs.
-- **Keep what is already there.** The built-ins create what is missing and leave existing files alone. Apt may not remove a package. The two edits to existing files, the Bash PATH block and UFW's own rules, each need a switch and appear in the plan.
-- **Keys only.** The SSH switch turns off password logins, and only when root already has a key in place. The firewall switch allows the SSH ports first, then enables UFW with incoming connections denied by default.
-- **Pin and verify.** Setup uses the version and SHA-256 in the source. An explicit `upgrade --latest` looks up a release and digest from the publisher. Apt verifies packages against signed repository metadata. Nothing is piped into a shell.
-- **Containers without a root daemon.** Root masks the system units before installing Docker. The developer finishes the rootless setup.
-- **A private network is a wire.** The Tailscale switch installs the package from the vendor's signed apt source and does not join the machine. Joining is your command, and public SSH stays as the way back in.
-- **Terminal first.** Bash, Neovim with the LazyVim starter, ripgrep, fd, fzf, jq, Git, and `hc` as the persistent terminal.
-- **Name the next human step.** Sign-ins and identities are yours. Apply ends with the exact commands to run.
-- **Show the evidence.** A feature is called working only when a test or a recorded run shows it.
-
-[All fifteen, with their limits](docs/product.md#opinions)
+A complete, trusted root plan with pending changes includes a `plan_id`. For an approved noninteractive change, the agent keeps that ID and uses `pipal-root apply --yes --expect-plan ID`. Root refuses a different build, parsed configuration or set of pending changes. On refusal, review a fresh plan. [What the ID covers](docs/cli.md#apply)
 
 ## What apply puts on the machine
 
-`apply` shows the plan, asks for confirmation when changes are pending, then checks each pending item again before changing it. Its built-in components run in this order.
+Apply checks each pending item again before changing it. Built-ins run in this order.
 
-| Component | What it puts on the machine |
+| Component | What it does |
 | --- | --- |
-| **account** | When the developer account is missing and `machine.create_developer = true`, Root creates it with a home under `/home`, a private group, a locked password and `/bin/bash`. During creation it copies qualifying plain public keys from root's configured `authorized_keys` or `authorized_keys2`. Existing accounts keep their keys and privileges. [Key rules](docs/security.md#initial-ssh-keys) |
-| **core** | Any missing Ubuntu packages from `git`, `curl`, `ca-certificates`, `jq`, `unzip`, `ripgrep`, `fd-find`, `fzf`, `neovim`, `gcc`, `g++` and `make`, and a link from `/usr/local/bin/fd` to `/usr/bin/fdfind` when that path is free. |
-| **workbench** | Pinned, checksum-verified mise, Tree-sitter CLI, GitHub CLI (`gh`) and herdr-core (`hc`) under `/opt/pipal-root`, with launchers in `/usr/local/bin`, and Codex when `agents.codex = true`. In the developer's home: `~/projects`, `~/.local/bin`, `~/.config`, a mise config that selects Node, the LazyVim starter in `~/.config/nvim` and, with Codex, `~/.codex/AGENTS.md`. [Pins and home items](docs/workbench.md) |
-| **baseline** | Four switches. `ssh` adds an sshd drop-in with `PermitRootLogin prohibit-password` and turns off password authentication, keyboard-interactive authentication and X11 forwarding in that file. `firewall` allows the detected SSH ports before enabling UFW and leaves an enabled firewall alone. `tuning` adds a sysctl file for swappiness and redirects. It adds 4 GiB of swap when none is active, the paths are free and `/` has at least 8 GiB available. `tailscale` adds the vendor's apt source and update origin and installs the package. Joining stays manual. [Design](docs/baseline.md) |
-| **docker** | When `docker.rootless = true`, Root masks the system Docker and containerd units before installing Docker from its signed apt source. It enables lingering so the developer's services can outlive a logout. The developer finishes with `dockerd-rootless-setuptool.sh install`. [Design](docs/baseline.md#docker) |
+| **account** | With `machine.create_developer = true`, creates a missing developer with a private group, Bash, a locked password and [eligible public keys](docs/security.md#initial-ssh-keys) from root. Grants no sudo. Preserves existing accounts. |
+| **core** | Installs missing Ubuntu packages including Git, curl, jq, ripgrep, fd, fzf, Neovim, GCC, G++ and Make. |
+| **workbench** | Installs pinned, checksum-verified mise, Tree-sitter CLI, GitHub CLI, herdr-core and optional Codex. Creates missing home items including `~/projects`, a mise configuration for Node and the LazyVim starter. [Tools and pins](docs/workbench.md) |
+| **baseline** | Offers separate switches for key-only SSH, UFW with detected SSH ports allowed, kernel and swap tuning, and Tailscale installation. You choose when to join the network. [Host settings](docs/baseline.md) |
+| **docker** | With `docker.rootless = true`, prepares rootless Docker with the system daemons disabled and enables lingering. Finish setup in the developer session. [Docker](docs/baseline.md#docker) |
 
-`init` writes a starting configuration with SSH, the firewall, tuning, rootless Docker, Codex and the PATH block turned on, and Tailscale off. Read it before you apply. A switch you omit stays off. The Docker and Tailscale switches skip installations they recognize as the host's own.
-
-Two switches can edit existing configuration files. With `shell.path_block`, apply adds a marked block to the top of a suitable developer-owned `~/.bashrc` and publishes the edit with mode `0600`. With `baseline.firewall`, UFW writes its own rule and state files. DNS, sudoers and group membership of existing accounts stay under operator control. For Claude Code, use the [vendor setup](https://code.claude.com/docs/en/setup).
+The built-ins preserve existing configuration files except for two opt-in edits. The PATH block updates a suitable developer-owned `~/.bashrc`. UFW writes its own rule and state files. [Defaults and limits](docs/product.md#opinions)
 
 ## Status
 
-Pipal Root is pre-release (`0.1.0-dev`). Until the first public release, build the archive from a checkout and use the offline installer it contains.
+Pipal Root `0.1.0-dev` is a pre-release. Build from a reviewed checkout. Ubuntu Server 26.04 LTS on amd64 is the supported target. Arm64 is experimental and needs `--allow-experimental-platform` on the installer and platform-gated commands. [Platform details](docs/architecture.md#platform-gate)
 
-Core and Workbench have passed in disposable local guests on amd64 and arm64. On one amd64 provider server every built-in has run, and the SSH, firewall and tuning switches held through a reboot. A second provider, vendor sign-ins and an upgrade between releases are not proven yet. [What is proven](docs/results/README.md)
+In a [disposable amd64 VM](docs/results/2026-12-14-personal.md), a fresh agent prepared the personal server build and installed it with operator approval. All 15 planned resources were present after apply and again after reboot. The developer reconnected to the same shell after logout. The user manager started before login on the next boot.
 
-The supported platform is Ubuntu Server 26.04 LTS on amd64. Installation and commands that write to the host require systemd as PID 1. Arm64 is experimental. Pass `--allow-experimental-platform` to the installer and each platform-gated command on arm64. The platform gate exits 3 on unsupported hosts. Help, `version`, `operations` and `init --print` work without that gate.
+The [provider tests](docs/results/README.md) cover the built-ins on one amd64 server. A second provider, vendor sign-ins and upgrades between supported releases remain unverified.
 
 ## Quick start
 
-You need a new Ubuntu Server 26.04 machine, root SSH access by key, and console or rescue access from your provider. On your local machine you need Go 1.27 or newer and a checkout you trust. The examples use an amd64 server at `203.0.113.10` and `dev` for the developer. Verify the SSH host key through an independent trusted channel before transferring files. This walkthrough installs the stock build, which needs no machine claim.
+This walkthrough installs the stock build from source. Start in a trusted checkout with Go 1.27 or newer. Replace `203.0.113.10` with your fresh amd64 server's address. Verify its SSH host key independently, use root SSH access by key and keep rescue access available.
 
-1. Build both release archives. Keep the checksums the command prints.
+1. Build both release archives on your computer. Keep the checksums the command prints.
 
    ```sh
    go run ./packaging/build-release.go -out dist
@@ -96,33 +91,31 @@ You need a new Ubuntu Server 26.04 machine, root SSH access by key, and console 
 2. Copy the archive for the server's architecture into a new root-only directory.
 
    ```sh
-   ssh root@203.0.113.10 'install -d -m 0700 /root/pipal-root-release'
+   ssh root@203.0.113.10 'mkdir -m 0700 /root/pipal-root-release' &&
    scp dist/pipal-root-0.1.0-dev-linux-amd64.tar.gz root@203.0.113.10:/root/pipal-root-release/
    ```
 
-3. As root on the server, compare the archive's checksum with the one printed in step 1. A checksum file copied next to the archive proves nothing on its own. Then unpack, preview and install.
+3. As root on the server, run `cd /root/pipal-root-release` and `sha256sum pipal-root-0.1.0-dev-linux-amd64.tar.gz`. Compare with the checksum from step 1. Only if they match, unpack and preview the installation.
 
    ```sh
-   cd /root/pipal-root-release
-   sha256sum pipal-root-0.1.0-dev-linux-amd64.tar.gz
-   tar -xzf pipal-root-0.1.0-dev-linux-amd64.tar.gz
-   cd pipal-root-0.1.0-dev-linux-amd64
+   tar -xzf pipal-root-0.1.0-dev-linux-amd64.tar.gz &&
+   cd pipal-root-0.1.0-dev-linux-amd64 &&
    ./install.sh --dry-run
-   ./install.sh
    ```
 
-4. Create the configuration, read it, then plan and apply.
+4. If the preview succeeds and the paths look right, run `./install.sh`. Check the installation and review the configuration and plan as root. Resolve any failed health checks before proceeding.
 
    ```sh
+   pipal-root version
    pipal-root init --developer dev
    cat /etc/pipal-root/config.toml
+   pipal-root doctor
    pipal-root plan
-   pipal-root apply
    ```
 
    Keep `create_developer = true` only if you want apply to create the account. Apply has no rollback, so on a server that already holds data, take a provider snapshot or a backup first. [Configuration](docs/cli.md#configuration)
 
-5. Keep the root session open. From a second local terminal, log in as the developer with the key you intend to use.
+5. Run `pipal-root apply` as root and confirm the changes at the prompt. Repeat `pipal-root plan` and `pipal-root status`. Keep the root session open. From a second local terminal, log in as the developer with the key you intend to use.
 
    ```sh
    ssh dev@203.0.113.10 id -un
@@ -132,7 +125,7 @@ You need a new Ubuntu Server 26.04 machine, root SSH access by key, and console 
 
 ## First login as the developer
 
-Apply ends by listing these steps. If apply added the PATH block, start a new Bash login so it takes effect.
+Follow the steps apply prints for your configuration. If apply added the PATH block, start a new Bash login so it takes effect.
 
 ```sh
 mise install                 # install Node from ~/.config/mise/config.toml
@@ -146,28 +139,17 @@ dockerd-rootless-setuptool.sh install   # only when rootless Docker is enabled
 
 ## Upgrade a Workbench tool
 
-Preview the latest stable Codex release with `pipal-root upgrade codex --latest`. Run `pipal-root upgrade codex --latest --yes` as root to verify and switch the launcher without rebuilding Root. The previous release stays available. Omit `--latest` to target the compiled pin. Ordinary apply leaves existing launchers in place. [Supported tools and checks](docs/cli.md#upgrade)
+With Codex enabled, preview the pinned version with `pipal-root upgrade codex` or look up the latest stable release with `pipal-root upgrade codex --latest`. With approval, run `pipal-root upgrade codex --latest --yes` as root. Each `--latest` call resolves the release again. Verify `codex --version` as the developer. The previous version stays on disk. [Other tools and checks](docs/cli.md#upgrade)
 
 ## Make it yours
 
-The built-ins are fixed. Root loads no runtime plugins, and the configuration runs no scripts or hooks. To add your own packages, files, services and scripts, write a small Go module that imports Root and compile your own binary. It runs the built-ins first, then your components, through the same plan, apply and status. Your scripts are compiled into the binary, installed as root-owned files and run as fixed commands. Use `operations` to list the compiled operations and `operations COMPONENT/NAME` for details. `status` reports the checks you declare and the latest attempt for each named operation. [Build on Root](docs/build-on-root.md) · [Recipes](docs/recipes.md) · [Webapp](examples/webapp) · [Discourse](examples/discourse)
+Compile your own packages, files, services and scripts into a Go binary that imports Root. Your components run after the built-ins and use the same plan, apply and status. Root loads no runtime plugins or configuration hooks. [Build on Root](docs/build-on-root.md) · [Recipes](docs/recipes.md) · [Webapp example](examples/webapp)
 
-An optional component can report `waiting` when it needs a separate step. Waiting alone leaves `plan --exit-code` and `status --exit-code` at 0. For example, the [GitHub App recipe](recipes/githubapp/README.md) waits for a developer credential before setting up a checkout. Review the reason and plan again after the prerequisite is met.
-
-Custom builds default to `pipal-root`. If the stock launcher is already installed, [choose another command name at build time](docs/build-on-root.md#choose-the-command-name) and leave the launcher in place. Both builds share the same configuration and state.
-
-`pipal-root secret NAME` stores or rotates a root-only file from standard input, so a token stays out of the configuration, the command line and the logs. [Secret command](docs/cli.md#secret)
+Use `operations COMPONENT/NAME` to inspect a declaration. A separate `run COMPONENT/NAME` requires root and records an attempt even for a read-only action. The [GitHub App recipe](recipes/githubapp/README.md) shows how a checkout can wait for credentials. Supply protected inputs to `pipal-root secret NAME` on standard input. [Secret storage](docs/cli.md#secret)
 
 ## What Root leaves to you
 
-Root sets a machine up and tells you its state. Running the machine stays with you.
-
-- **Undo.** Apply has no rollback, and there is no remove command. [Manual removal steps](docs/operations.md#remove-by-hand).
-- **Reboots and updates.** Ubuntu handles unattended security updates. `doctor` checks the update settings and reports whether the host has requested a reboot. When to reboot is your decision.
-- **Backups.** Root does not back anything up yet. Push your work to a remote you control, or include it in your own backups.
-- **Sign-ins.** Git identity, the Codex sign-in, the rootless Docker setup and joining Tailscale are yours. Apply prints the steps for your configuration.
-
-[Everything that stays with you](docs/operations.md#what-pipal-root-leaves-to-you)
+Root runs on demand, sends no telemetry and needs no Pipal account or resident Root process. You control backups, reboot timing, Git identity, personal sign-ins and network enrolment. Ubuntu handles unattended security updates when configured. Root has no built-in backup, automatic rollback or remove command. [Operations and recovery](docs/operations.md)
 
 ## Documentation
 
@@ -180,7 +162,7 @@ Root sets a machine up and tells you its state. Running the machine stays with y
 
 Pipal takes its name from the [*peepal*](https://en.wikipedia.org/wiki/Ficus_religiosa) (पीपल), the Hindi name for the sacred fig tree. Roots hold the trunk up and feed every branch. A development server does that for your work.
 
-The name is also the first thing a new server says to you, `root@machine`. Root's first job is to get you out of that account. It creates a developer with no sudo, and from then on the machine has two doors. Root administers. The developer works.
+The name is also the first thing a new server says to you, `root@machine`. Root's first job is to get you out of that account. It can create a developer account for daily work while root handles administration.
 
 ## Develop
 
