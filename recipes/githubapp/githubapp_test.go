@@ -100,6 +100,13 @@ func TestCatalog(t *testing.T) {
 			t.Fatal("configuration-dependent operation", s.ID())
 		}
 	}
+	for _, id := range []string{"install-key", "verify"} {
+		description := run(t, testsupport.New(), 0, "operations", "github-app/"+id)
+		if strings.Contains(description, "unknown") || strings.Contains(description, "SECRET =") ||
+			(strings.Contains(description, "Stdin: none") != (id == "verify")) {
+			t.Fatal("missing or unsafe operation guidance", id)
+		}
+	}
 	if !strings.Contains(c.Resources[2].(root.Script).Body, root.SecretPath("github-app-key")) {
 		t.Fatal("wrong secret slot")
 	}
