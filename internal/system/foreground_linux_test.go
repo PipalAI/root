@@ -25,6 +25,7 @@ func TestDeveloperForegroundStopsChild(t *testing.T) {
 	u, lookupErr := s.LookupUser("dev")
 	_, envErr := os.Stat("/usr/bin/gnuenv")
 	useRunuser := s.Euid() == 0 && lookupErr == nil && u.UID >= 1000 && envErr == nil
+	var fixtures []string
 	for _, tc := range []struct {
 		raw    bool
 		cancel bool
@@ -112,8 +113,12 @@ func TestDeveloperForegroundStopsChild(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "continue"), nil, 0644); err != nil {
 			t.Fatal(err)
 		}
-		// A surviving child has closed its output pipes and can only report through this file.
-		time.Sleep(200 * time.Millisecond)
+		fixtures = append(fixtures, dir)
+	}
+	// A surviving child reports through a file. Give the last one the full
+	// grace period while the earlier ones have had at least as long.
+	time.Sleep(200 * time.Millisecond)
+	for _, dir := range fixtures {
 		if _, err := os.Stat(filepath.Join(dir, "continued")); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatal("foreground child continued after cancellation or timeout", err)
 		}
@@ -122,18 +127,6 @@ func TestDeveloperForegroundStopsChild(t *testing.T) {
 
 func TestRawScriptStreams(t *testing.T) {
 	ready, diagnostic := []byte("ready\x00"), []byte("stderr\xff\n")
-	if n := len(os.Args); n >= 3 && os.Args[n-2] == "--" && os.Args[n-1] == "stream" {
-		if _, err := os.Stdout.Write(ready); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stderr.Write(diagnostic); err != nil {
-			t.Fatal(err)
-		}
-		os.Exit(7)
-	}
 	childIn, send, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -146,11 +139,11 @@ func TestRawScriptStreams(t *testing.T) {
 	defer recv.Close()
 	var stderr bytes.Buffer
 	streams := Streams{In: childIn, Out: childOut, Err: &stderr}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	argv := []string{exe, "-test.run=^TestRawScriptStreams$", "--", "stream"}
+	// Re-executing the Go test binary can add coverage diagnostics to stderr.
+	argv := []string{"/bin/sh", "-ec", `printf 'ready\000'
+/bin/cat
+printf 'stderr\377\n' >&2
+exit 7`}
 	done := make(chan Result, 1)
 	go func() {
 		r := run(context.Background(), argv, 15*time.Second, nil, scriptForeground, &streams)
