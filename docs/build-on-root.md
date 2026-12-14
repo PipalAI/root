@@ -32,7 +32,7 @@ The provisioning owner creates the claim separately on a verified host. Use a st
 
 Help, `version` and `operations` work offline. All other commands, including `init --print`, check the claim before inspecting the host or accepting input. An invalid build name exits 2. An unsafe, absent or mismatched claim exits 1. Stop and verify the destination and build independently. [Trust checks](security.md#machine-claims)
 
-Use `testsupport.RunForMachine(name, args, host, in, out, stderr, factories...)` to exercise the same checks on a fake host. Test both a match and a refusal before any mutation.
+In a Go test, call `host.ClaimMachine(name, strings.Repeat("1", 32))` on a `testsupport.Ubuntu()` or `testsupport.Workbench()` fixture. This sets both files in memory. Use `testsupport.RunForMachine(name, args, host, in, out, stderr, factories...)` to test a match. Try a different name and check that Root refuses before any mutation. [Starter tests](../examples/personal/machines_test.go)
 
 ## Choose the command name
 
@@ -101,7 +101,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `DeveloperDir(dev, relative)` | Local ID `dev-dir:<relative>`. |
 | `DeveloperFile(dev, relative, content)` | Local ID `dev-file:<relative>`. |
 | `PinnedTool(tool)` | Local ID `tool:<tool.Name>`. Uses pinned downloads. If the asset for the selected architecture has no launchers, inspection fails with an error naming the tool and architecture. |
-| `testsupport.New()`, `testsupport.Ubuntu()`, `testsupport.Workbench()`, `testsupport.Run(...)` | Construct a fake host and run the CLI against it. |
+| `testsupport.New()`, `testsupport.Ubuntu()`, `testsupport.Workbench()`, `testsupport.Run(...)`, `testsupport.RunForMachine(...)` | Construct a fake host and run the CLI with or without a machine claim. |
 
 Use `OwnedFile` for paths your component owns. It creates missing parent directories under trusted ancestors and defaults a zero mode to `0644`. The allowed mode bits are `0755`. Desired content may be at most 8 MiB. An eligible existing file larger than 8 MiB counts as different. A directory, symlink, non-root owner or group, or file with multiple links stays in place. Each follow-up has one minute. If a follow-up fails, apply stops and reports the failed and unrun vectors in order. The file is already in place and subsequent plans consider it present. Complete those vectors as root after correcting the failure.
 

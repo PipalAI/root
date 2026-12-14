@@ -39,17 +39,17 @@ func TestLocalConfig(t *testing.T) {
 
 func TestServerClaim(t *testing.T) {
 	f := testsupport.Workbench()
-	id := strings.Repeat("1", 32) + "\n"
-	f.File("/etc/machine-id", id, 0, 0444)
+	id := strings.Repeat("1", 32)
+	f.File("/etc/machine-id", id+"\n", 0, 0444)
 	for _, name := range []string{"", "dev"} {
 		if name != "" {
-			f.File("/etc/pipal-root-machine", name+" "+id, 0, 0644)
+			f.ClaimMachine(name, id)
 		}
 		for _, args := range [][]string{{"status", "--json"}, {"apply", "--yes"}} {
 			var out, diag bytes.Buffer
 			code := testsupport.RunForMachine("server", args, f, nil, &out, &diag, workspace.Component, usermanager.Component)
 			if code != 1 || out.Len() != 0 || diag.Len() == 0 || len(f.Mutations()) != 0 ||
-				strings.Contains(diag.String(), strings.TrimSpace(id)) {
+				strings.Contains(diag.String(), id) {
 				t.Fatalf("%v with claim %q: exit %d, writes %v", args, name, code, f.Mutations())
 			}
 		}
@@ -61,9 +61,7 @@ func TestInspectMachines(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := testsupport.Workbench()
 			if name == "server" {
-				id := strings.Repeat("1", 32) + "\n"
-				f.File("/etc/machine-id", id, 0, 0444)
-				f.File("/etc/pipal-root-machine", name+" "+id, 0, 0644)
+				f.ClaimMachine(name, strings.Repeat("1", 32))
 			}
 			f.File("/etc/passwd", "dev:x:1000:1000::/home/dev:/bin/bash\n", 0, 0644)
 			f.UID = f.Accounts["dev"].UID

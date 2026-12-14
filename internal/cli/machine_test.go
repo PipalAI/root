@@ -13,15 +13,14 @@ import (
 )
 
 const (
-	testID    = "0123456789abcdef0123456789abcdef\n"
+	testID    = "0123456789abcdef0123456789abcdef"
 	idFile    = "/etc/machine-id"
 	claimFile = "/etc/pipal-root-machine"
 )
 
 func claimedHost() *testsupport.Fake {
 	f := testsupport.Workbench()
-	f.File(idFile, testID, 0, 0444)
-	f.File(claimFile, "example "+testID, 0, 0644)
+	f.ClaimMachine("example", testID)
 	return f
 }
 
@@ -36,7 +35,7 @@ func TestMachineCommandGate(t *testing.T) {
 		var out, diag bytes.Buffer
 		code := testsupport.RunForMachine("other", args, f, in, &out, &diag, component(job("operation")))
 		if code != 1 || !strings.Contains(diag.String(), "machine identity mismatch") || out.Len() != 0 ||
-			in.Len() != len("untouched") || len(f.Mutations()) != 0 || strings.Contains(diag.String(), strings.TrimSpace(testID)) {
+			in.Len() != len("untouched") || len(f.Mutations()) != 0 || strings.Contains(diag.String(), testID) {
 			t.Fatalf("%v: exit %d, out %q, diagnostic %q, mutations %v", args, code, &out, &diag, f.Mutations())
 		}
 		for _, c := range f.Calls {
@@ -64,7 +63,7 @@ func TestMachineClaim(t *testing.T) {
 		t.Helper()
 		var out, diag bytes.Buffer
 		code := testsupport.RunForMachine("example", []string{"plan", "--exit-code"}, f, nil, &out, &diag)
-		if code != want || len(f.Mutations()) != 0 || strings.Contains(out.String()+diag.String(), strings.TrimSpace(testID)) {
+		if code != want || len(f.Mutations()) != 0 || strings.Contains(out.String()+diag.String(), testID) {
 			t.Fatalf("exit %d: %s %s", code, &out, &diag)
 		}
 	}
@@ -99,7 +98,7 @@ func TestMachineClaim(t *testing.T) {
 		f.Errors["ReadFile "+path] = errors.New("must remain private " + testID)
 		check(f, 1)
 	}
-	for _, bad := range []string{strings.Repeat("0", 32) + "\n", strings.ToUpper(testID), strings.TrimSpace(testID), testID + "\n", "x\n"} {
+	for _, bad := range []string{strings.Repeat("0", 32) + "\n", strings.ToUpper(testID) + "\n", testID, testID + "\n\n", "x\n"} {
 		f := claimedHost()
 		f.Nodes[idFile].Data = bad
 		f.Nodes[claimFile].Data = "example " + bad
@@ -119,12 +118,12 @@ func TestClaimedMachineWorkflow(t *testing.T) {
 	for _, args := range [][]string{{"apply", "--yes"}, {"secret", "sample"}, {"run", "demo/job"}, {"status", "--exit-code"}} {
 		var out, diag bytes.Buffer
 		code := testsupport.RunForMachine("example", args, f, strings.NewReader("fixture"), &out, &diag, component(job("operation")))
-		if code != 0 || strings.Contains(out.String()+diag.String(), strings.TrimSpace(testID)) {
+		if code != 0 || strings.Contains(out.String()+diag.String(), testID) {
 			t.Fatalf("%v: exit %d, out %s, diagnostic %s", args, code, &out, &diag)
 		}
 	}
 	if f.Nodes[root.SecretPath("sample")].Data != "fixture" || !strings.HasSuffix(f.Nodes[recordPath].Data, " 0\n") ||
-		f.Nodes[idFile].Data != testID || f.Nodes[claimFile].Data != "example "+testID {
+		f.Nodes[idFile].Data != testID+"\n" || f.Nodes[claimFile].Data != "example "+testID+"\n" {
 		t.Fatal("unexpected operation, secret or identity state")
 	}
 }
@@ -144,8 +143,7 @@ func (h changingMachine) AcquireLock(path string) (io.Closer, error) {
 func TestMachineChangeUnderLock(t *testing.T) {
 	for _, args := range [][]string{{"run", "demo/job"}, {"upgrade", "codex", "--yes"}} {
 		h := changingMachine{upgradeHost()}
-		h.File(idFile, testID, 0, 0444)
-		h.File(claimFile, "example "+testID, 0, 0644)
+		h.ClaimMachine("example", testID)
 		op := job("operation")
 		h.File(jobPath, op.Body, 0, 0755)
 		name := "example"

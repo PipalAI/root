@@ -22,6 +22,13 @@ func Workbench() *Fake {
 	return f
 }
 
+// ClaimMachine gives the fake a matching identity and claim. Use a synthetic
+// 32-digit hexadecimal ID without a trailing newline.
+func (f *Fake) ClaimMachine(name, id string) {
+	f.File("/etc/machine-id", id+"\n", 0, 0444)
+	f.File("/etc/pipal-root-machine", name+" "+id+"\n", 0, 0644)
+}
+
 // Package scripts dpkg-query for n. An empty version marks the package absent.
 func (f *Fake) Package(n, version string) {
 	r := system.Result{Out: n + "\tii \t" + version + "\n"}
