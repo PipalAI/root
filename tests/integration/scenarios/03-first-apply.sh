@@ -47,4 +47,4 @@ shopt -s nullglob
 logs=(/var/lib/pipal-root/logs/*)
 ((${#logs[@]} > 0))
 if grep -Fqf "$work/key-blobs" "$out" "${logs[@]}"; then echo 'Apply output or log exposed a fixture key.' >&2; exit 1; fi
-python3 -IB "$guest/check-commands.py" "$work/installed-before"
+"$guest/../check" commands

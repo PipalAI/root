@@ -17,12 +17,14 @@ go test ./...
 
 `gofmt -l .` should print nothing. CI also vets and cross-builds for Linux amd64 and arm64, runs unit tests on macOS and Linux, and runs ShellCheck on tracked shell scripts. Run integration tests only through [the runner](tests/integration/README.md), which creates and deletes its own guests. Never run `apply` on this machine or a real server.
 
-Estimate and report non-test Go lines for each named requirement across Core, Workbench, Build on Root and packaging. The command counts physical lines in tracked and non-ignored untracked Go files, including `root.go` and the release builder. It excludes Go tests, the example module and the test-helper directories.
+Estimate and report non-test Go lines for each named requirement across Core, Workbench, Build on Root and packaging. The command counts physical lines in tracked and non-ignored untracked Go files, including `root.go` and the release builder. It excludes Go tests, the design tools, example modules and test helpers.
 
 ```sh
 git ls-files -co --exclude-standard '*.go' | grep -v '_test\.go$' \
-  | grep -Ev '^(examples|testsupport|internal/system/systemtest)/' | xargs cat | wc -l
+  | grep -Ev '^(branding|examples|tests/integration|testsupport|internal/system/systemtest)/' | xargs cat | wc -l
 ```
+
+Count the design tools and integration helpers separately by running the pipeline again with the second `grep` replaced by `grep '^branding/'` or `grep '^tests/integration/'`.
 
 Report the raw count and each subtraction. Exclude embedded seeds, pin data and test helpers from the comparable product count. Count examples and fixtures separately. Attribute each added or removed product line once and compare the net change with the estimate for each piece and for the total. Explain variances greater than 20% and any growth against a zero estimate. Prefer removing unnecessary code. The fixed line cap was retired on 2026-12-10. [Decision](docs/decisions.md#compiled-scripts-and-line-accounting-2026-12-10) · [Recorded measurements](docs/results/size-accounting.md#change-by-requirement)
 

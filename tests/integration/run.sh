@@ -51,7 +51,7 @@ entry=$(awk -v arch="$arch" 'NF == 2 && $2 ~ ("^pipal-root-[0-9][a-zA-Z0-9._+-]*
     print $1, $2; count++ } END {exit count != 1}' "$dist/SHA256SUMS")
 read -r sum archive <<<"$entry"
 [[ $sum =~ ^[0-9a-f]{64}$ && $(shasum -a 256 -- "$dist/$archive" | cut -d' ' -f1) == "$sum" ]]
-python3 -IB "$here/check-release.py" "$dist/$archive" "$here/../../THIRD-PARTY-NOTICES.md" \
+go run "$here/check-release.go" "$dist/$archive" "$here/../../THIRD-PARTY-NOTICES.md" \
     "$here/../../packaging/install.sh" "$arch" "$expected"
 work=$(mktemp -d /tmp/pipal-root-it.XXXXXXXXXXXX)
 cleanup() {
@@ -63,6 +63,8 @@ cleanup() {
     exit "$rc"
 }
 trap cleanup EXIT
+(cd "$here" && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -o "$work/check" ./guest)
+check_sum=$(shasum -a 256 "$work/check" | cut -d' ' -f1)
 nonce=$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"${work##*.}")
 name=pipal-root-it-lean-$arch-$nonce
 interrupted=0
@@ -83,14 +85,16 @@ COPYFILE_DISABLE=1 tar --format ustar --uid 0 --gid 0 --uname root --gname root 
 suite_sum=$(shasum -a 256 "$work/suite.tgz" | cut -d' ' -f1)
 stage=/var/lib/pipal-root-it
 machine_exec "$name" ituser mkdir -m 0700 -- /home/ituser/inbox
-machine_push "$name" "$work/suite.tgz" "$dist/$archive" inbox/
+machine_push "$name" "$work/check" "$work/suite.tgz" "$dist/$archive" inbox/
 machine_exec "$name" root bash -ceu '
-    install -d -m 0755 -- "$1"
+    umask 022
+    mkdir -m 0755 -- "$1"
     cd "$1"
-    cp -- /home/ituser/inbox/suite.tgz .
-    printf "%s  suite.tgz\n" "$2" | sha256sum --check --strict -
-    python3 -IB -m tarfile --filter data -e suite.tgz .
-' bash "$stage" "$suite_sum"
+    install -m 0600 -- /home/ituser/inbox/{suite.tgz,check} .
+    printf "%s  suite.tgz\n%s  check\n" "$2" "$3" | sha256sum --check --strict -
+    chmod 0755 check
+    ./check extract suite.tgz
+' bash "$stage" "$suite_sum" "$check_sum"
 machine_exec "$name" root bash "$stage/guest/prepare-releases.sh" "$archive" "$sum" "$expected" "$selected"
 for id in "${cases[@]}"; do
     printf 'Running %s on %s.\n' "$id" "$arch"

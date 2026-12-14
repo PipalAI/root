@@ -22,20 +22,7 @@ gh gh-2.106.1
 hc herdr-core-0.1.23
 codex codex-0.175.0
 TOOLS
-as_dev python3 -IB - <<'PY'
-import os, tomllib
-from pathlib import Path
-h = Path("/home/dev")
-for p in ("projects", ".local/bin", ".config", ".config/mise/config.toml", ".codex/AGENTS.md", ".config/nvim/LICENSE"):
-    assert (h/p).lstat().st_uid == os.getuid()
-with (h/".config/mise/config.toml").open("rb") as f:
-    assert tomllib.load(f)["tools"]["node"] == "26.15.0"
-assert (h/".codex/AGENTS.md").read_text().strip() == (
-    "Create a commit, push or tag only when the owner explicitly asks. Follow the repository's own commit "
-    "convention; where it has none, use a lowercase type, an optional scope and an imperative subject.\n\n"
-    "For server tasks, prefer the host's Pipal Root skill. Use the installed binary for doctor, plan --exit-code, "
-    "status --exit-code and run --help. Changes and named operations require an explicit request and an authorized session.")
-PY
+as_dev "$guest/../check" workbench
 # Hash the seeded tree as its owner, using an unrelated temporary index and object store.
 tree=$(as_dev bash -ceu '
     cd /home/dev/.config/nvim

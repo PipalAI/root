@@ -4,6 +4,8 @@ A recipe is a reusable [Build on Root](build-on-root.md#author-guide) component.
 
 The [webapp example](../examples/webapp/) defines its own component. The [Discourse example](../examples/discourse/README.md) combines three recipes through the same [public API](build-on-root.md#public-api). All three have fake and script tests. The stock binary stays independent.
 
+The [dv](#dv-and-mise) and [GitHub App](../recipes/githubapp/) recipes use Python on the server. Root embeds the same reviewed scripts for both architectures and runs them under the declared account. Neither recipe needs a Go compiler or a separate helper binary on the server.
+
 ## GitHub App access
 
 The optional [GitHub App recipe](../recipes/githubapp/) sets up one developer checkout with a public HTTPS origin and a separate private repository. The build supplies the App and repository names. The operator installs the key separately, reviews the checkout plan, then verifies access without pushing. The recipe has offline tests. Live GitHub authentication with this public implementation remains unverified.

@@ -7,15 +7,7 @@ cp -- "$out" "$work/starter"
 call 0 root init --developer dev
 cmp -s "$config" "$work/starter"
 [[ $(stat -c '%u:%g:%a' "$config") == 0:0:644 ]]
-python3 -IB - "$config" <<'PY'
-import sys, tomllib
-with open(sys.argv[1], "rb") as f:
-    c = tomllib.load(f)
-assert type(c["schema_version"]) is int and c["schema_version"] == 1
-assert c["machine"]["developer"] == "dev" and c["machine"]["create_developer"] is True
-assert c["shell"] == {"path_block": True} and c["agents"] == {"codex": True}
-assert c["baseline"] == {"ssh": True, "firewall": True, "tuning": True, "tailscale": False} and c["docker"] == {"rootless": True}
-PY
+"$guest/../check" config
 # Keep the M1 scenarios off the SSH, firewall and shared-kernel tuning paths.
 sed -i -E 's/^(ssh|firewall|tuning) = true$/\1 = false/' "$config"
 for switch in ssh firewall tuning; do grep -Fxq "$switch = false" "$config"; done

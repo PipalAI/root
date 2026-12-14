@@ -9,8 +9,8 @@ Pipal Root is tested in layers. Core and Workbench had their first full run on o
 | Unit | `go test ./...` | Go 1.27, macOS or Linux | Provisioning runs against the fake in `internal/system/systemtest`. Boundary checks read source files. Signal tests use the test process and a child process |
 | Linux system | `go test ./...` on Linux | The suite runs unprivileged. Atomic root-owned file tests skip unless run as root | Temporary directories, child processes and a fixture HTTP transport |
 | Examples | `go test ./...` inside each of `examples/personal`, `examples/webapp` and `examples/discourse` | Go | In-memory fixtures. The personal starter also checks its own TOML |
-| Release controls | `bash tests/integration/test-release.sh` | Bash, Python 3, `shasum` | A temporary directory |
-| Integration | `bash tests/integration/run.sh` | macOS, OrbStack, a reviewed release | Disposable guests only |
+| Release controls | `bash tests/integration/test-release.sh` | Bash, Go 1.27, `shasum` | A temporary directory |
+| Integration | `bash tests/integration/run.sh` | macOS, Go 1.27, OrbStack, a reviewed release | Disposable guests only |
 
 `TestOnlySystemAccessesHost` enforces the system boundary. It parses the module-root Go files and the Go files under `cmd`, `internal`, `recipes` and `testsupport` outside the `internal/system` package. It fails on imports of `os/exec`, `os/user`, `syscall`, `net` and `net/` packages other than `net/url` and `net/netip`; on `filepath.Walk`, `WalkDir`, `Glob`, `EvalSymlinks` and `Abs`; and on any `os` member except `Args`, `Stdin`, `Stdout`, `Stderr` and `Exit` in the module-root package, `internal/cli` and `cmd`. `TestReadOnlyBoundary` checks that the read-only wrapper refuses mutation and unlisted commands. `TestReadOnlyCommandEntryPoints` runs `doctor`, `plan` and `status` against the recording fake. `TestStockResourceIDs` pins every stock resource ID.
 
@@ -18,7 +18,7 @@ The webapp with compiled scripts passed its lifecycle checks in a local Ubuntu a
 
 ## Integration scenarios
 
-Each group runs in its own new OrbStack guest, deleted afterwards. [Runner, isolation and assertions](../tests/integration/README.md)
+Each group runs in its own new OrbStack guest, deleted afterwards. The host cross-builds a Go helper for the selected architecture. The guest verifies the suite and helper checksums before extraction. [Runner, isolation and assertions](../tests/integration/README.md)
 
 | Group | Scenario | Checks |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Local guests have limits. OrbStack guests share the host kernel; they are not fu
 
 `go run ./packaging/build-release.go -out dist` builds static linux/amd64 and linux/arm64 binaries with `CGO_ENABLED=0`, `-trimpath`, no VCS stamp and an empty build ID. It builds each target twice and stops if the archives differ. Each `pipal-root-<version>-linux-<arch>.tar.gz` holds one directory with `LICENSE`, `THIRD-PARTY-NOTICES.md`, `VERSION`, `bin/pipal-root` and `install.sh`, owned by UID 0 with fixed modes. File times come from `SOURCE_DATE_EPOCH`, or 0. The builder publishes both archives and `SHA256SUMS` before printing the checksums to stdout. If that write fails, the command reports the error and the published files stay in place.
 
-Verify an archive against a SHA-256 you trust, such as your own rebuild of the same source with the same Go version and `SOURCE_DATE_EPOCH`. `tests/integration/check-release.py` also checks the layout, modes, static ELF, installer bytes and notices. Signing and a public install command are planned for the first release.
+Verify an archive against a SHA-256 you trust, such as your own rebuild of the same source with the same Go version and `SOURCE_DATE_EPOCH`. `tests/integration/check-release.go` also checks the layout, modes, static ELF, installer bytes and notices. Signing and a public install command are planned for the first release.
 
 ## Continuous integration
 
@@ -47,12 +47,14 @@ The unit job also runs the CLI tests with the command name `ops-root`. The examp
 
 CI checks `gofmt`, runs `go vet` for the host and for linux/amd64 and linux/arm64, runs `go test ./...` on Ubuntu and macOS, builds static Linux binaries for both architectures, vets, tests and builds `examples/webapp`, and runs ShellCheck 0.12.0 on tracked shell scripts. The workflow verifies the ShellCheck archive against a pinned SHA-256 before extraction. Use the same version locally to match CI on commands quoted for execution inside a guest. CI does not run integration tests, the release builder or a size count.
 
-Use the following command for the raw physical count, including new untracked Go files. It includes `root.go` and the release builder, and filters out Go tests, the examples module and the named test-helper directories. Report the raw count and identify each subtraction for the comparable product count. [Counting rule](../CONTRIBUTING.md#run-the-checks)
+Use the following command for the raw physical count, including new untracked Go files. It includes `root.go` and the release builder, and filters out Go tests, the design tools, example modules and test helpers. Report the raw count and identify each subtraction for the comparable product count. [Counting rule](../CONTRIBUTING.md#run-the-checks)
 
 ```sh
 git ls-files -co --exclude-standard '*.go' | grep -v '_test\.go$' \
-  | grep -Ev '^(examples|testsupport|internal/system/systemtest)/' | xargs cat | wc -l
+  | grep -Ev '^(branding|examples|tests/integration|testsupport|internal/system/systemtest)/' | xargs cat | wc -l
 ```
+
+For separate counts of design tools and integration helpers, replace the second `grep` above with `grep '^branding/'` and then `grep '^tests/integration/'`.
 
 The size record compares the raw and product counts for Build on Root before and after compiled scripts and gives the additions, removals and variance for each requirement. [Recorded measurements](results/size-accounting.md#change-by-requirement)
 

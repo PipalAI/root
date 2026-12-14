@@ -14,6 +14,7 @@ cp -- "$repo"/packaging/{build-release.go,install.sh} packaging/
 printf 'module github.com/PipalAI/root\n\ngo 1.23\n' >go.mod
 printf 'package version\nconst Version = "0.0.0-fixture"\n' >internal/version/version.go
 printf 'package main\nfunc main() {}\n' >cmd/pipal-root/main.go
+go build -mod=readonly -trimpath -o "$work/check-release" "$here/check-release.go"
 go build -mod=readonly -trimpath -o "$work/builder" ./packaging/build-release.go
 "$work/builder" -out "$work/first" >"$work/printed"
 cmp "$work/printed" "$work/first/SHA256SUMS"
@@ -30,11 +31,18 @@ for arch in amd64 arm64; do
         go build -mod=readonly -trimpath -buildvcs=false -ldflags=-buildid= -o "$work/expected" ./cmd/pipal-root
     sha=$(shasum -a 256 "$work/expected" | cut -d' ' -f1)
     archive=$work/first/pipal-root-0.0.0-fixture-linux-$arch.tar.gz
-    python3 -IB "$here/check-release.py" "$archive" THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" "$sha"
-    python3 -IB -c 'import os,sys,tarfile; t=tarfile.open(sys.argv[1]); assert {m.mtime for m in t}=={int(os.environ["SOURCE_DATE_EPOCH"])}' "$archive"
+    "$work/check-release" "$archive" THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" "$sha"
 done
-# Change the reviewed notice and digest independently. Neither mismatch can pass.
-printf 'different\n' >"$work/wrong-notice"
-if python3 -IB "$here/check-release.py" "$archive" "$work/wrong-notice" packaging/install.sh "$arch" "$sha" >/dev/null 2>&1; then exit 1; fi
-if python3 -IB "$here/check-release.py" "$archive" THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" bad >/dev/null 2>&1; then exit 1; fi
-printf 'Synthetic repeat builds, both payloads, notice and digest controls passed.\n'
+# Change each reviewed input independently. No mismatch can pass.
+reject() {
+    if "$work/check-release" "$archive" "$@" >/dev/null 2>&1; then
+        echo 'Release checker accepted a mismatch.' >&2
+        exit 1
+    fi
+}
+printf 'different\n' >"$work/wrong"
+reject "$work/wrong" packaging/install.sh "$arch" "$sha"
+reject THIRD-PARTY-NOTICES.md "$work/wrong" "$arch" "$sha"
+reject THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" bad
+SOURCE_DATE_EPOCH=1 reject THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" "$sha"
+printf 'Synthetic repeat builds, both payloads, notice, installer, epoch and digest controls passed.\n'
