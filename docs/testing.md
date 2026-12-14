@@ -45,7 +45,9 @@ Verify an archive against a SHA-256 you trust, such as your own rebuild of the s
 
 The unit job also runs the CLI tests with the command name `ops-root`. The example job checks the webapp lifecycle and the built executable's help with the default `pipal-root` and the override `webapp-root`. [Build commands](build-on-root.md#choose-the-command-name)
 
-CI checks `gofmt`, runs `go vet` for the host and for linux/amd64 and linux/arm64, runs `go test ./...` on Ubuntu and macOS, builds static Linux binaries for both architectures, vets, tests and builds `examples/webapp` and `examples/discourse`, runs the three Bash recipe fixtures on Linux, and runs ShellCheck 0.12.0 on tracked shell scripts. The workflow verifies the ShellCheck archive against a pinned SHA-256 before extraction. Use the same version locally to match CI on commands quoted for execution inside a guest. Run `bash tests/check.sh` locally for the personal starter, GitHub App script tests on Linux and the SVG comparison. The workflow omits those checks, integration tests, the release builder and the size count.
+CI checks formatting, vets the host and both Linux targets, runs Go tests on Ubuntu and macOS and builds static Linux binaries for amd64 and arm64. It vets and tests all three examples, copying the personal starter and Discourse outside the checkout first. It also builds the web app and Discourse examples. On Linux, CI runs all four recipe fixtures and checks the generated SVGs. Use `bash tests/check.sh` for the local offline checks.
+
+CI verifies the ShellCheck 0.12.0 archive against a pinned SHA-256 before checking tracked shell scripts. Use the same version locally to match CI on commands quoted for execution inside a guest. Integration tests, the release builder and the size count run separately.
 
 Use the following command for the raw physical count, including new untracked Go files. It includes `root.go` and the release builder, and filters out Go tests, the examples module and the named test-helper directories. Report the raw count and identify each subtraction for the comparable product count. [Counting rule](../CONTRIBUTING.md#run-the-checks)
 

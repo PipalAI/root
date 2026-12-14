@@ -49,22 +49,26 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
-      - name: Test recipe scripts with fake commands
+      - name: Check recipe scripts and artwork offline
         if: runner.os == 'Linux'
         run: |
           bash recipes/usermanager/scripts_test.sh
           bash recipes/rootlessdocker/scripts_test.sh
           bash recipes/discoursedev/scripts_test.sh
+          python3 -IB recipes/githubapp/scripts_test.py
+          python3 -IB branding/generate.py --svg-only --check
       - run: go test -ldflags '-X github.com/PipalAI/root/internal/paths.Command=ops-root' ./internal/cli
-      - name: Check the Discourse example outside the checkout
+      - name: Check the personal and Discourse examples outside the checkout
         env:
           GOWORK: 'off'
         run: |
-          cp -R examples/discourse "$RUNNER_TEMP/discourse"
+          for example in personal discourse; do
+            cp -R "examples/$example" "$RUNNER_TEMP/$example"
+            go -C "$RUNNER_TEMP/$example" mod edit -replace="github.com/PipalAI/root=$GITHUB_WORKSPACE"
+            go -C "$RUNNER_TEMP/$example" vet -mod=readonly ./...
+            go -C "$RUNNER_TEMP/$example" test -mod=readonly -count=1 ./...
+          done
           cd "$RUNNER_TEMP/discourse"
-          go mod edit -replace="github.com/PipalAI/root=$GITHUB_WORKSPACE"
-          go vet -mod=readonly ./...
-          go test -mod=readonly -count=1 ./...
           flags='-X github.com/PipalAI/root/internal/paths.Command=discourse-root'
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath \
