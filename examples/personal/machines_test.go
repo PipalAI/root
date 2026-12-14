@@ -2,6 +2,7 @@ package personal_test
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -15,6 +16,26 @@ import (
 )
 
 const operation = "workspace/space"
+
+//go:embed config.toml
+var config string
+
+func TestLocalConfig(t *testing.T) {
+	f := testsupport.Ubuntu()
+	f.File("/etc/pipal-root/config.toml", config, 0, 0644)
+	var out bytes.Buffer
+	code := testsupport.Run([]string{"doctor", "--json"}, f, nil, &out, &out)
+	type finding struct{ Title, Status string }
+	var report struct {
+		Complete bool
+		Findings []finding
+	}
+	// A real account may be absent on the fixture. Only check the configuration.
+	if code > 1 || len(f.Mutations()) != 0 || json.Unmarshal(out.Bytes(), &report) != nil ||
+		!report.Complete || !slices.Contains(report.Findings, finding{"Configuration", "pass"}) {
+		t.Fatalf("config.toml failed the configuration check: %s", &out)
+	}
+}
 
 func TestServerClaim(t *testing.T) {
 	f := testsupport.Workbench()
@@ -109,7 +130,15 @@ func TestOperationHistory(t *testing.T) {
 		}
 		return out.String()
 	}
-	run(0, "apply", "--yes")
+	var plan struct {
+		Complete bool
+		ID       string `json:"plan_id"`
+	}
+	out := run(10, "plan", "--exit-code", "--json")
+	if json.Unmarshal([]byte(out), &plan) != nil || !plan.Complete || len(plan.ID) != 64 {
+		t.Fatal(out)
+	}
+	run(0, "apply", "--yes", "--expect-plan", plan.ID)
 	if out := run(0, "status", "--exit-code"); !strings.Contains(out, "last=never") {
 		t.Fatal(out)
 	}

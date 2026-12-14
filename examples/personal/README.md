@@ -1,6 +1,6 @@
 # A private repository for two machines
 
-Copy this module once, then point your agent at the copy. [AGENTS.md](AGENTS.md) tells it how to match a target to a build, inspect the machine and recognize when it needs the owner. Keep host details and machine-specific changes in the private copy.
+Ask your agent to copy and test this starter on your computer. Open the private copy for later work. Its [AGENTS.md](AGENTS.md) maps each target to a build and explains how to install, inspect and verify it. You can use either machine on its own.
 
 | Machine | Entry point | Extra components in `version` | Machine claim |
 | --- | --- | --- | --- |
@@ -11,16 +11,19 @@ Both builds include all stock components. The shared [workspace component](compo
 
 ## Copy and test locally
 
-Use Go 1.27 or newer. From a reviewed checkout named `pipal-root`, create a **new** sibling directory. Keep the local module path `example.com/personal` or update the imports to match your own module. Root and its recipes come from the same checkout.
+Use Go 1.27 or newer. From the root of a reviewed checkout, create a **new** sibling directory. If the owner already has a machine repository, work there instead. Root and its recipes come from the same checkout.
 
 ```sh
-mkdir ../personal &&
+source_dir=${PWD##*/}
+mkdir -m 0700 ../personal &&
   cp -R examples/personal/. ../personal/ &&
   cd ../personal &&
-  GOWORK=off go mod edit -replace=github.com/PipalAI/root=../pipal-root
+  GOWORK=off go mod edit -replace="github.com/PipalAI/root=../$source_dir"
 ```
 
-From the copy, check the build and discover its operations without connecting to either machine.
+Review the private [config.toml](config.toml) before testing. For a new account, set `create_developer = true` under `[machine]`. This lets apply create the developer and copy eligible plain public keys from root. It leaves existing accounts alone. Omitted switches stay off. See Root's `docs/cli.md` for the options.
+
+From the copy, check the configuration and builds and discover operations without connecting to either machine.
 
 ```sh
 export GOWORK=off
@@ -31,9 +34,9 @@ go run ./machines/server version
 go run ./machines/server operations workspace/space --json
 ```
 
-The [tests](machines_test.go) use an in-memory Ubuntu host with its own minimal configuration and a `dev` account. They check read-only inspection for both builds, refusal of missing and mismatched server claims, a failed developer operation and an optional checkout waiting for credentials. They do not validate your deployment configuration, execute the shell body or prove a real installation.
+The [tests](machines_test.go) check your TOML with Root's configuration parser. Separate in-memory fixtures exercise both builds, refusals for missing or mismatched claims, applying a reviewed plan, a failed operation and a checkout waiting for credentials. The tests cannot establish live account access or run the shell bodies.
 
-Before giving an agent access, fill in the target mapping in [AGENTS.md](AGENTS.md) with your SSH aliases and installed paths. Keep keys and credentials outside Git. Use the same rules when adding another `machines/NAME/main.go`. Reuse a component by importing its factory. Keep its IDs stable because they identify installed scripts and attempt records.
+For local preparation, stop after the build. Before connecting, fill in only the requested target in [AGENTS.md](AGENTS.md) with a verified SSH alias and installed path. Keep keys, credentials and system IDs outside Git. To share a component across machines, import its factory. Keep its IDs stable because they identify installed scripts and attempt records.
 
 ## Build one target
 
@@ -76,11 +79,11 @@ Stop if any step fails. Root checks the claim before host commands, including `i
 
 ## First installation
 
-1. Review [config.toml](config.toml). It assumes an existing local `dev` account with UID at least 1000, a login shell and a developer-owned home. For a missing account, review the initial SSH key rules in Root's `docs/security.md` before explicitly opting into `create_developer = true` under `[machine]`. The other optional switches are off. Recompute the checksums after edits.
+1. Keep a root session open and confirm recovery access. Check the target OS, architecture, systemd and account against the proposed configuration. An existing `dev` needs UID at least 1000, a login shell and a developer-owned home. For a new account, review Root's `docs/security.md` on initial SSH keys. Recompute the checksums after edits.
 2. Complete the identity checks above and provision the server claim if required. With the owner's authorization, transfer the matching binary and configuration into a new root-only staging directory on the chosen host. Compare both SHA-256 values with the local ones.
 3. Check `/usr/local/bin/pipal-root` and `/etc/pipal-root/config.toml`. Stop if either path is occupied, including by a dangling link. Root's `docs/build-on-root.md` explains how to choose a different launcher if needed. Builds share configuration and state. Create `/etc/pipal-root` as root:root `0755` if absent. Under root-owned directories with group and world write bits clear, install the binary as root:root mode `0755` and the configuration as root:root mode `0644`.
-4. Check the installed `version` against the table above. Review `plan --exit-code` in the root session. Expect the stock resources first. Check the scratch path and script publication, and on the server, the user manager setup. Only after approval, use `apply` and confirm the same plan. It leaves the space report for an explicit run.
-5. Repeat `plan --exit-code` and `status --exit-code` as root. Expect exit 0 when converged and healthy. Check for waiting rows even on exit 0. A developer report can show the root-only user manager check as unavailable. Verify a new developer login before closing the administration session.
+4. Verify both installed checksums and compare `version` with the table above. Run `doctor --json` and `plan --exit-code --json` separately as root. Exit 10 from plan means changes are pending. Review the account and key counts, tools, scratch path, script publication and any user manager or access changes. Summarize them in chat and keep the complete plan's `plan_id`. Installation alone leaves all this work pending.
+5. For approved pending work only, run `apply --yes --expect-plan ID` with that original ID. Stop on a mismatch and review a fresh plan. Repeat plan and `status --exit-code --json` separately. Check waiting and skipped rows even on exit 0. Verify a fresh developer login, the scratch directory and requested tools before closing the administration session. After SSH or firewall changes, verify a fresh root login too. The space report requires its own explicit request.
 
 ## Adopt a bound build on an existing host
 

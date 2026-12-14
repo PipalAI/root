@@ -7,11 +7,21 @@
 
 **Your machine. Always on.**
 
-Pipal takes its name from the [*peepal*](https://en.wikipedia.org/wiki/Ficus_religiosa) (पीपल), the Hindi name for the sacred fig tree. Root is the part of that tree you never see. Roots hold the trunk up and feed every branch. A development server does that for your work. It holds the repositories, the terminal sessions and the jobs that keep running after you disconnect, and every other machine you use is a window onto it.
+Pipal Root turns a fresh Ubuntu server into your own development machine. Point Codex or Claude Code at this repository and describe what you want. Your agent can prepare the setup, show you the changes and check the result. Your projects and persistent terminal sessions stay on the server when you disconnect.
 
-The name is also the first thing a new server says to you: `root@machine`. Root's first job is to get you out of that account. It creates a developer with no sudo, and from then on the machine has two doors. Root administers. The developer works.
+## Ask an agent
 
-Pipal Root is one static binary for a fresh Ubuntu Server 26.04 LTS machine. You describe the machine in a short TOML file. `plan` shows what would change. `apply` makes the changes you approve. `doctor` checks the host's health. `status` shows how the machine compares with your configuration. Root needs no Pipal account, sends no telemetry and leaves no resident process of its own.
+Start on your computer. Try this even before you have a server.
+
+> Use https://github.com/PipalAI/root to prepare a fresh development server with a new developer account, Git and a persistent terminal. Build and test it locally. Show me the proposed setup before connecting to the server.
+
+With Go 1.27 or newer, the agent can copy the [personal starter](examples/personal/README.md) into a private workspace and build it there. For installation you need Ubuntu Server 26.04 LTS on amd64, verified root SSH access by key and a way back in through your provider. You approve installation and review the live plan in chat. The agent can apply the approved plan and verify a new developer login. You handle personal sign-ins.
+
+For an **existing machine**, open your machine repository or use the [operator skill](.agents/skills/pipal-root/SKILL.md) with the installed binary. Use `$pipal-root` in Codex or `/pipal-root` in Claude Code. Name the machine and ask “Is it healthy?”, “What would change?” or “Is there a newer Codex?” The public checkout keeps live inspection read-only. Your own operator instructions govern changes. [Use the skill from other projects](docs/workbench.md#publication-and-setup)
+
+## Use the CLI
+
+Root is one static binary. A short TOML file describes the machine. `plan` shows what would change. `apply` makes approved changes. `doctor` checks the host's health. `status` shows drift and failed attempts. Root needs no Pipal account, sends no telemetry and leaves no resident process of its own. [Quick start](#quick-start)
 
 ```text
 $ pipal-root plan
@@ -31,21 +41,6 @@ workbench
 ```
 
 That is a first plan, shortened. Root is pre-release: there is nothing to download yet, and you build it from a checkout. [Status](#status)
-
-## Ask an agent
-
-Point Codex or Claude Code at this checkout and name the machine. The [operator skill](.agents/skills/pipal-root/SKILL.md) works with the installed binary in an authorized session. Use `$pipal-root` in Codex or `/pipal-root` in Claude Code. [Use the skill from other projects](docs/workbench.md#publication-and-setup)
-
-| Ask | What the agent checks |
-| --- | --- |
-| “Is this machine healthy?” | `doctor --json` for host health and `status --exit-code --json` for drift, live checks and failed attempts |
-| “What would apply change?” | `plan --exit-code --json` for pending work, replacements and access changes |
-| “What can this build run?” | `operations --json` for compiled operations. The stock list is empty |
-| “Is a newer Codex available?” | `upgrade codex --latest` for a preview |
-
-The public checkout keeps live inspections read-only. The developer can inspect and preview. Use your own operator instructions and an authorized administration session for explicitly requested changes. Even a named operation that only prints a report records an attempt.
-
-For your own machines, [copy the private repository starter](examples/personal/README.md). Test two builds locally before connecting. The development box uses the ordinary entry point. The server checks an [owner-provisioned machine claim](examples/personal/README.md#bind-the-server) before inspecting or changing a host. Always verify the SSH destination independently.
 
 ## Opinions
 
@@ -180,6 +175,12 @@ Root sets a machine up and tells you its state. Running the machine stays with y
 - **Understand it.** [Product and scope](docs/product.md) · [Security and trust](docs/security.md) · [Code tour](docs/code-tour.md) · [Architecture](docs/architecture.md) · [Decisions](docs/decisions.md)
 - **The parts.** [Workbench pins](docs/workbench.md) · [Host baseline, private access and containers](docs/baseline.md) · [Build on Root](docs/build-on-root.md)
 - **The project.** [Roadmap](docs/roadmap.md) · [Testing and release](docs/testing.md) · [What is proven](docs/results/README.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Identity](branding/BRAND.md)
+
+## Why Root?
+
+Pipal takes its name from the [*peepal*](https://en.wikipedia.org/wiki/Ficus_religiosa) (पीपल), the Hindi name for the sacred fig tree. Roots hold the trunk up and feed every branch. A development server does that for your work.
+
+The name is also the first thing a new server says to you, `root@machine`. Root's first job is to get you out of that account. It creates a developer with no sudo, and from then on the machine has two doors. Root administers. The developer works.
 
 ## Develop
 

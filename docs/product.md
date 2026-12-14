@@ -14,6 +14,10 @@ The first target is Ubuntu Server 26.04 LTS on amd64. Installation and host chan
 
 ## Intended workflow
 
+You can [ask an agent](../README.md#ask-an-agent) to prepare a private build before you rent a machine. It uses the [personal starter](../examples/personal/README.md), tests your choices locally and shows what it proposes. With verified access and approval to install, the agent can then inspect the live root plan. It keeps the plan ID for [approved changes](cli.md#apply) and checks the result. Personal sign-ins and first-time trust decisions stay with you.
+
+For a stock installation from the terminal, follow these steps.
+
 1. Provision Ubuntu, retain rescue access and log in as root over SSH. Keep that session open until the developer login is verified.
 2. Build the release archives from a local checkout. Verify the checksum of the archive for your server's architecture before running its offline installer. [Quick start](../README.md#quick-start)
 3. Run `init` to prepare the TOML configuration. On a root-only host it selects `dev` by default and sets `machine.create_developer = true` for the missing account. Review that setting before proceeding.

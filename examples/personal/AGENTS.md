@@ -1,11 +1,18 @@
 # Manage these machines
 
-Do the terminal work for the owner. Fill in the connection column in the private copy with verified SSH aliases. Use the named target and the authorized session. If access is missing or the target is ambiguous, ask for just that decision in chat. Stop on a build mismatch.
+Do the terminal work and verify the result. Ask in chat only for a missing decision, access or personal interaction. Keep credentials, keys and raw sensitive output out of chat and logs. Use verified SSH aliases in this private copy. An unset row is an example, never a live target.
 
 | Target | Connection | Installed binary | Expected extras from `version` | Required claim |
 | --- | --- | --- | --- | --- |
 | dev | unset | `/usr/local/bin/pipal-root` | `workspace` | None |
 | server | unset | `/usr/local/bin/pipal-root` | `workspace, user-manager` | `server` |
+
+## First setup
+
+1. For a single development box, start with `dev`. Choose `server` for the bound build with a persistent user manager. These are alternatives. Prepare only the requested machine. Read the actual [config.toml](config.toml). If the owner wants a new account, set `create_developer = true` under `[machine]` and explain which SSH keys it would copy. Keep unrelated switches off.
+2. [Test and build locally](README.md#copy-and-test-locally). Report the chosen build, configuration, verification and any access changes. A proposal stops here. Do not ask for keys or a terminal transcript.
+3. For an authorized [first installation](README.md#first-installation), verify the target, recovery access and login first. Stop on an occupied path or unexpected account. Keep the administration session open. Installation leaves the live plan for separate review.
+4. Use the checks below. Keep the original plan ID yourself. After an approved apply, verify a fresh developer SSH login and the requested tools. Report personal sign-ins separately.
 
 ## On the chosen machine
 
@@ -13,7 +20,7 @@ Verify the SSH destination against the owner's trusted inventory. Check `id -un`
 
 - Use `doctor --json` for host health, `plan --exit-code --json` for proposed changes and `status --exit-code --json` for current checks and last attempts. Exit 10 means pending work or status attention. Check `complete` and report unavailable checks. An absent report can mean an identity refusal. Read `waiting` even on exit 0. State the unmet prerequisite and leave it to the owner unless explicitly requested.
 - Use `operations --json` or `operations COMPONENT/NAME --json` for discovery. On older builds use `run --help` and text reports. Verify prerequisites and output sensitivity before a run.
-- Never infer authorization to change the machine from a request for information. Every change and named run needs a specific request and an authorized administration session. A run records an attempt even for a read-only body. Never escalate or change logins. Keep credentials, keys and raw sensitive output out of chat and logs.
+- Never infer authorization to change the machine from a request for information. Every change and named run needs a specific request and an authorized administration session. A run records an attempt even for a read-only body. Never escalate or switch accounts to bypass a refusal.
 - Review the complete root plan. Stop on unrelated changes. For an approved noninteractive apply, use `apply --yes --expect-plan ID` with the original `plan_id` from that report. Never substitute a new ID or drop the check. Verify with plan, status and the requested outcome. Report changes and remaining uncertainty.
 
 ## In this repository

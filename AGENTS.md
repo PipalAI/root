@@ -6,8 +6,9 @@ Pipal Root is a small, open-source tool that turns a fresh Ubuntu server into on
 
 Use only read-only product commands on the development host and real servers while working in this checkout. The same rule covers examples, even when their instructions describe changes an owner can authorize from a separate private repository.
 
+- **Prepare a new machine.** Work on the owner's computer. Reuse their machine repository if one exists. Otherwise [copy the personal starter](examples/personal/README.md#copy-and-test-locally) into a new sibling directory and read its `AGENTS.md`. Do the local configuration, tests and build yourself. Summarize the proposed account, tools, access changes and remaining decisions in chat. Preparation needs no SSH or credentials. Keep all machine details outside this checkout.
 - **Inspect an installed machine.** Use its operator instructions or the [pipal-root skill](.agents/skills/pipal-root/SKILL.md). Identify the target and login, then check the installed binary's `version`. Use only the relevant read-only reports. Discover with `operations` or `run --help`. Even an operation described as read-only records an attempt when run.
-- **Manage your own machines.** Start with the [private repository example](examples/personal/README.md). Keep machine choices, addresses and access instructions in the owner's separate repository.
+- **Install or change a machine.** Follow the owner's separate [operator instructions](examples/personal/AGENTS.md) in their private workspace. Check the authorized scope and session. A request for a proposal ends before installation. Never infer permission to apply from approval to install.
 - **Change Root itself.** Read the engineering guides below. For a routine server question consult just the operator instructions and any relevant [CLI](docs/cli.md) or [operations](docs/operations.md) section.
 
 ## Engineering guides

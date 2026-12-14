@@ -8,7 +8,7 @@ Pipal Root is tested in layers. Core and Workbench had their first full run on o
 | --- | --- | --- | --- |
 | Unit | `go test ./...` | Go 1.27, macOS or Linux | Provisioning runs against the fake in `internal/system/systemtest`. Boundary checks read source files. Signal tests use the test process and a child process |
 | Linux system | `go test ./...` on Linux | The suite runs unprivileged. Atomic root-owned file tests skip unless run as root | Temporary directories, child processes and a fixture HTTP transport |
-| Example | `go test ./...` in `examples/webapp` | Go | Nothing |
+| Examples | `go test ./...` inside each of `examples/personal`, `examples/webapp` and `examples/discourse` | Go | In-memory fixtures. The personal starter also checks its own TOML |
 | Release controls | `bash tests/integration/test-release.sh` | Bash, Python 3, `shasum` | A temporary directory |
 | Integration | `bash tests/integration/run.sh` | macOS, OrbStack, a reviewed release | Disposable guests only |
 

@@ -1,9 +1,13 @@
 ---
 name: pipal-root
-description: Inspect a Pipal Root machine, explain a plan, diagnose drift, preview an upgrade or find an installed operation. Prefer the machine's own instructions for custom builds.
+description: Prepare a development server with Pipal Root, inspect an installed machine, explain a plan, diagnose drift, preview an upgrade or discover operations.
 ---
 
 # Operate Pipal Root
+
+For a first setup, start on the owner's computer with their private machine repository or the [personal starter](https://github.com/PipalAI/root/tree/main/examples/personal). Prepare, test and build there before asking for access. Follow the private copy's installation instructions. Keep preparation, installation and approval of a live plan separate. Never treat a missing installation during a health check as a setup request.
+
+## Identify an installed machine
 
 Use the owner's machine list and the current connection to identify the target. A checkout on a client does not identify a server. If the target is ambiguous, resolve it before connecting. Follow the active repository and host rules. Use the authorized login and the trusted installed path for that machine.
 
