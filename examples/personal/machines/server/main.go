@@ -7,5 +7,5 @@ import (
 )
 
 func main() {
-	root.Main(workspace.Component, usermanager.Component)
+	root.MainForMachine("server", workspace.Component, usermanager.Component)
 }

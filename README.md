@@ -45,7 +45,7 @@ Point Codex or Claude Code at this checkout and name the machine. The [operator 
 
 The public checkout keeps live inspections read-only. The developer can inspect and preview. Use your own operator instructions and an authorized administration session for explicitly requested changes. Even a named operation that only prints a report records an attempt.
 
-For your own machines, [copy the private repository starter](examples/personal/README.md). It gives the agent a short guide, one entry point per machine and tests you can run before connecting to a server.
+For your own machines, [copy the private repository starter](examples/personal/README.md). Test two builds locally before connecting. The development box uses the ordinary entry point. The server checks an [owner-provisioned machine claim](examples/personal/README.md#bind-the-server) before inspecting or changing a host. Always verify the SSH destination independently.
 
 ## Opinions
 
@@ -90,7 +90,7 @@ The supported platform is Ubuntu Server 26.04 LTS on amd64. Installation and com
 
 ## Quick start
 
-You need a new Ubuntu Server 26.04 machine, root SSH access by key, and console or rescue access from your provider. On your local machine you need Go 1.27 or newer and a checkout you trust. The examples use an amd64 server at `203.0.113.10` and `dev` for the developer.
+You need a new Ubuntu Server 26.04 machine, root SSH access by key, and console or rescue access from your provider. On your local machine you need Go 1.27 or newer and a checkout you trust. The examples use an amd64 server at `203.0.113.10` and `dev` for the developer. Verify the SSH host key through an independent trusted channel before transferring files. This walkthrough installs the stock build, which needs no machine claim.
 
 1. Build both release archives. Keep the checksums the command prints.
 
@@ -156,6 +156,8 @@ Preview the latest stable Codex release with `pipal-root upgrade codex --latest`
 ## Make it yours
 
 The built-ins are fixed. Root loads no runtime plugins, and the configuration runs no scripts or hooks. To add your own packages, files, services and scripts, write a small Go module that imports Root and compile your own binary. It runs the built-ins first, then your components, through the same plan, apply and status. Your scripts are compiled into the binary, installed as root-owned files and run as fixed commands. Use `operations` to list the compiled operations and `operations COMPONENT/NAME` for details. `status` reports the checks you declare and the latest attempt for each named operation. [Build on Root](docs/build-on-root.md) · [Recipes](docs/recipes.md) · [Webapp](examples/webapp) · [Discourse](examples/discourse)
+
+An optional component can report `waiting` when it needs a separate step. Waiting alone leaves `plan --exit-code` and `status --exit-code` at 0. For example, the [GitHub App recipe](recipes/githubapp/README.md) waits for a developer credential before setting up a checkout. Review the reason and plan again after the prerequisite is met.
 
 Custom builds default to `pipal-root`. If the stock launcher is already installed, [choose another command name at build time](docs/build-on-root.md#choose-the-command-name) and leave the launcher in place. Both builds share the same configuration and state.
 
