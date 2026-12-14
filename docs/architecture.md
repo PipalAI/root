@@ -58,11 +58,11 @@ Repository files and directories
 | `testsupport/` | Exposes the fake and a CLI entry point for extension tests |
 | `examples/` | `examples/minimal.toml` (the generated config) and the `examples/webapp` module |
 | `packaging/` | `packaging/build-release.go` and the offline `packaging/install.sh` |
-| `tests/integration/` | Bash runner, Go release checker, cross-built guest checks and local test fixtures |
+| `tests/integration/` | Harness for disposable guests and release checks, with its scenarios and fixtures |
 | `.github/workflows/ci.yml` | CI jobs |
 | `docs/` | [Product](product.md), [architecture](architecture.md), [code tour](code-tour.md), [CLI](cli.md), [security](security.md), [roadmap](roadmap.md), [testing](testing.md), [operations](operations.md), [decisions](decisions.md), [workbench pins](workbench.md), [host baseline](baseline.md) and [Build on Root](build-on-root.md) |
 | `docs/results/` | [What is proven](results/README.md) and the records for individual builds |
-| `branding/` | Design assets and the Go tool that generates them |
+| `branding/` | Logo, palette and copy. Not used by the binary |
 | `go.mod`, `go.sum` | Module `github.com/PipalAI/root`; one dependency, `github.com/BurntSushi/toml` v1.6.0 |
 | `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md` | Agent rules, contributor guide, vulnerability reporting |
 | `README.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md` | Overview, MIT licence, the embedded LazyVim notice shipped in every archive |
@@ -179,7 +179,7 @@ The read-only wrapper rejects unlisted `Query` and `DevQuery` vectors with code 
 
 ### Import and call bans
 
-Outside `internal/system`, `TestOnlySystemAccessesHost` parses the module-root package (`root.go`) and every Go file under `cmd/`, `internal/`, `recipes/` and `testsupport/`, and rejects imports of `os/exec`, `os/user`, `syscall`, `net` and `net/*` except `net/url` and `net/netip`; any `os.X` selector; and `filepath.Walk`, `WalkDir`, `Glob`, `EvalSymlinks` and `Abs`, including through aliases and dot imports. `root.go`, `internal/cli` and `cmd/` may use `os.Args`, `os.Stdin`, `os.Stdout`, `os.Stderr` and `os.Exit`. `TestBoundaryScannerControls` proves the scanner catches each form. The release builder in `packaging/`, design tools in `branding/` and test helpers in `tests/integration/` run independently of the product binary and sit outside the scan.
+Outside `internal/system`, `TestOnlySystemAccessesHost` parses the module-root package (`root.go`) and every Go file under `cmd/`, `internal/` and `testsupport/`, and rejects imports of `os/exec`, `os/user`, `syscall`, `net` and `net/*` except `net/url` and `net/netip`; any `os.X` selector; and `filepath.Walk`, `WalkDir`, `Glob`, `EvalSymlinks` and `Abs`, including through aliases and dot imports. `root.go`, `internal/cli` and `cmd/` may use `os.Args`, `os.Stdin`, `os.Stdout`, `os.Stderr` and `os.Exit`. `TestBoundaryScannerControls` proves the scanner catches each form. `packaging/` is outside the scan: it is the release builder, a development tool that is not part of the product binary.
 
 ### Platform gate
 
@@ -450,7 +450,7 @@ CI (`.github/workflows/ci.yml`, actions pinned by commit) runs five jobs. They c
 | Linux system | `*_linux_test.go` in `internal/system` | Real `flock`, `renameExclusive`, command limits, and tool publication against a fixture HTTP transport in a temporary directory. Run by CI on Ubuntu |
 | Document and ID sync | `registry_test.go`, `boundary_test.go`, `stock_ids_test.go` | This registry table, `examples/minimal.toml`, every stock ID |
 | Extension example | `examples/webapp/main_test.go`, `lifecycle_test.go` | Public API through `testsupport`, including read-only plan and status, owned units and a secret-readiness check |
-| Release control | `tests/integration/test-release.sh`, `check-release.go` | Reproducible archives and their layout, without running them |
+| Release control | `tests/integration/test-release.sh`, `check-release.py` | Reproducible archives and their layout, without running them |
 | Integration | `tests/integration/run.sh` | Ten scenarios in four groups in disposable OrbStack guests |
 
 `systemtest.Fake` records calls without file payloads in `Calls`. `Mutations` returns the write and privileged calls. `TestReadOnlyCommandEntryPoints` checks `doctor`, `plan` and `status` as root and as UID 1000. `TestPlatformAndInputFailuresBeforeWrites` covers refusals. `TestDeclaredVectorInvocation` covers wrapper traversal, exact matches, privilege separation and policy cleanup. Linux-specific tests cover real replacement checks and cancellation of foreground children. [Testing and release](testing.md)

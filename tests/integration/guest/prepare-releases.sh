@@ -14,10 +14,9 @@ printf 'Fixture Ubuntu %s, dpkg %s, machine %s, kernel %s, virtualization %s, PI
 [[ $(id -u) == 0 && $archive =~ ^pipal-root-([0-9][a-zA-Z0-9._+-]*)-linux-(amd64|arm64)\.tar\.gz$ ]]
 version=${BASH_REMATCH[1]} target=${BASH_REMATCH[2]}
 [[ $arch == "$target" && $sum =~ ^[0-9a-f]{64}$ && $expected =~ ^[0-9a-f]{64}$ ]]
-install -m 0600 -- "/home/ituser/inbox/$archive" .
+cp -- "/home/ituser/inbox/$archive" .
 printf '%s  %s\n' "$sum" "$archive" | sha256sum --check --strict -
-umask 022
-./check extract "$archive"
+python3 -IB -m tarfile --filter data -e "$archive" .
 release=$PWD/${archive%.tar.gz}
 printf '%s  %s/bin/pipal-root\n' "$expected" "$release" | sha256sum --check --strict -
 flags=()

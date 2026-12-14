@@ -4,7 +4,15 @@ source "$(dirname -- "$0")/../guest/common.sh"
 
 file=/home/dev/.bashrc
 [[ $(stat -c '%u:%g:%a' "$file") == "$(id -u dev):$(id -g dev):600" && ! -L $file ]]
-as_dev "$guest/../check" path
+as_dev python3 -IB - <<'PY'
+from pathlib import Path
+b = Path("/home/dev/.bashrc").read_bytes()
+original = Path("/etc/skel/.bashrc").read_bytes()
+assert original and b.endswith(original)
+for marker in (b"# >>> pipal-root PATH >>>", b"# <<< pipal-root PATH <<<"):
+    assert b.count(marker) == 1
+assert b.startswith(b"# >>> pipal-root PATH >>>")
+PY
 # Evaluated by the developer's Bash.
 # shellcheck disable=SC2016
 probe='[[ $PATH == "$HOME/.local/share/mise/shims:$HOME/.local/bin:"* && :$PATH: == *:/usr/bin:* ]]'

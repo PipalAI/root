@@ -96,10 +96,9 @@ chmod +x "$bin"/{docker,systemctl,newuidmap,newgidmap,dockerd-rootless*.sh}
 
 # Bind synthetic socket nodes without a listener. Relative paths keep the
 # names short even in a deep checkout.
-go build -mod=readonly -o "$bin/bind-socket" ../../tests/integration/fixtures/socket_linux.go
 socket() (
     cd "$run"
-    "$bin/bind-socket" "$1"
+    /usr/bin/python3 -ISB -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$1"
 )
 
 # M = system manager, B = user bus, S = service, C = context, I = engine.
@@ -444,7 +443,7 @@ start() {
     printf '%s\n' "${s/dead/running}" > "$fixture_state"
     cd "$XDG_RUNTIME_DIR"
     [[ ! -S docker.sock ]] || return 0
-    bind-socket docker.sock
+    /usr/bin/python3 -ISB -c 'import socket; socket.socket(socket.AF_UNIX).bind("docker.sock")'
 }
 create() {
     /bin/mkdir -p "$meta"
