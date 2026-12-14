@@ -11,10 +11,10 @@ import (
 	"github.com/PipalAI/root/internal/system"
 )
 
-// PendingRow keeps the resource and the replacement permission shown in its plan.
+// PendingRow keeps the inspection that selected the resource for apply.
 type PendingRow struct {
 	resources.Resource
-	createOnly bool
+	resources.Inspection
 }
 
 // Inspect prints the ordered plan and returns the resources marked pending or needing attention.
@@ -100,7 +100,7 @@ func InspectRows(
 				return nil, fmt.Errorf("%s: %w", r.ID(), err)
 			}
 			if result.Pending || result.Attention {
-				pending = append(pending, PendingRow{r, result.CreateOnly})
+				pending = append(pending, PendingRow{r, result})
 			}
 		}
 	}

@@ -4,6 +4,7 @@ package system
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"io/fs"
@@ -74,6 +75,18 @@ func (realSystem) Executable() (string, error) {
 		return "", errors.New("running executable has been replaced")
 	}
 	return path, nil
+}
+
+// Hash the running image, even if the installer has replaced the launcher.
+func (realSystem) ExecutableSHA256() ([]byte, error) {
+	image, err := os.Open(paths.RunningImage)
+	if err != nil {
+		return nil, err
+	}
+	defer image.Close()
+	h := sha256.New()
+	_, err = io.Copy(h, image)
+	return h.Sum(nil), err
 }
 
 // DiskUsage returns available bytes from the filesystem containing path.

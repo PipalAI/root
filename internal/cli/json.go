@@ -15,6 +15,7 @@ type jsonReport struct {
 	Command         string        `json:"command"`
 	ExitCode        int           `json:"exit_code"`
 	Complete        bool          `json:"complete"`
+	PlanID          string        `json:"plan_id,omitempty"`
 	ExtraComponents []string      `json:"extra_components"`
 	Findings        []finding     `json:"findings,omitzero"`
 	Resources       []resourceRow `json:"resources,omitzero"`

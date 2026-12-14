@@ -4,6 +4,7 @@
 package systemtest
 
 import (
+	"crypto/sha256"
 	"errors"
 	"io"
 	"io/fs"
@@ -108,6 +109,12 @@ func (f *Fake) Account(name string, uid int, home, shell string) {
 
 // Executable records the lookup and returns the configured binary path.
 func (f *Fake) Executable() (string, error) { return f.Binary, f.record("Executable") }
+
+func (f *Fake) ExecutableSHA256() ([]byte, error) {
+	data, err := f.ReadFile(f.Binary)
+	sum := sha256.Sum256(data)
+	return sum[:], err
+}
 
 // LookupUser returns the account registered under name.
 func (f *Fake) LookupUser(name string) (system.User, error) {

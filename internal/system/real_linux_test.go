@@ -5,13 +5,30 @@ package system
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io/fs"
+	"os"
 	"slices"
 	"syscall"
 	"testing"
 	"time"
 )
+
+func TestExecutableSHA256(t *testing.T) {
+	path, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sha256.Sum256(data)
+	if got, err := (realSystem{}).ExecutableSHA256(); err != nil || !bytes.Equal(got, want[:]) {
+		t.Fatalf("image digest %x, error %v", got, err)
+	}
+}
 
 func TestRootScriptChildEnvironment(t *testing.T) {
 	t.Setenv("PIPAL_ROOT_DEVELOPER", "caller")

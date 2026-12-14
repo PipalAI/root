@@ -1,6 +1,6 @@
 # Manage these machines
 
-Use the target the owner named. These are build labels. Fill in the connection column in the private copy. Use only a verified current session or the owner's configured connection. If the target is ambiguous or the build differs, stop and report the mismatch.
+Do the terminal work for the owner. Fill in the connection column in the private copy with verified SSH aliases. Use the named target and the authorized session. If access is missing or the target is ambiguous, ask for just that decision in chat. Stop on a build mismatch.
 
 | Target | Connection | Installed binary | Expected extras from `version` | Required claim |
 | --- | --- | --- | --- | --- |
@@ -14,7 +14,7 @@ Verify the SSH destination against the owner's trusted inventory. Check `id -un`
 - Use `doctor --json` for host health, `plan --exit-code --json` for proposed changes and `status --exit-code --json` for current checks and last attempts. Exit 10 means pending work or status attention. Check `complete` and report unavailable checks. An absent report can mean an identity refusal. Read `waiting` even on exit 0. State the unmet prerequisite and leave it to the owner unless explicitly requested.
 - Use `operations --json` or `operations COMPONENT/NAME --json` for discovery. On older builds use `run --help` and text reports. Verify prerequisites and output sensitivity before a run.
 - Never infer authorization to change the machine from a request for information. Every change and named run needs a specific request and an authorized administration session. A run records an attempt even for a read-only body. Never escalate or change logins. Keep credentials, keys and raw sensitive output out of chat and logs.
-- Review the complete plan before apply. Stop on unrelated changes. Verify the outcome, then report the target, commands, exits, affected IDs and any remaining uncertainty.
+- Review the complete root plan. Stop on unrelated changes. For an approved noninteractive apply, use `apply --yes --expect-plan ID` with the original `plan_id` from that report. Never substitute a new ID or drop the check. Verify with plan, status and the requested outcome. Report changes and remaining uncertainty.
 
 ## In this repository
 

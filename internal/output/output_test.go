@@ -213,7 +213,7 @@ func TestApplyRedactsCommandArguments(t *testing.T) {
 	}
 	var plan bytes.Buffer
 	err := engine.Apply(context.Background(), f, []resources.Component{{Name: "example", Resources: []resources.Resource{r}}},
-		output.New(f, &plan, io.Discard, true), func() error { return nil })
+		output.New(f, &plan, io.Discard, true), func([]engine.PendingRow) error { return nil })
 	if !strings.Contains(plan.String(), "then run "+record+", then run "+finish+".") || strings.Contains(plan.String(), marker) {
 		t.Error("plan did not preserve the masked vectors")
 	}

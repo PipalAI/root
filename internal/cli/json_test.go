@@ -20,6 +20,7 @@ type reportContract struct {
 	Command   string
 	ExitCode  int `json:"exit_code"`
 	Complete  bool
+	PlanID    string   `json:"plan_id"`
 	Extra     []string `json:"extra_components"`
 	Findings  []map[string]string
 	Resources []struct {
@@ -41,7 +42,8 @@ func inspectJSON(t *testing.T, f *systemtest.Fake, args []string, code int, comp
 	var r reportContract
 	if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Schema != 1 || r.Command != args[0] ||
 		got != code || r.ExitCode != code || r.Complete != complete || r.Extra == nil ||
-		complete && diag.Len() != 0 || len(f.Mutations()) != 0 {
+		complete && diag.Len() != 0 || len(f.Mutations()) != 0 ||
+		r.PlanID != "" && (args[0] != "plan" || !complete || f.UID != 0 || len(r.PlanID) != 64) {
 		t.Fatalf("%v: code %d, parse error %v, writes %v\n%s%s", args, got, err, f.Mutations(), &out, &diag)
 	}
 	for _, marker := range []string{"private-fixture", "#!/", "\x1b", `\u001b`, systemtest.TestKey()} {
@@ -50,6 +52,79 @@ func inspectJSON(t *testing.T, f *systemtest.Fake, args []string, code int, comp
 		}
 	}
 	return r
+}
+
+func TestReviewedApply(t *testing.T) {
+	const path = "/etc/example.conf"
+	extra := component(root.OwnedFile(path, "desired", 0644))
+	review := func(f *systemtest.Fake) string {
+		t.Helper()
+		var out bytes.Buffer
+		code := cli.Run(new("example"), []string{"plan", "--json", "--exit-code"}, f, nil, &out, &out, extra)
+		var r reportContract
+		if code != 10 || len(f.Mutations()) > 0 || json.Unmarshal(out.Bytes(), &r) != nil || !r.Complete || len(r.PlanID) != 64 ||
+			strings.Contains(out.String(), strings.TrimSpace(testID)) {
+			t.Fatalf("review exit %d: %s", code, &out)
+		}
+		return r.PlanID
+	}
+	for _, change := range []string{"none", "replacement", "converged", "extra work", "image", "configuration", "machine"} {
+		t.Run(change, func(t *testing.T) {
+			f := claimedHost()
+			id := review(f)
+			switch change {
+			case "replacement":
+				f.File(path, "other", 0, 0644)
+			case "converged":
+				f.File(path, "desired", 0, 0644)
+			case "extra work":
+				f.Package("curl", "")
+			case "image":
+				f.Nodes[f.Binary].Data = "different build"
+			case "configuration":
+				f.Nodes[paths.Config].Data += "create_developer = true\n"
+			case "machine":
+				other := strings.Repeat("2", 32) + "\n"
+				f.Nodes[idFile].Data, f.Nodes[claimFile].Data = other, "example "+other
+			}
+			var diag bytes.Buffer
+			args := []string{"apply", "--compact", "--yes", "--expect-plan", id}
+			code := cli.Run(new("example"), args, f, nil, io.Discard, &diag, extra)
+			if change == "none" {
+				if code != 0 || f.Nodes[path] == nil || f.Nodes[path].Data != "desired" {
+					t.Fatalf("apply exit %d: %s", code, &diag)
+				}
+				return
+			}
+			if code != 1 || !strings.Contains(diag.String(), "plan changed") {
+				t.Fatalf("changed plan exit %d: %s", code, &diag)
+			}
+			for _, call := range f.Mutations() {
+				if call.Method != "MkdirAll" && call.Method != "AcquireLock" {
+					t.Fatalf("changed plan reached %v", call)
+				}
+			}
+		})
+	}
+}
+
+func TestPlanIDRequiresTrustedPendingWork(t *testing.T) {
+	f := systemtest.Workbench()
+	if code, _, diag := run(f, "apply", "--yes"); code != 0 {
+		t.Fatal(diag)
+	}
+	plan := []string{"plan", "--exit-code"}
+	if r := inspectJSON(t, f, plan, 0, true); r.PlanID != "" {
+		t.Fatal("converged plan has an ID")
+	}
+	f.Package("curl", "")
+	f.Nodes[f.Binary].UID = 1000
+	if r := inspectJSON(t, f, plan, 10, true); r.PlanID != "" {
+		t.Fatal("untrusted plan has an ID")
+	}
+	f.Nodes[f.Binary].UID = 0
+	f.Errors["ReadFile "+f.Binary] = io.ErrUnexpectedEOF
+	inspectJSON(t, f, plan, 1, false)
 }
 
 func TestJSONDoctor(t *testing.T) {

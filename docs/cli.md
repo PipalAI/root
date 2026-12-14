@@ -36,6 +36,7 @@ The examples use the default command `pipal-root`. For a [custom build](build-on
 | `--compact` | `doctor`, `plan`, `apply`, `status` | Hide passing checks and present resources. [Compact reports](#compact-reports) |
 | `--exit-code` | `plan`, `status` | Exit 10 for pending resources. Status also reports script attention with exit 10 |
 | `--yes` | `apply`, `upgrade` | Confirm the apply plan without a prompt or execute the selected upgrade |
+| `--expect-plan ID` | `apply --yes` | Refuse a different set of pending changes under the lock. Use the ID from the [reviewed plan](#apply) |
 | `--latest` | `upgrade` | Look up the latest stable release and SHA-256 from the tool's publisher |
 | `--allow-experimental-platform` | all | Accept Ubuntu 26.04 on arm64 |
 | `--no-color` | all | Disable terminal colors. Setting `NO_COLOR` even to an empty value or using `TERM=dumb` has the same effect |
@@ -74,6 +75,8 @@ Every report has `schema` (currently 1), `command`, `exit_code`, `complete` and 
 | `doctor` | `findings` in display order with `title`, `status` and `message`. A developer can see `unknown` for checks requiring root |
 | `plan`, `status` | `resources` in inspection order with `component`, `id`, `state` and `message`. State is `present`, `pending`, `waiting`, `attention` or `error`. An error ends the list at the failing resource |
 | `operations` | `operations` sorted by ID, empty on stock builds. An exact selector returns a one-element list. [Operation fields](#operations) |
+
+A complete `plan --json` with pending work includes `plan_id` when run as root with a trusted executable and configuration. Developer reports, untrusted inputs, incomplete reports and converged plans omit it.
 
 A resource can have `waiting: true` for an unmet prerequisite (even when a failed attempt takes precedence as `attention`), `skipped: true` when an `Unless` guard prevented inspection, `preserved: true` when a root file or script path has a foreign occupant, or `replaces: true` when apply would replace an owned file or script. Other resource types can explain preservation or manual steps in the message. A `present` row alone gives no assurance of health.
 
@@ -148,6 +151,10 @@ The summary shows `N waiting.` when applicable, followed by `N pending.` if chan
 Compiled scripts use stable `component/name` IDs. Their status line can include live check results and the latest operation attempt. Plain `status` exits 0 when inspection succeeds. With `--exit-code`, unhealthy or unavailable checks and failed or incomplete attempts also return 10. Apply leaves the attempt record in place. A later successful `run` clears attention from the failed or incomplete attempt. A never-run operation alone needs no attention. Inspection errors take precedence and exit 1. `plan --exit-code` counts work for apply. [Script kinds](build-on-root.md#compiled-scripts)
 
 ### apply
+
+For a noninteractive change, review `pipal-root plan --exit-code --json` in the authorized root session. Check the complete report and pending scope. Once authorized, use `pipal-root apply --yes --expect-plan ID` with that report's 64 lowercase hexadecimal `plan_id`. A mismatch exits 1 before the command log or resource changes. Inspect again and compare the difference. Never retry by dropping the guard.
+
+The ID covers the running binary, parsed configuration, machine name and system ID on bound builds, and the ordered pending IDs, descriptions and replacement decisions. Other rows can change. The ID grants no access, has no expiry and cannot detect changes hidden behind the same description, such as a new package in a repository. Verify the target independently. Root still checks each resource before changing it.
 
 `apply` checks, in order: the platform and systemd (exit 3), root (1), that it runs from an installed executable in root-owned directories (1), that the configuration is readable (2), root-owned along its path (1) and valid (2). It then takes the lock (exit 4 when held), prints the plan and asks for confirmation when anything is pending.
 

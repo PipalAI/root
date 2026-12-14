@@ -44,7 +44,7 @@ func apply(t *testing.T, f *systemtest.Fake, cs []resources.Component) (changes 
 	t.Helper()
 	f.Calls = nil
 	var out bytes.Buffer
-	if err := engine.Apply(t.Context(), f, cs, output.New(f, &out, &out, true), func() error { return nil }); err != nil {
+	if err := engine.Apply(t.Context(), f, cs, output.New(f, &out, &out, true), func([]engine.PendingRow) error { return nil }); err != nil {
 		t.Fatal(err, out.String())
 	}
 	for _, c := range f.Mutations() {

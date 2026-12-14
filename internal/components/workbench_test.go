@@ -253,7 +253,7 @@ func TestWorkbenchPlansForBashrcAppearingDuringConfirmation(t *testing.T) {
 	f := systemtest.Workbench()
 	cs := []resources.Component{{Name: "workbench", Resources: []resources.Resource{bashrcItem}}}
 	var plan bytes.Buffer
-	err := engine.Apply(t.Context(), f, cs, output.New(f, &plan, &plan, true), func() error {
+	err := engine.Apply(t.Context(), f, cs, output.New(f, &plan, &plan, true), func([]engine.PendingRow) error {
 		const want = "Create ~/.bashrc with the PATH block. If a suitable file appears first, " +
 			"prepend the block and set its mode to 0600."
 		if !strings.Contains(plan.String(), want) {

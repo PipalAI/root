@@ -24,7 +24,7 @@ func TestApplyContinuesPastForeignFD(t *testing.T) {
 		resources.Symlink{Path: paths.FDLink, Target: paths.FDFind}, resources.Packages{Names: []string{"make"}},
 	}}
 	var out bytes.Buffer
-	err := engine.Apply(context.Background(), f, []resources.Component{component}, output.New(f, &out, &out, true), func() error { return nil })
+	err := engine.Apply(context.Background(), f, []resources.Component{component}, output.New(f, &out, &out, true), func([]engine.PendingRow) error { return nil })
 	if err != nil || !strings.Contains(out.String(), "present  core/symlink:") ||
 		!strings.Contains(out.String(), "Applying core/apt-packages:tools") || f.Nodes[paths.FDLink].Data != "existing fd" {
 		t.Fatal("apply should preserve foreign fd and continue installing missing packages", err)

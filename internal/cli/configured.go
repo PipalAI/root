@@ -22,7 +22,8 @@ func runConfiguredCommand(
 	extra []func(config.Config) resources.Component, declared map[string]*resources.Script, report *jsonReport,
 ) (int, error) {
 	facts := system.NewReadOnly(s)
-	cfg, trusted, err := loadConfig(facts, o, len(declared) != 0)
+	review := o.command == "plan" && o.json && facts.Euid() == 0
+	cfg, trusted, err := loadConfig(facts, o, len(declared) != 0 || review)
 	if err != nil {
 		return 0, err
 	}
@@ -53,7 +54,7 @@ func runConfiguredCommand(
 			_, err := engine.Inspect(facts, only, w)
 			return 0, err
 		}
-		return 0, engine.Apply(ctx, s, only, w, revalidate)
+		return 0, engine.Apply(ctx, s, only, w, func([]engine.PendingRow) error { return revalidate() })
 	}
 	selected, err := compose(ctx, cfg, extra, o)
 	if err != nil {
@@ -69,11 +70,20 @@ func runConfiguredCommand(
 	case "run":
 		return 0, engine.Run(ctx, s, selected.scripts[o.operand], w, revalidate)
 	case "apply":
-		authorize := func() error {
-			if err := confirm(ctx, facts, streams.In, streams.Out, w, o.yes); err != nil {
+		authorize := func(pending []engine.PendingRow) error {
+			if o.expectPlan != "" {
+				id, err := planID(s, o.machine, cfg, pending)
+				if err != nil {
+					return err
+				}
+				if id != o.expectPlan {
+					return errors.New("plan changed. Review plan --json again before applying")
+				}
+			}
+			if err := confirm(ctx, facts, streams.In, streams.Out, w, o.yes || len(pending) == 0); err != nil {
 				return err
 			}
-			return o.machine.check(facts)
+			return revalidate()
 		}
 		if err := engine.Apply(ctx, s, selected.components, w, authorize); err != nil {
 			return 0, err
@@ -89,6 +99,9 @@ func runConfiguredCommand(
 		var pending []engine.PendingRow
 		if report != nil {
 			pending, err = engine.InspectRows(facts, selected.components, nil, report.row)
+			if err == nil && review && trusted && len(pending) > 0 {
+				report.PlanID, err = planID(s, o.machine, cfg, pending)
+			}
 		} else {
 			pending, err = engine.Inspect(facts, selected.components, w)
 		}

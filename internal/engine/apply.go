@@ -19,7 +19,7 @@ import (
 // The caller must first validate the platform, executable and configuration.
 func Apply(
 	ctx context.Context, s system.System, components []resources.Component,
-	w output.Writer, confirm func() error,
+	w output.Writer, confirm func([]PendingRow) error,
 ) (err error) {
 	lock, err := acquireLock(s)
 	if err != nil {
@@ -28,8 +28,8 @@ func Apply(
 	defer func() { err = errors.Join(err, lock.Close()) }()
 
 	pending, err := Inspect(system.NewReadOnly(s), components, w)
-	if err == nil && len(pending) > 0 {
-		err = confirm()
+	if err == nil {
+		err = confirm(pending)
 	}
 	if err := errors.Join(err, ctx.Err()); err != nil {
 		return err
@@ -73,7 +73,7 @@ func applyPending(
 			continue
 		}
 		host := s
-		if r.createOnly {
+		if r.CreateOnly {
 			if !result.CreateOnly {
 				return fmt.Errorf("%s: %w", r.ID(), resources.ErrCreationConflict)
 			}

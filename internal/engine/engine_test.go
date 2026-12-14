@@ -34,7 +34,7 @@ func TestApplyFailureAndRetryFromLiveState(t *testing.T) {
 	group := []resources.Component{{Name: "fixture", Resources: []resources.Resource{a, b, c}}}
 	var out bytes.Buffer
 	w := output.New(s, &out, &out, true)
-	yes := func() error { return nil }
+	yes := func([]engine.PendingRow) error { return nil }
 	s.Errors["WriteFileAtomic "+b.Path] = fs.ErrPermission
 	err := engine.Apply(t.Context(), s, group, w, yes)
 	if err == nil || !strings.Contains(err.Error(), b.ID()) || s.Nodes[a.Path] == nil || s.Nodes[b.Path] != nil || s.Nodes[c.Path] != nil {
@@ -74,7 +74,7 @@ func TestApplyRechecksApprovedItemsAndStopsOnInspectionFailure(t *testing.T) {
 	var out bytes.Buffer
 	w := output.New(s, &out, &out, true)
 	called := false
-	confirm := func() error { called = true; return nil }
+	confirm := func([]engine.PendingRow) error { called = true; return nil }
 	if err := engine.Apply(t.Context(), s, group, w, confirm); err != nil || !called {
 		t.Fatal(err)
 	}

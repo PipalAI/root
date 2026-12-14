@@ -36,9 +36,9 @@ On older builds without JSON use the same reports without `--json`. If `operatio
 
 ## Act only on a scoped request
 
-Inspection grants no permission to change anything. Use an authorized administration session for the exact change requested. Never grant privileges or switch logins. If the session cannot do the work, give the owner the exact command and explain its effect.
+Do the terminal work and verify it. A question authorizes inspection only. Act on the exact change requested in an authorized administration session. Ask in chat only for a missing decision or personal access. Never grant privileges or switch logins. If blocked, finish available checks and give the owner a short request for an agent with the right access, including the target, scope and remaining checks.
 
-- **Setup.** Review the full plan as root, including access changes, file replacements and service effects. Use `"$r" apply` only for the reviewed scope. Stop on unrelated work or a changed plan. Keep an existing login open during access changes and test a fresh login. Repeat plan and status.
+- **Setup.** Review the full root plan, including access changes, replacements and service effects. Stop on unrelated work. For an approved noninteractive apply, use `"$r" apply --yes --expect-plan ID` with the original `plan_id` from `plan --exit-code --json`. Skip a clean plan. If the ID is missing or refused, inspect again and explain the difference. Never drop the guard. Keep a login open during access changes and test a fresh login. Repeat plan and status.
 - **Upgrade.** After preview and authorization use `"$r" upgrade codex --latest --yes` as root. Repeat the preview and verify `codex --version` as the developer. The syntax also accepts `gh`, `mise`, `tree-sitter` and `herdr-core`. Omitting `--latest` targets the compiled pin.
 - **Operation.** `"$r" run COMPONENT/NAME` runs immediately as declared. Dispatch requires root and records an attempt even for a read-only developer action. Protect raw child streams. Check the exit, verify the intended outcome and recheck status. Exit 4 can indicate lock contention. Never remove the lock or blindly retry a failed operation.
 

@@ -303,7 +303,7 @@ func TestRunLockAndIncompleteAttempt(t *testing.T) {
 			t.Fatal(live.String(), err, f.Mutations())
 		}
 		w := output.New(f, io.Discard, io.Discard, true)
-		if err := engine.Apply(ctx, f, nil, w, func() error { return nil }); apperr.Code(err) != 4 {
+		if err := engine.Apply(ctx, f, nil, w, func([]engine.PendingRow) error { return nil }); apperr.Code(err) != 4 {
 			t.Fatal(err)
 		}
 		f.Errors["WriteFileAtomic "+recordPath] = fs.ErrPermission

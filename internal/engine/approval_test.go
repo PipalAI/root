@@ -60,7 +60,7 @@ func TestCompactProgressWriteStopsNextChange(t *testing.T) {
 	out := &progressWriter{onApply: func() {}, failDot: true}
 	w := output.New(s, out, out, true)
 	w.Compact = true
-	err := engine.Apply(t.Context(), s, group, w, func() error { return nil })
+	err := engine.Apply(t.Context(), s, group, w, func([]engine.PendingRow) error { return nil })
 	if !errors.Is(err, io.ErrClosedPipe) || !strings.HasSuffix(out.String(), "Applying example .\n") ||
 		s.Nodes[first] == nil || s.Nodes[next] != nil {
 		t.Fatal(err, out.String(), s.Mutations())
@@ -74,7 +74,7 @@ func TestApplyStopsWhenCancelledBeforePublication(t *testing.T) {
 	file := root.OwnedFile("/etc/example/settings", "new", 0644)
 	group := []root.Component{{Name: "example", Resources: []root.Resource{file}}}
 	out := &progressWriter{onApply: cancel}
-	err := engine.Apply(ctx, s, group, output.New(s, out, out, true), func() error { return nil })
+	err := engine.Apply(ctx, s, group, output.New(s, out, out, true), func([]engine.PendingRow) error { return nil })
 	if !errors.Is(err, context.Canceled) || s.Nodes["/etc/example"] != nil {
 		t.Fatalf("expected cancellation before creating the file's parents, got %v and %v", err, s.Mutations())
 	}
@@ -101,7 +101,7 @@ func checkCreationCollision(t *testing.T, r root.Resource, path string) {
 			group := []root.Component{{Name: "example", Resources: []root.Resource{r}}}
 			w := output.New(s, out, out, true)
 			w.Compact = tc.compact
-			err := engine.Apply(t.Context(), s, group, w, func() error {
+			err := engine.Apply(t.Context(), s, group, w, func([]engine.PendingRow) error {
 				want := "Create " + path + " (root:root "
 				if _, script := r.(*root.Script); script && tc.compact && stage == "confirmation" {
 					want = "Install operation (root)"
@@ -143,7 +143,7 @@ func TestApplyInspectsGuardAndOwnedFileOncePerPass(t *testing.T) {
 	}
 	out := &progressWriter{onApply: func() { check(2, path, path) }}
 	group := []root.Component{{Name: "example", Resources: []root.Resource{file}}}
-	err := engine.Apply(t.Context(), s, group, output.New(s, out, out, true), func() error {
+	err := engine.Apply(t.Context(), s, group, output.New(s, out, out, true), func([]engine.PendingRow) error {
 		check(1, path)
 		return nil
 	})

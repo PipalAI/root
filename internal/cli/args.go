@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ type options struct {
 	command      string
 	operand      string
 	config       string
+	expectPlan   string
 	developer    string
 	help         bool
 	noColor      bool
@@ -38,6 +40,8 @@ func usage(message string) error {
 	return apperr.New(apperr.Invalid, message)
 }
 
+var planDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 func parse(args []string) (options, error) {
 	var o options
 	for len(args) > 0 {
@@ -50,16 +54,22 @@ func parse(args []string) (options, error) {
 			continue
 		}
 		key, value, assigned := strings.Cut(arg, "=")
-		if key == "--developer" || key == "--config" {
+		if key == "--developer" || key == "--config" || key == "--expect-plan" {
 			if !assigned && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 				value, args = args[0], args[1:]
 			}
 			if value == "" {
 				return o, usage(key + " requires a value.")
 			}
-			if key == "--developer" {
+			switch key {
+			case "--expect-plan":
+				if o.expectPlan != "" || !planDigest.MatchString(value) {
+					return o, usage("--expect-plan requires one plan ID from plan --json.")
+				}
+				o.expectPlan = value
+			case "--developer":
 				o.developer = value
-			} else {
+			default:
 				o.config = value
 			}
 			continue
@@ -125,6 +135,8 @@ func (o options) validate() error {
 		return usage("--print and --developer belong to init.")
 	case o.yes && o.command != "apply" && o.command != "upgrade":
 		return usage("--yes belongs to apply and upgrade.")
+	case o.expectPlan != "" && (o.command != "apply" || !o.yes):
+		return usage("--expect-plan requires apply --yes.")
 	case o.exitCode && o.command != "plan" && o.command != "status":
 		return usage("--exit-code belongs to plan and status.")
 	case o.json && !slices.Contains([]string{"doctor", "plan", "status", "operations"}, o.command):
@@ -146,8 +158,9 @@ var commandHelp = map[string]string{
 	"plan": " [--config PATH] [--exit-code] [--compact | --json]\n\n" +
 		"Inspect configured resources. With --exit-code, pending changes return 10.\n" +
 		"Use --compact to hide present resources.",
-	"apply": " [--config PATH] [--yes] [--compact]\n\n" +
+	"apply": " [--config PATH] [--yes [--expect-plan ID]] [--compact]\n\n" +
 		"Review and apply the plan as root. Use --yes for a noninteractive run.\n" +
+		"Use --expect-plan with the ID from a reviewed root plan --json to refuse changed work.\n" +
 		"Use --compact to hide present resources and group progress by component.",
 	"upgrade": " TOOL [--latest] [--config PATH] [--yes]\n\n" +
 		"Preview the compiled pin or use --latest to look up the publisher's stable release.\n" +

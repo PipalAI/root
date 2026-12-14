@@ -3,14 +3,39 @@ package cli
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 
+	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/engine"
 	"github.com/PipalAI/root/internal/output"
 	"github.com/PipalAI/root/internal/paths"
 	"github.com/PipalAI/root/internal/system"
 )
+
+// The ID binds a review to the pending changes, independent of terminal formatting.
+func planID(s system.System, m *machine, cfg config.Config, pending []engine.PendingRow) (string, error) {
+	image, ok := s.(interface{ ExecutableSHA256() ([]byte, error) })
+	if !ok {
+		return "", system.ErrUnsupported
+	}
+	sum, err := image.ExecutableSHA256()
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%x %#v\n", sum, cfg)
+	if m != nil {
+		fmt.Fprintf(h, "%q %q\n", m.name, m.id)
+	}
+	for _, row := range pending {
+		fmt.Fprintf(h, "%q %t %t %q\n", row.ID(), row.CreateOnly, row.Replaces, row.Message)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
 
 func confirm(
 	ctx context.Context, s system.Facts, in io.Reader, out io.Writer, w output.Writer, yes bool,
