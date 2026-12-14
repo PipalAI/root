@@ -2,9 +2,15 @@
 
 Pipal Root is a small, open-source tool that turns a fresh Ubuntu server into one person's always-on development machine and checks its health on demand. Think "Omarchy for servers": opinionated defaults, a pleasant terminal experience, and the machine stays yours. A local machine is a client; the server owns the working environment. Root works independently of Pipal and other personal applications.
 
-## Read first
+## Start with the task
 
-For questions about operating an installed server, use the [pipal-root skill](.agents/skills/pipal-root/SKILL.md). Inspect with the installed binary. A custom build may have its own operator skill and named operations. The development restrictions below still apply when working in this checkout.
+Use only read-only product commands on the development host and real servers while working in this checkout. The same rule covers examples, even when their instructions describe changes an owner can authorize from a separate private repository.
+
+- **Inspect an installed machine.** Use its operator instructions or the [pipal-root skill](.agents/skills/pipal-root/SKILL.md). Identify the target and login, then check the installed binary's `version`. Use only the relevant read-only reports. Discover with `operations` or `run --help`. Even an operation described as read-only records an attempt when run.
+- **Manage your own machines.** Start with the [private repository example](examples/personal/README.md). Keep machine choices, addresses and access instructions in the owner's separate repository.
+- **Change Root itself.** Read the engineering guides below. For a routine server question consult just the operator instructions and any relevant [CLI](docs/cli.md) or [operations](docs/operations.md) section.
+
+## Engineering guides
 
 1. [docs/architecture.md](docs/architecture.md): the engineering contract. Principles, layout, the system boundary, the privilege model, resources and apply.
 2. [docs/cli.md](docs/cli.md): commands, options, exit codes, output and configuration.
@@ -23,7 +29,7 @@ For questions about operating an installed server, use the [pipal-root skill](.a
 - **Only `internal/system` touches the operating system.** `TestOnlySystemAccessesHost` checks the module-root Go files, `cmd/`, `internal/`, `recipes/` and `testsupport/`. The release builder in `packaging/` is outside the product binary and the scan. Outside the `internal/system` package, the scan bans imports of `os/exec`, `os/user`, `syscall`, `net` and all `net/` packages except `net/netip` and `net/url`. It also bans `filepath.Walk`, `WalkDir`, `Glob`, `EvalSymlinks` and `Abs`. The only allowed `os` members are `Args`, `Stdin`, `Stdout`, `Stderr` and `Exit`, and only in the module-root package, `internal/cli` and `cmd/`. Pass commands as argument vectors without shell parsing. A declared script runs from its installed file.
 - **Recipes are optional.** The stock binary must have no direct or indirect dependency on `recipes/`. Recipe Go files may import only the standard library and Root's public package. Tests may also import `testsupport`. Check script catalogs in both factory passes. Run `bash recipes/usermanager/scripts_test.sh` and ShellCheck the shell scripts, including extensionless bodies and probes.
 - **The code must build and its unit tests must pass on macOS and Linux.** Linux-only code sits behind build tags. `go vet` must also pass with `GOOS=linux`.
-- **Read-only commands stay read-only.** `version`, `init --print`, `doctor`, `plan` and `status` must not change the host, and tests must prove it. In a custom build, the author must keep script checks observational.
+- **Read-only commands stay read-only.** `version`, `init --print`, `operations`, `doctor`, `plan` and `status` must not change the host, and tests must prove it. In a custom build, the author must keep script checks observational.
 - **Never run a mutating product command on the local development machine or on a real server.** Provisioning unit tests use the fake system. Run integration scenarios only in disposable guests created for the test and deleted afterwards. The local runner checks both the `pipal-root-it-` prefix and that it created the guest. Do not install tools globally; Go is already installed.
 - **Do not invent facts.** Verify package names, upstream URLs, versions and checksums against the real thing. If you could not verify something, say so.
 - **Keep tests, docs and code in step.** A command is documented as available only when a test proves it. Mark everything else as planned. The dated records in `docs/results/` are history. Do not rewrite them.

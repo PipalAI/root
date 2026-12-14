@@ -32,6 +32,21 @@ workbench
 
 That is a first plan, shortened. Root is pre-release: there is nothing to download yet, and you build it from a checkout. [Status](#status)
 
+## Ask an agent
+
+Point Codex or Claude Code at this checkout and name the machine. The [operator skill](.agents/skills/pipal-root/SKILL.md) works with the installed binary in an authorized session. Use `$pipal-root` in Codex or `/pipal-root` in Claude Code. [Use the skill from other projects](docs/workbench.md#publication-and-setup)
+
+| Ask | What the agent checks |
+| --- | --- |
+| “Is this machine healthy?” | `doctor --json` for host health and `status --exit-code --json` for drift, live checks and failed attempts |
+| “What would apply change?” | `plan --exit-code --json` for pending work, replacements and access changes |
+| “What can this build run?” | `operations --json` for compiled operations. The stock list is empty |
+| “Is a newer Codex available?” | `upgrade codex --latest` for a preview |
+
+The public checkout keeps live inspections read-only. The developer can inspect and preview. Use your own operator instructions and an authorized administration session for explicitly requested changes. Even a named operation that only prints a report records an attempt.
+
+For your own machines, [copy the private repository starter](examples/personal/README.md). It gives the agent a short guide, one entry point per machine and tests you can run before connecting to a server.
+
 ## Opinions
 
 Root is opinionated on purpose. It does not try to fit every server. It tries to be one good answer for a personal one.
@@ -71,7 +86,7 @@ Pipal Root is pre-release (`0.1.0-dev`). Until the first public release, build t
 
 Core and Workbench have passed in disposable local guests on amd64 and arm64. On one amd64 provider server every built-in has run, and the SSH, firewall and tuning switches held through a reboot. A second provider, vendor sign-ins and an upgrade between releases are not proven yet. [What is proven](docs/results/README.md)
 
-The supported platform is Ubuntu Server 26.04 LTS on amd64. Installation and commands that write to the host require systemd as PID 1. Arm64 is experimental. Pass `--allow-experimental-platform` to the installer and each platform-gated command on arm64. The platform gate exits 3 on unsupported hosts. Help, `version` and `init --print` work without that gate.
+The supported platform is Ubuntu Server 26.04 LTS on amd64. Installation and commands that write to the host require systemd as PID 1. Arm64 is experimental. Pass `--allow-experimental-platform` to the installer and each platform-gated command on arm64. The platform gate exits 3 on unsupported hosts. Help, `version`, `operations` and `init --print` work without that gate.
 
 ## Quick start
 
@@ -134,17 +149,13 @@ dockerd-rootless-setuptool.sh install   # only when rootless Docker is enabled
 
 [What to expect on first login](docs/operations.md#first-login-as-the-developer)
 
-## Ask an agent
-
-In this checkout, ask Codex with `$pipal-root` or Claude Code with `/pipal-root`. Try “What would change if I applied the current configuration?” or “Check for a Codex update without installing it.” The [skill](.agents/skills/pipal-root/SKILL.md) uses the installed CLI. The developer can inspect and preview. Changes require an authorized administration session. [Use the skill from other projects](docs/workbench.md#publication-and-setup)
-
 ## Upgrade a Workbench tool
 
 Preview the latest stable Codex release with `pipal-root upgrade codex --latest`. Run `pipal-root upgrade codex --latest --yes` as root to verify and switch the launcher without rebuilding Root. The previous release stays available. Omit `--latest` to target the compiled pin. Ordinary apply leaves existing launchers in place. [Supported tools and checks](docs/cli.md#upgrade)
 
 ## Make it yours
 
-The built-ins are fixed. Root loads no runtime plugins, and the configuration runs no scripts or hooks. To add your own packages, files, services and scripts, write a small Go module that imports Root and compile your own binary. It runs the built-ins first, then your components, through the same plan, apply and status. Your scripts are compiled into the binary, installed as root-owned files and run as fixed commands. Use `run --help` on your binary to discover its operations. `status` reports the checks you declare and the latest attempt for each named operation. [Build on Root](docs/build-on-root.md) · [Example](examples/webapp)
+The built-ins are fixed. Root loads no runtime plugins, and the configuration runs no scripts or hooks. To add your own packages, files, services and scripts, write a small Go module that imports Root and compile your own binary. It runs the built-ins first, then your components, through the same plan, apply and status. Your scripts are compiled into the binary, installed as root-owned files and run as fixed commands. Use `operations` to list the compiled operations and `operations COMPONENT/NAME` for details. `status` reports the checks you declare and the latest attempt for each named operation. [Build on Root](docs/build-on-root.md) · [Recipes](docs/recipes.md) · [Webapp](examples/webapp) · [Discourse](examples/discourse)
 
 Custom builds default to `pipal-root`. If the stock launcher is already installed, [choose another command name at build time](docs/build-on-root.md#choose-the-command-name) and leave the launcher in place. Both builds share the same configuration and state.
 
