@@ -27,7 +27,7 @@ Each group runs in its own new OrbStack guest, deleted afterwards. [Runner, isol
 | | 03 first apply | New account with only plain keys, core packages, nothing removed, sources unchanged |
 | | 04 workbench | Tool layout and ownership, starter tree identity, home seeds |
 | | 05 PATH | PATH block with mode `0600`, a second SSH login, sudo denied |
-| | 06 repeat | Repeat apply preserves the compared state. The snapshot excludes the command log directory. A removed key file stays absent |
+| | 06 repeat | Repeat apply preserves existing logs and adds only the reported log. A removed key file stays absent |
 | `existing` | 07 preserve | An existing account, groups, keys, editor directory and foreign launchers survive |
 | | 08 developer writes | Home writes work without root's override rights; a linked `.bashrc` gets guidance |
 | `refusals` | 09 lock and conflict | A held lock exits 4; a missing account with creation off exits 1 |
@@ -39,13 +39,13 @@ Local guests have limits. OrbStack guests share the host kernel; they are not fu
 
 `go run ./packaging/build-release.go -out dist` builds static linux/amd64 and linux/arm64 binaries with `CGO_ENABLED=0`, `-trimpath`, no VCS stamp and an empty build ID. It builds each target twice and stops if the archives differ. Each `pipal-root-<version>-linux-<arch>.tar.gz` holds one directory with `LICENSE`, `THIRD-PARTY-NOTICES.md`, `VERSION`, `bin/pipal-root` and `install.sh`, owned by UID 0 with fixed modes. File times come from `SOURCE_DATE_EPOCH`, or 0. The builder publishes both archives and `SHA256SUMS` before printing the checksums to stdout. If that write fails, the command reports the error and the published files stay in place.
 
-Verify an archive against a SHA-256 you trust, such as your own rebuild of the same source with the same Go version and `SOURCE_DATE_EPOCH`. `tests/integration/check-release.py` also checks the layout, modes, static ELF, installer bytes and notices. Signing and a public install command are planned for the first release.
+Verify an archive against a SHA-256 you trust, such as your own rebuild of the same source with the same Go version and `SOURCE_DATE_EPOCH`. `tests/integration/check-release.py` also checks the layout, modes, static ELF, installer bytes, license and notices. Signing and a public install command are planned for the first release.
 
 ## Continuous integration
 
 The unit job also runs the CLI tests with the command name `ops-root`. The example job checks the webapp lifecycle and the built executable's help with the default `pipal-root` and the override `webapp-root`. [Build commands](build-on-root.md#choose-the-command-name)
 
-CI checks `gofmt`, runs `go vet` for the host and for linux/amd64 and linux/arm64, runs `go test ./...` on Ubuntu and macOS, builds static Linux binaries for both architectures, vets, tests and builds `examples/webapp`, and runs ShellCheck 0.12.0 on tracked shell scripts. The workflow verifies the ShellCheck archive against a pinned SHA-256 before extraction. Use the same version locally to match CI on commands quoted for execution inside a guest. CI does not run integration tests, the release builder or a size count.
+CI checks `gofmt`, runs `go vet` for the host and for linux/amd64 and linux/arm64, runs `go test ./...` on Ubuntu and macOS, builds static Linux binaries for both architectures, vets, tests and builds `examples/webapp` and `examples/discourse`, runs the three Bash recipe fixtures on Linux, and runs ShellCheck 0.12.0 on tracked shell scripts. The workflow verifies the ShellCheck archive against a pinned SHA-256 before extraction. Use the same version locally to match CI on commands quoted for execution inside a guest. Run `bash tests/check.sh` locally for the personal starter, GitHub App script tests on Linux and the SVG comparison. The workflow omits those checks, integration tests, the release builder and the size count.
 
 Use the following command for the raw physical count, including new untracked Go files. It includes `root.go` and the release builder, and filters out Go tests, the examples module and the named test-helper directories. Report the raw count and identify each subtraction for the comparable product count. [Counting rule](../CONTRIBUTING.md#run-the-checks)
 

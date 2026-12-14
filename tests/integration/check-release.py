@@ -37,6 +37,7 @@ def check(archive, notice, installer, arch, expected):
         require(read("install.sh") == installer.read_bytes(), "Installer differs from the reviewed source.")
         notices = read("THIRD-PARTY-NOTICES.md")
         require(notices == notice.read_bytes(), "Release notice differs from the reviewed source.")
+        require(read("LICENSE") == notice.with_name("LICENSE").read_bytes(), "License differs from the reviewed source.")
         for term in (b"lazyvim/starter", b"803bc181d7c0d6d5eeba9274d9be49b287294d99",
                      b"apache license", b"end of terms and conditions"):
             require(term in notices.lower(), "Release notice lacks starter attribution or Apache license text.")

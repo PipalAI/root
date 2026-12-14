@@ -10,9 +10,14 @@ usage() {
 arch=amd64 dist='' expected='' selected=all opt_in=false dry=false
 while (($#)); do
     case $1 in
-        --arch) arch=${2:?}; shift ;;
-        --release-dir) dist=${2:?}; shift ;;
-        --expect-binary-sha256) expected=${2:?}; shift ;;
+        --arch|--release-dir|--expect-binary-sha256)
+            [[ -n ${2:-} ]] || { usage >&2; exit 2; }
+            case $1 in
+                --arch) arch=$2 ;;
+                --release-dir) dist=$2 ;;
+                --expect-binary-sha256) expected=$2 ;;
+            esac
+            shift ;;
         --allow-experimental-platform) opt_in=true ;;
         --dry-run) dry=true ;;
         --help|-h) usage; exit 0 ;;

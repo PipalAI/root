@@ -36,6 +36,6 @@ call 0 root apply --yes
 record >"$work/after-preserve"
 cmp -s "$work/preserved" "$work/after-preserve"
 [[ -d /home/dev/projects && -z $(as_dev ls -A /home/dev/.config/nvim) ]]
-for path in /usr/local/bin/codex /opt/pipal-root/codex-0.175.0 /home/dev/.codex/AGENTS.md; do
+for path in /usr/local/bin/codex /opt/pipal-root/codex-* /home/dev/.codex/AGENTS.md; do
     [[ ! -e $path && ! -L $path ]]
 done

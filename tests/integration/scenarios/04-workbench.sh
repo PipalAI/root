@@ -2,12 +2,13 @@
 # shellcheck source=tests/integration/guest/common.sh
 source "$(dirname -- "$0")/../guest/common.sh"
 
-for pkg in git curl ca-certificates jq unzip ripgrep fd-find fzf neovim gcc g++ make; do
-    [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg") == installed ]]
-done
-[[ -L /usr/local/bin/fd && $(readlink /usr/local/bin/fd) == /usr/bin/fdfind ]]
 dpkg-query -W -f='${binary:Package}\t${db:Status-Status}\n' | awk '$2 == "installed" {print $1}' | sort >"$work/installed-after"
-[[ -z $(comm -23 "$work/installed-before" "$work/installed-after") ]]
+for pkg in git curl ca-certificates jq unzip ripgrep fd-find fzf neovim gcc g++ make; do
+    grep -Fxq -e "$pkg" -e "$pkg:$PIPAL_IT_ARCH" "$work/installed-after"
+done
+comm -23 "$work/installed-before" "$work/installed-after" >"$work/removed"
+[[ ! -s $work/removed ]]
+[[ -L /usr/local/bin/fd && $(readlink /usr/local/bin/fd) == /usr/bin/fdfind ]]
 while read -r launcher folder; do
     link=/usr/local/bin/$launcher
     dir=/opt/pipal-root/$folder

@@ -43,7 +43,10 @@ for arch in amd64 arm64; do
     "${check[@]}" "$archive" THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" "$sha"
     python3 -IB -c 'import os,sys,tarfile; t=tarfile.open(sys.argv[1]); assert {m.mtime for m in t}=={int(os.environ["SOURCE_DATE_EPOCH"])}' "$archive"
     reject 'Release notice differs' "$work/wrong" packaging/install.sh "$arch" "$sha"
+    cp "$work/wrong" LICENSE
+    reject 'License differs' THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" "$sha"
+    cp "$repo/LICENSE" LICENSE
     reject 'Installer differs' THIRD-PARTY-NOTICES.md "$work/wrong" "$arch" "$sha"
     reject 'Release payload differs' THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" bad
 done
-printf 'Repeat builds, notices, installers and payload digests passed for both targets.\n'
+printf 'Repeat builds, licenses, notices, installers and payload digests passed for both targets.\n'

@@ -13,6 +13,7 @@ with open(sys.argv[1], "rb") as f:
     c = tomllib.load(f)
 assert type(c["schema_version"]) is int and c["schema_version"] == 1
 assert c["machine"]["developer"] == "dev" and c["machine"]["create_developer"] is True
+assert all(type(value) is bool for section in ("shell", "agents", "baseline", "docker") for value in c[section].values())
 assert c["shell"] == {"path_block": True} and c["agents"] == {"codex": True}
 assert c["baseline"] == {"ssh": True, "firewall": True, "tuning": True, "tailscale": False} and c["docker"] == {"rootless": True}
 PY

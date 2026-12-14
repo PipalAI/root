@@ -6,8 +6,8 @@ if [[ $(uname -s) != Linux || ! -f /etc/pipal-root-it-machine || -L /etc/pipal-r
 fi
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 if [[ ! $(cat /etc/pipal-root-it-machine) =~ ^pipal-root-it-[a-z0-9][a-z0-9-]*$ ||
-    $(stat -c %u /etc/pipal-root-it-machine) != 0 ||
-    -n $(find /etc/pipal-root-it-machine -maxdepth 0 -perm /022 -print) ]]; then
+    $(stat -c %u /etc/pipal-root-it-machine) != 0 ]] ||
+    ! marker_mode=$(stat -c %a /etc/pipal-root-it-machine) || (( 8#$marker_mode & 022 )); then
     echo "The guest sentinel has an invalid name, owner or write permissions." >&2
     exit 1
 fi

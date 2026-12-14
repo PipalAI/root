@@ -6,8 +6,7 @@ grep -Fxq 'tuning = false' "$config"
 before=$(snapshot --repeat)
 call 0 root plan --exit-code
 call 0 root status --exit-code
-call 0 root apply --yes
-[[ $(snapshot --repeat) == "$before" ]]
+repeat_apply "$before"
 # The developer withdrew the only seeded file. Root still has an eligible public key.
 as_dev rm -- /home/dev/.ssh/authorized_keys
 call 0 root apply --yes

@@ -27,15 +27,20 @@ done
 chmod 0600 /root/.ssh/authorized_keys
 # Keep a private search pattern for both key blobs. Print only the assertion result.
 awk '{print $2}' "$keys/plain.pub" "$keys/restricted.pub" >"$work/key-blobs"
+check_keys_absent() {
+    local rc=0
+    grep -Fqf "$work/key-blobs" "$@" || rc=$?
+    [[ $rc == 1 ]] || { echo 'Could not confirm fixture keys were absent from output and logs.' >&2; exit 1; }
+}
 call 0 root plan
-if grep -Fqf "$work/key-blobs" "$out"; then echo 'Plan exposed a fixture key.' >&2; exit 1; fi
+check_keys_absent "$out"
 dpkg-query -W -f='${binary:Package}\t${db:Status-Status}\n' | awk '$2 == "installed" {print $1}' | sort >"$work/installed-before"
 sources() { find /etc/apt \( -path /etc/apt/sources.list -o -path '/etc/apt/sources.list.d/*' \) -type f -print0 | sort -z | xargs -0 -r sha256sum; }
 sources >"$work/sources-before"
 call 0 root apply --yes
 sources >"$work/sources-after"
 cmp -s "$work/sources-before" "$work/sources-after"
-[[ $(id -u dev) -ge 1000 && " $(id -nG dev) " != *' sudo '* ]]
+[[ $(id -u dev) -ge 1000 && $(id -nG dev) == dev ]]
 keyfile=/home/dev/.ssh/authorized_keys
 [[ -f $keyfile && ! -L $keyfile && $(stat -c '%u:%g:%a' "$keyfile") == "$(id -u dev):$(id -g dev):600" ]]
 # Field expressions are passed to awk inside the guest.
@@ -46,5 +51,5 @@ cmp -s "$work/eligible" "$work/seeded"
 shopt -s nullglob
 logs=(/var/lib/pipal-root/logs/*)
 ((${#logs[@]} > 0))
-if grep -Fqf "$work/key-blobs" "$out" "${logs[@]}"; then echo 'Apply output or log exposed a fixture key.' >&2; exit 1; fi
+check_keys_absent "$out" "${logs[@]}"
 python3 -IB "$guest/check-commands.py" "$work/installed-before"

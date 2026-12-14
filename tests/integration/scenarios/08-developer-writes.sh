@@ -39,8 +39,7 @@ for cmd in plan status; do
     grep -Fq '# >>> pipal-root PATH >>>' "$out"
     grep -Fq '# <<< pipal-root PATH <<<' "$out"
 done
-call 0 root apply --yes
-[[ $(snapshot --repeat) == "$before" ]]
+repeat_apply "$before"
 # A writable-to-root-only destination distinguishes an actual developer write from a final chown.
 as_dev mv /home/dev/.config/mise/config.toml /home/dev/.config/mise/fixture-seeded
 chown root:root /home/dev/.config/mise

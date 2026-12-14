@@ -30,4 +30,14 @@ call() {
         return 1
     }
 }
-snapshot() { bash "$guest/snapshot.sh" "${1:-}"; }
+snapshot() {
+    local digest
+    # The final hash can still be printed when an earlier pipeline stage fails.
+    digest=$(bash "$guest/snapshot.sh" "$@") && printf '%s\n' "$digest"
+}
+repeat_apply() {
+    local log
+    call 0 root apply --yes
+    log=$(sed -n 's/^Command log: //p' "$out")
+    [[ $(snapshot --repeat "$log") == "$1" ]]
+}
