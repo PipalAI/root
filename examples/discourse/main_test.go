@@ -148,7 +148,10 @@ func exercise(t *testing.T, cfg, dev string) {
 
 	run(t, f, 0, "run", update)
 	checkScripts(t, f, dev, update)
-	if out := run(t, f, 0, "status", "--exit-code"); !strings.Contains(out, "exit=0") {
+	out = run(t, f, 0, "status", "--exit-code")
+	_, history, found := strings.Cut(out, "  "+update+"  ")
+	row, _, _ := strings.Cut(history, "\n")
+	if !found || !strings.Contains(row, " exit=0") {
 		t.Fatal(out)
 	}
 	f.UID = f.Accounts[dev].UID

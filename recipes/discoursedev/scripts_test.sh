@@ -166,7 +166,7 @@ mkdir -p "${other%/*}"
 cp "$target" "$other"
 
 snapshot() {
-    (cd "$home" && find . -printf '%p %y %l %m %U %G %s %T@ %n\n' && find . -type f -exec sha256sum {} +)
+    (cd "$home" && find . -printf '%p %y %l %m %U %G %s %T@ %C@ %i %n\n' -type f -exec sha256sum {} +)
 }
 
 expect() {

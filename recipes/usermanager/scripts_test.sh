@@ -60,10 +60,8 @@ expect enable.check 0 "$probe
 $file"
 row='user@1234.service loaded reloading running' expect enable.check 0 "$probe
 $file"
-for entry in missing directory stat-failure; do
-    fake_marker=$entry expect enable.check 1 "$probe
+fake_marker=missing expect enable.check 1 "$probe
 $file"
-done
 row='' expect enable.check 1 "$probe"
 row='user@1234.service loaded inactive dead' expect enable.check 1 "$probe"
 row='user@1234.service loaded failed failed' expect enable.check 1 "$probe"

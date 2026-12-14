@@ -188,12 +188,19 @@ func TestWaitForInstallAndExplicitOperations(t *testing.T) {
 			if !strings.Contains(out, "check=healthy") {
 				t.Fatal(out)
 			}
+			observed := 0
 			for _, c := range f.Calls {
+				if c.Method == "ObserveScript" {
+					observed++
+				}
 				if c.Method == "ReadFile" && (slices.Contains(c.Args, slot) || slices.Contains(c.Args, key)) ||
 					c.Method == "DevQuery" && slices.Contains(c.Args, "cat") && slices.Contains(c.Args, key) ||
 					c.Method == "ObserveScript" && (c.Args[len(c.Args)-1] != probe || !slices.Contains(c.Args, "USER=dev-alt")) {
 					t.Fatal("unexpected inspection", c)
 				}
+			}
+			if observed != 1 {
+				t.Fatalf("%s as uid %d observed %d probes, want one", cmd, uid, observed)
 			}
 		}
 	}

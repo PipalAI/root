@@ -60,19 +60,32 @@ func run(t *testing.T, f *testsupport.Fake, want int, args ...string) string {
 	return out.String() + diag.String()
 }
 
-func reports(t *testing.T, f *testsupport.Fake, want int, state string) {
+func reports(t *testing.T, f *testsupport.Fake, want int, state string, probes int) {
 	t.Helper()
 	for _, cmd := range []string{"plan", "status"} {
 		out := run(t, f, want, cmd, "--exit-code")
 		if !strings.Contains(out, "discourse-dev/dv") || !strings.Contains(out, state) {
 			t.Fatal(out)
 		}
+		observed := 0
+		for _, call := range f.Calls {
+			if call.Method == "ObserveScript" {
+				observed++
+				if call.Args[len(call.Args)-1] != probe || !slices.Contains(call.Args, "USER=dev") ||
+					(call.Args[0] == "/usr/sbin/runuser") != (f.UID == 0) {
+					t.Fatal(cmd, call)
+				}
+			}
+		}
+		if observed != probes {
+			t.Fatalf("%s observed %d probes, want %d", cmd, observed, probes)
+		}
 	}
 }
 
 func TestRetryAndInspection(t *testing.T) {
 	f := testsupport.Workbench()
-	reports(t, f, 10, "check=unavailable")
+	reports(t, f, 10, "check=unavailable", 0)
 	f.Script(root.Result{Code: 1}, probe)
 	starts := 0
 	f.OnDevExecute = func(u root.User, args []string) (root.Result, error) {
@@ -89,9 +102,9 @@ func TestRetryAndInspection(t *testing.T) {
 		return root.Result{}, nil
 	}
 	run(t, f, 1, "apply", "--yes")
-	reports(t, f, 10, "check=unhealthy")
+	reports(t, f, 10, "check=unhealthy", 1)
 	f.Script(root.Result{Code: 2}, probe)
-	reports(t, f, 1, "check failed with status 2")
+	reports(t, f, 1, "check failed with status 2", 1)
 	f.Script(root.Result{Code: 1}, probe)
 	if out := run(t, f, 1, "apply", "--yes"); !strings.Contains(out, "setup postcheck did not pass") {
 		t.Fatal(out)
@@ -103,15 +116,7 @@ func TestRetryAndInspection(t *testing.T) {
 	}
 	for _, uid := range []int{0, 1000} {
 		f.UID = uid
-		reports(t, f, 0, "check=healthy")
-		for _, call := range f.Calls {
-			if call.Method == "ObserveScript" {
-				if call.Args[len(call.Args)-1] != probe || !slices.Contains(call.Args, "USER=dev") ||
-					(call.Args[0] == "/usr/sbin/runuser") != (uid == 0) {
-					t.Fatal(call)
-				}
-			}
-		}
+		reports(t, f, 0, "check=healthy", 1)
 	}
 }
 
@@ -129,12 +134,7 @@ func TestAccountAndWorkbenchPending(t *testing.T) {
 			t.Fatal("update launched without developer", c)
 		}
 	}
-	reports(t, f, 10, "pending  discourse-dev/dv")
-	for _, c := range f.Calls {
-		if c.Method == "ObserveScript" {
-			t.Fatal("probe ran without developer", c)
-		}
-	}
+	reports(t, f, 10, "pending  discourse-dev/dv", 0)
 	f.Script(root.Result{Code: 1}, probe)
 	f.OnExecute = func(args []string) (root.Result, error) {
 		if args[0] != "useradd" {
@@ -193,7 +193,7 @@ func TestExplicitUpdate(t *testing.T) {
 		return root.Result{}, nil
 	}
 	run(t, f, 0, "apply", "--yes")
-	reports(t, f, 0, operation)
+	reports(t, f, 0, operation, 1)
 	if starts != 0 {
 		t.Fatal("implicit update")
 	}
@@ -204,7 +204,7 @@ func TestExplicitUpdate(t *testing.T) {
 		t.Fatal(out, starts)
 	}
 	run(t, f, 0, "run", operation)
-	reports(t, f, 0, "check=healthy")
+	reports(t, f, 0, "check=healthy", 1)
 	if starts != 2 {
 		t.Fatal(starts)
 	}

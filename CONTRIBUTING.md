@@ -4,17 +4,10 @@ Start with the [code tour](docs/code-tour.md), [architecture](docs/architecture.
 
 ## Run the checks
 
-From the repository root, use Go 1.27 or newer. Unit tests sit next to the code and use a fake system.
+Use Go 1.27 or newer, Bash and Python 3. With the Go dependencies cached, one offline command checks formatting, vets and tests the root module and all three examples, vets both Linux targets and checks the SVGs. On Linux it also runs all four recipe fixtures.
 
 ```sh
-gofmt -l .
-go vet ./...
-GOOS=linux GOARCH=amd64 go vet ./...
-GOOS=linux GOARCH=arm64 go vet ./...
-go test ./...
-for example in personal discourse webapp; do
-  (cd "examples/$example" && go vet ./... && go test ./...) || exit 1
-done
+bash tests/check.sh
 ```
 
 Use Go for component and CLI tests against the in-memory host. Check command arguments and exit codes in Bash with fake commands. Reuse Python’s standard library for structured fixtures such as release archives. Run [the relevant checks](docs/testing.md#test-layers) before review.
