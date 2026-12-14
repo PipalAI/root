@@ -38,20 +38,22 @@ The generated [palette](palette.css) exposes the family values as `--pipal-root-
 
 ## Rebuild locally
 
-Run from the repository root. Python 3.9 or newer and the checked-in [outlined lettering](lettering.json) are sufficient to generate the SVGs and CSS offline. For PNGs, the generator also calls `rsvg-convert`. All build tools stay on the design machine. The server binary and the exported images have no dependency on them.
+Run from the repository root. Go 1.27 or newer and the checked-in [outlined lettering](lettering.json) are sufficient to generate the SVGs and CSS offline. For PNGs, the generator also calls `rsvg-convert`. All build tools stay on the design machine. The server binary and the exported images have no dependency on them.
 
 ```sh
-python3 -B branding/generate.py --svg-only --check
-python3 -B branding/generate.py
-python3 -B branding/generate.py --check
+go run ./branding --svg-only --check
+go run ./branding
+go run ./branding --check
 ```
 
-A normal build writes to `branding/`. The following commands reproduce it twice outside the checkout with an existing renderer.
+`go test ./branding` compares all 15 SVGs, the palette and the lettering data byte for byte with the checked-in files. It also checks the SVG input and requested width for every PNG using a test renderer. Run the full `--check` with librsvg to compare the rendered PNGs.
+
+A normal build writes to `branding/` under the working directory. If you build a standalone generator, it embeds the lettering available at compile time. Use `--out` to choose a destination. The following commands reproduce it twice outside the checkout with an existing renderer.
 
 ```sh
 brand_build=$(mktemp -d)
-python3 -B branding/generate.py --out "$brand_build/first"
-python3 -B branding/generate.py --out "$brand_build/second"
+go run ./branding --out "$brand_build/first"
+go run ./branding --out "$brand_build/second"
 diff -rq "$brand_build/first" "$brand_build/second"
 ```
 
@@ -60,14 +62,14 @@ Use `--renderer /path/to/rsvg-convert` to select a tool from a local environment
 ```sh
 brand_tools=$(mktemp -d)
 conda create --yes --prefix "$brand_tools/render" --override-channels -c conda-forge librsvg
-python3 -B branding/generate.py --renderer "$brand_tools/render/bin/rsvg-convert" --out "$brand_tools/build"
+go run ./branding --renderer "$brand_tools/render/bin/rsvg-convert" --out "$brand_tools/build"
 ```
 
 The checked-in PNGs were built with librsvg 2.63.4 and Cairo 1.18.6. For byte comparisons, keep the rasterizer and its native libraries fixed. Different renderer builds can change antialiasing or PNG encoding. The SVG-only build is independent of the renderer.
 
 ## Change the artwork
 
-[generate.py](generate.py) is the source for geometry, color, wording and layout. To swap the sign, edit the `DISPLAY` and `SMALL` root contours and, if the carrier changes, `core()`. Each contour runs from the right side of the opening down around the root and back to the left. The generator clips the two lips at the rim and builds the one-color mark, icon, lockups and cards from those same cuts. Regenerate the exports after an edit.
+[generate.go](generate.go) defines the geometry, colors and layout. [lettering.go](lettering.go) defines the wording, tracking and font settings. To swap the sign, edit the `display` and `small` root contours and, if the carrier changes, `core()`. Each contour runs from the right side of the opening down around the root and back to the left. The generator clips the two lips at the rim and builds the one-color mark, icon, lockups and cards from those same cuts. Regenerate the exports after an edit.
 
 Fixed lettering is stored as shaped paths for five specific lines. If wording, tracking or font settings change, regenerate those paths with `--fonts`. The generator checks the SHA-256 of each WOFF2 input. Use HarfBuzz `hb-view` with its FreeType face loader and WOFF2 support. The approved outlines were produced with HarfBuzz 15.2.0.
 
@@ -77,7 +79,7 @@ The font inputs are the Latin, normal Fontsource Variable packages at version 5.
 brand_fonts=$(mktemp -d)
 npm install --prefix "$brand_fonts" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund \
   @fontsource-variable/fraunces@5.3.0 @fontsource-variable/inter@5.3.0 @fontsource-variable/jetbrains-mono@5.3.0
-python3 -B branding/generate.py --fonts "$brand_fonts/node_modules/@fontsource-variable" --check
+go run ./branding --fonts "$brand_fonts/node_modules/@fontsource-variable" --check
 ```
 
 After an intentional lettering change, run the last command without `--check` to write the updated lettering and exports.
