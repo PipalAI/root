@@ -63,7 +63,7 @@ func TestReviewedApply(t *testing.T) {
 		code := cli.Run(new("example"), []string{"plan", "--json", "--exit-code"}, f, nil, &out, &out, extra)
 		var r reportContract
 		if code != 10 || len(f.Mutations()) > 0 || json.Unmarshal(out.Bytes(), &r) != nil || !r.Complete || len(r.PlanID) != 64 ||
-			strings.Contains(out.String(), strings.TrimSpace(testID)) {
+			strings.Contains(out.String(), testID) {
 			t.Fatalf("review exit %d: %s", code, &out)
 		}
 		return r.PlanID

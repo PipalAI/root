@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -61,10 +62,29 @@ func TestMachineCommandGate(t *testing.T) {
 func TestMachineClaim(t *testing.T) {
 	check := func(f *testsupport.Fake, want int) {
 		t.Helper()
+		f.Calls = nil
 		var out, diag bytes.Buffer
 		code := testsupport.RunForMachine("example", []string{"plan", "--exit-code"}, f, nil, &out, &diag)
-		if code != want || len(f.Mutations()) != 0 || strings.Contains(out.String()+diag.String(), testID) {
-			t.Fatalf("exit %d: %s %s", code, &out, &diag)
+		if code != want || len(f.Mutations()) != 0 || want == 1 && (diag.Len() == 0 || out.Len() != 0) {
+			t.Fatalf("unexpected identity check, exit %d, want %d", code, want)
+		}
+		report := out.String() + diag.String()
+		// Include the truncated ID, uppercase ID and unrelated claim used below.
+		for _, marker := range []string{testID[1:], strings.ToUpper(testID), strings.Repeat("0", 32), strings.Repeat("a", 32)} {
+			if strings.Contains(report, marker) {
+				t.Fatal("machine ID exposed")
+			}
+		}
+		if want == 0 {
+			// A valid identity must be checked before any host inspection.
+			for i, op := range []string{
+				"Lstat /", "Lstat /etc", "Lstat " + idFile, "ReadFile " + idFile,
+				"Lstat " + claimFile, "ReadFile " + claimFile,
+			} {
+				if i >= len(f.Calls) || f.Calls[i].Method+" "+strings.Join(f.Calls[i].Args, " ") != op {
+					t.Fatalf("expected %s at call %d", op, i)
+				}
+			}
 		}
 	}
 	for _, uid := range []int{0, 1000} {
@@ -79,8 +99,16 @@ func TestMachineClaim(t *testing.T) {
 			func(f *testsupport.Fake) { f.Errors["Lstat "+path] = errors.New("cannot stat") },
 			func(f *testsupport.Fake) { f.Nodes[path].UID = 1000 },
 			func(f *testsupport.Fake) { f.Nodes[path].GID = 1000 },
+			func(f *testsupport.Fake) { f.Nodes[path].Mode |= fs.ModeSticky },
+			func(f *testsupport.Fake) { f.Nodes[path].Mode &^= 0077 },
 			func(f *testsupport.Fake) { f.Nodes[path].Mode |= 0020 },
 			func(f *testsupport.Fake) { f.Link(path, "/tmp/other") },
+			func(f *testsupport.Fake) {
+				f.Nodes["/target"] = f.Nodes[path]
+				f.Nodes["/target/machine-id"] = f.Nodes[idFile]
+				f.Nodes["/target/pipal-root-machine"] = f.Nodes[claimFile]
+				f.Link(path, "/target")
+			},
 		} {
 			f := claimedHost()
 			change(f)
@@ -98,7 +126,11 @@ func TestMachineClaim(t *testing.T) {
 		f.Errors["ReadFile "+path] = errors.New("must remain private " + testID)
 		check(f, 1)
 	}
-	for _, bad := range []string{strings.Repeat("0", 32) + "\n", strings.ToUpper(testID) + "\n", testID, testID + "\n\n", "x\n"} {
+	for _, bad := range []string{
+		strings.Repeat("0", 32) + "\n", strings.ToUpper(testID) + "\n", "x\n",
+		testID[1:] + "\n", testID + "a\n", "g" + testID[1:] + "\n",
+		testID, testID + "\n\n", testID + "\r\n", testID + "\x00\n",
+	} {
 		f := claimedHost()
 		f.Nodes[idFile].Data = bad
 		f.Nodes[claimFile].Data = "example " + bad
@@ -107,9 +139,16 @@ func TestMachineClaim(t *testing.T) {
 	f := claimedHost()
 	f.Nodes[claimFile].Mode = 0444
 	check(f, 1)
-	f = claimedHost()
-	f.Nodes[claimFile].Data += "extra\n"
-	check(f, 1)
+	const line = "example " + testID
+	for _, bad := range []string{
+		"Example " + testID + "\n", "example " + strings.Repeat("a", 32) + "\n",
+		"example  " + testID + "\n", "example\t" + testID + "\n",
+		line, line + "\n\n", line + "\r\n", line + "\x00\n", line + "\nextra\n",
+	} {
+		f := claimedHost()
+		f.Nodes[claimFile].Data = bad
+		check(f, 1)
+	}
 }
 
 func TestClaimedMachineWorkflow(t *testing.T) {
