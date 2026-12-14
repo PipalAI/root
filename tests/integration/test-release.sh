@@ -25,16 +25,25 @@ fi
 grep -Fq 'write /dev/stdout' "$work/print-error"
 diff -rq -- "$work/first" "$work/second"
 (cd "$work/first" && shasum -a 256 -c SHA256SUMS)
+check=(python3 -IB "$here/check-release.py")
+reject() {
+    local reason=$1
+    shift
+    if "${check[@]}" "$archive" "$@" >"$work/result" 2>&1 || ! grep -Fq "$reason" "$work/result"; then
+        echo "Expected rejection: $reason" >&2
+        exit 1
+    fi
+}
+printf 'different\n' >"$work/wrong"
 for arch in amd64 arm64; do
     CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOAMD64=v1 GOARM64=v8.0 GOFLAGS='' \
         go build -mod=readonly -trimpath -buildvcs=false -ldflags=-buildid= -o "$work/expected" ./cmd/pipal-root
     sha=$(shasum -a 256 "$work/expected" | cut -d' ' -f1)
     archive=$work/first/pipal-root-0.0.0-fixture-linux-$arch.tar.gz
-    python3 -IB "$here/check-release.py" "$archive" THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" "$sha"
+    "${check[@]}" "$archive" THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" "$sha"
     python3 -IB -c 'import os,sys,tarfile; t=tarfile.open(sys.argv[1]); assert {m.mtime for m in t}=={int(os.environ["SOURCE_DATE_EPOCH"])}' "$archive"
+    reject 'Release notice differs' "$work/wrong" packaging/install.sh "$arch" "$sha"
+    reject 'Installer differs' THIRD-PARTY-NOTICES.md "$work/wrong" "$arch" "$sha"
+    reject 'Release payload differs' THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" bad
 done
-# Change the reviewed notice and digest independently. Neither mismatch can pass.
-printf 'different\n' >"$work/wrong-notice"
-if python3 -IB "$here/check-release.py" "$archive" "$work/wrong-notice" packaging/install.sh "$arch" "$sha" >/dev/null 2>&1; then exit 1; fi
-if python3 -IB "$here/check-release.py" "$archive" THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" bad >/dev/null 2>&1; then exit 1; fi
-printf 'Synthetic repeat builds, both payloads, notice and digest controls passed.\n'
+printf 'Repeat builds, notices, installers and payload digests passed for both targets.\n'

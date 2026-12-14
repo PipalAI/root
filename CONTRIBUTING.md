@@ -12,8 +12,12 @@ go vet ./...
 GOOS=linux GOARCH=amd64 go vet ./...
 GOOS=linux GOARCH=arm64 go vet ./...
 go test ./...
-(cd examples/webapp && go vet ./... && go test ./...)
+for example in personal discourse webapp; do
+  (cd "examples/$example" && go vet ./... && go test ./...) || exit 1
+done
 ```
+
+Use Go for component and CLI tests against the in-memory host. Check command arguments and exit codes in Bash with fake commands. Reuse Python’s standard library for structured fixtures such as release archives. Run [the relevant checks](docs/testing.md#test-layers) before review.
 
 `gofmt -l .` should print nothing. CI also vets and cross-builds for Linux amd64 and arm64, runs unit tests on macOS and Linux, and runs ShellCheck on tracked shell scripts. Run integration tests only through [the runner](tests/integration/README.md), which creates and deletes its own guests. Never run `apply` on this machine or a real server.
 
