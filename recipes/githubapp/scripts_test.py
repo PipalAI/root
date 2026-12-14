@@ -71,10 +71,12 @@ class Recipe(unittest.TestCase):
         cls.record = MARKER + APP_ID + cls.pem
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        # Git interprets the helper as a command. Give it a single-word path
+        # like the installed helper, even when the caller's TMPDIR has spaces.
+        tmp = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
-        self.home = self.tmp / "home"
+        self.home = self.tmp / "developer home"
         self.home.mkdir(mode=0o755)
         self.projects = self.home / "projects"
         self.projects.mkdir(mode=0o755)
