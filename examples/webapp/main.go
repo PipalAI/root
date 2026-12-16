@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/PipalAI/root"
+	"github.com/PipalAI/root/recipes/systemd"
 )
 
 func main() {
@@ -76,8 +77,9 @@ func webapp(cfg root.Config) root.Component {
 					"(store it with " + root.CommandName() + " secret " + secretName + ")",
 				Body: secretReadyProbe(),
 			},
-			root.OwnedFile(unitPath, serviceUnit, 0644, []string{"systemctl", "daemon-reload"}),
-			root.OwnedFile(timerPath, timerUnit, 0644, []string{"systemctl", "daemon-reload"}),
+			root.OwnedFile(unitPath, serviceUnit, 0644),
+			root.OwnedFile(timerPath, timerUnit, 0644),
+			systemd.VerifyTimer("webapp", serviceUnit, timerUnit),
 		},
 	}
 }

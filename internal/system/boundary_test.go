@@ -228,6 +228,18 @@ func TestReadOnlyBoundary(t *testing.T) {
 		t.Fatal(r, f.Calls)
 	}
 
+	// A report may reuse a package result. The next report must see live state.
+	report := system.ReportFacts(f)
+	f.Package("git", "1")
+	system.PackageStatus(report, "git")
+	f.Package("git", "")
+	if present, _ := system.PackageStatus(report, "git"); !present {
+		t.Fatal("repeated package query")
+	}
+	if present, err := system.PackageStatus(system.ReportFacts(f), "git"); present || err != nil {
+		t.Fatal("stale package report", err)
+	}
+
 	// A declared query may pass through. An execute declaration must stay out.
 	query := []string{"/usr/bin/systemctl", "show", "--property=LoadState", "webapp.service"}
 	execute := []string{"/usr/bin/systemctl", "is-active", "webapp.service"}

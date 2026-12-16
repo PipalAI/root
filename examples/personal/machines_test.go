@@ -7,10 +7,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"example.com/personal/components/workspace"
 	"github.com/PipalAI/root"
 	"github.com/PipalAI/root/recipes/githubapp"
+	"github.com/PipalAI/root/recipes/gitupdate"
+	"github.com/PipalAI/root/recipes/misepin"
+	"github.com/PipalAI/root/recipes/systemd"
 	"github.com/PipalAI/root/recipes/usermanager"
 	"github.com/PipalAI/root/testsupport"
 )
@@ -129,6 +133,9 @@ func TestOperationHistory(t *testing.T) {
 		t.Fatal(out)
 	}
 	run(0, "apply", "--yes", "--expect-plan", plan.ID)
+	if files := testsupport.InstalledFiles(f); len(files) != 1 || !strings.HasPrefix(files[0], "/var/lib/pipal-root/scripts/"+operation+" 0:0 0755 ") {
+		t.Fatal(files)
+	}
 	if out := run(0, "status", "--exit-code"); !strings.Contains(out, "last=never") {
 		t.Fatal(out)
 	}
@@ -142,6 +149,30 @@ func TestOperationHistory(t *testing.T) {
 }
 
 // TestOptionalGitHubApp adds the recipe only to this fake development machine.
+func TestOptionalRecipes(t *testing.T) {
+	app := gitupdate.Checkout{Dir: "app", Origin: "https://example.com/dev/app.git"}
+	op := gitupdate.Operation([]gitupdate.Checkout{app}, "projects/active")
+	if op.As != "developer" || !strings.Contains(op.Body, "app "+app.Origin+" projects/active\n") {
+		t.Fatal("unexpected checkout declaration")
+	}
+	check := func(valid bool, scripts ...root.Resource) {
+		t.Helper()
+		_, err := root.ValidateConfig(config, func(root.Config) root.Component {
+			return root.Component{Name: "optional", Resources: scripts}
+		})
+		if (err == nil) != valid {
+			t.Fatalf("want valid=%t, got %v", valid, err)
+		}
+	}
+	check(true, op, misepin.Go("1.2.3"), misepin.Lazygit("1.2.3"), misepin.UpdateLazygit(),
+		systemd.Service("app", 8080), systemd.Backup("archive", 24*time.Hour))
+	check(false, misepin.Go("latest"))
+	check(false, systemd.Service("../app", 0))
+	for _, list := range [][]gitupdate.Checkout{{app, app}, {{Dir: "../app", Origin: app.Origin}}, {{Dir: "app", Origin: app.Origin + "\nother"}}} {
+		check(false, gitupdate.Operation(list))
+	}
+}
+
 func TestOptionalGitHubApp(t *testing.T) {
 	app := githubapp.Options{
 		Slug: "example-app", Owner: "dev", Repository: "example-private",

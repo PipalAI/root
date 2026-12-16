@@ -85,7 +85,7 @@ printf 'hello\n' | webapp-root run webapp/echo
 webapp-root status --exit-code
 ```
 
-The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecStart=/usr/local/bin/webapp-root run webapp/echo --allow-experimental-platform`. It also owns `webapp.timer`, which targets that service hourly. Each owned unit declares `systemctl daemon-reload` as its only follow-up, with a one-minute timeout when apply publishes the unit. The operator enables or starts the timer. [Example component](../examples/webapp/main.go)
+The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecStart=/usr/local/bin/webapp-root run webapp/echo --allow-experimental-platform`. It also owns `webapp.timer`, which targets that service hourly. The separate `webapp/verify-units` setup verifies both files and checks the loaded definitions. If a reload fails, the next plan can retry it without rewriting the units. The operator enables or starts the timer. [Example component](../examples/webapp/main.go)
 
 ## Public API
 
@@ -102,6 +102,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `Tool`, `Asset` | Pinned tools and architecture-specific assets. |
 | `AptPackages(names...)` | Local ID `apt-packages`. Requests missing packages. |
 | `RootFile(path, content)` | Local ID `root-file:<path>`. Creates root:root `0644` at an absent path under existing trusted directories. |
+| `ValidatedOwnedFile(path, content, mode, validation)` | Publish only after validating an identical candidate. A foreign destination stops inspection. |
 | `OwnedFile(path, content, mode, then ...[]string)` | Local ID `file:<path>`. Creates or replaces an eligible root-owned file when bytes or permissions differ. Runs follow-up vectors in order after publication. |
 | `Unless(resource, guard)` | A guard returning a reason marks the resource present with that reason. A guard error fails inspection. |
 | `WaitFor(resource, guard)` | A reason marks the resource `waiting` until a new plan finds its prerequisite satisfied. A guard error fails inspection. |
@@ -114,11 +115,14 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `DeveloperDir(dev, relative)` | Local ID `dev-dir:<relative>`. |
 | `DeveloperFile(dev, relative, content)` | Local ID `dev-file:<relative>`. |
 | `PinnedTool(tool)` | Local ID `tool:<tool.Name>`. Uses pinned downloads. If the asset for the selected architecture has no launchers, inspection fails with an error naming the tool and architecture. |
+| `testsupport.InstalledFiles(host)` | After a successful fake apply, compare the ordered paths, owners, modes and content hashes with a reviewed fixture. Use synthetic inputs and reset `host.Calls` first. |
 | `testsupport.New()`, `testsupport.Ubuntu()`, `testsupport.Workbench()`, `testsupport.Run(...)`, `testsupport.RunForMachine(...)` | Construct a fake host and run the CLI with or without a machine claim. |
 
-Use `OwnedFile` for paths your component owns. It creates missing parent directories under trusted ancestors and defaults a zero mode to `0644`. The allowed mode bits are `0755`. Desired content may be at most 8 MiB. An eligible existing file larger than 8 MiB counts as different. A directory, symlink, non-root owner or group, or file with multiple links stays in place. Each follow-up has one minute. If a follow-up fails, apply stops and reports the failed and unrun vectors in order. The file is already in place and subsequent plans consider it present. Complete those vectors as root after correcting the failure.
+Declare each fixed destination once, even across components and guards. Root checks declared root files, links, tool launchers for both architectures, script bodies and probes. A custom resource can expose `FilePaths() []string` for fixed destinations. The check cannot infer dynamic writes or developer home paths. Pass the apply context through custom resources. Hiding an owned file inside an opaque resource prevents the engine from approving replacement. Use the built-in guards or validated files for those updates.
 
-An `OwnedFile` written inside a custom resource's own `Apply` method is outside the engine's row-level replacement check.
+For validation, declare an earlier `OwnedFile` with the same content and mode at a staging path. Pass `root.Validation{Candidate: staged, Command: []string{"/usr/bin/dash", "-n", staged}, Summary: "Check shell syntax"}` to `ValidatedOwnedFile`. The optional `Before` check receives read-only facts at apply. The fixed root command has one minute. A failure leaves the live file untouched and the candidate available for inspection.
+
+Use `OwnedFile` for paths your component owns. It creates missing parent directories under trusted ancestors and defaults a zero mode to `0644`. The allowed mode bits are `0755`. Desired content may be at most 8 MiB. An eligible existing file larger than 8 MiB counts as different. A directory, symlink, non-root owner or group, or file with multiple links stays in place. Each follow-up has one minute. If a follow-up fails, apply stops and reports the failed and unrun vectors in order. The file is already in place and subsequent plans consider it present. Complete those vectors as root after correcting the failure.
 
 For components with several files, use `//go:embed scripts files` on `var files embed.FS` and declare `var text = root.EmbeddedText(files)`. For example, `root.Unless(root.OwnedFile("/usr/local/sbin/webapp-sync", text("files/webapp-sync"), 0700), root.NeedsRoot)` keeps the developer report from reading a root-only helper. The guard only controls inspection. File permissions control access. Use fixed paths for embedded files and test the component factory so a missing asset fails before deployment.
 

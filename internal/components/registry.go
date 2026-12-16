@@ -10,7 +10,7 @@ import (
 // All returns the ordered stock components, including empty groups for disabled switches.
 func All(cfg config.Config) []resources.Component {
 	return []resources.Component{
-		{Name: "account", Resources: []resources.Resource{resources.Account{Config: cfg}}},
+		{Name: "account", Resources: []resources.Resource{&resources.Account{Config: cfg}}},
 		core(),
 		workbench(cfg),
 		baseline(cfg),

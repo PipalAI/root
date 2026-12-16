@@ -14,19 +14,30 @@ import (
 func disk(s system.Facts) Finding {
 	const title = "Disk"
 	const gib = 1 << 30
-	root, rootErr := s.DiskUsage("/")
-	varFree, varErr := s.DiskUsage("/var")
-	rootLow := rootErr == nil && root < gib
-	varLow := varErr == nil && varFree < gib
-	if rootLow || varLow {
-		return Finding{title, fail, "Make at least 1 GiB available on the filesystems for / and /var."}
+	var rows []string
+	state := pass
+	for _, path := range []string{"/", "/var"} {
+		free, used, inodes, err := system.DiskStats(s, path)
+		switch {
+		case err != nil:
+			state = unknown
+			rows = append(rows, "Cannot measure "+path)
+			continue
+		case free < gib:
+			return Finding{title, fail, "Make at least 1 GiB available on " + path + "."}
+		case state == pass && max(used, inodes) >= 85:
+			state = warn
+		}
+		row := fmt.Sprintf("%s %.1f GiB free", path, float64(free)/gib)
+		if used >= 0 {
+			row += fmt.Sprintf(", %d%% space used", used)
+		}
+		if inodes >= 0 {
+			row += fmt.Sprintf(", %d%% inodes used", inodes)
+		}
+		rows = append(rows, row)
 	}
-	if rootErr != nil || varErr != nil {
-		return Finding{title, unknown, "Cannot measure available disk space on / and /var."}
-	}
-	available := fmt.Sprintf("%.1f GiB available on / and %.1f GiB on /var.",
-		float64(root)/gib, float64(varFree)/gib)
-	return Finding{title, pass, available}
+	return Finding{title, state, strings.Join(rows, ". ") + "."}
 }
 
 func memory(s system.Facts) Finding {

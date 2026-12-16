@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,21 @@ import (
 
 // ErrCreationConflict reports a planned creation that now needs replacement.
 var ErrCreationConflict = errors.New("a file now exists where the plan showed a creation. Run plan again.")
+
+type replacementKey struct{}
+
+// ApplyPlanned carries the row's decision through custom wrappers to publication.
+func ApplyPlanned(ctx context.Context, s system.System, r Resource, replaces bool) error {
+	return r.Apply(context.WithValue(ctx, replacementKey{}, replaces), s)
+}
+
+// Validation checks an installed candidate before publishing the same bytes.
+type Validation struct {
+	Candidate string                   // Absolute path of a matching owned file.
+	Command   []string                 // Fixed root vector including Candidate.
+	Summary   string                   // Public description of the change.
+	Before    func(system.Facts) error // Optional read-only prerequisite at apply.
+}
 
 // RootFile publishes a root-owned file under trusted directories. By default the parent
 // must exist and an occupied path is preserved.
@@ -29,6 +45,8 @@ type RootFile struct {
 	// Replace allows missing parents to be created and eligible files to be updated.
 	// An eligible file is regular, owned by root:root, and has a single link.
 	Replace bool
+	// Validation runs before publication for a validated owned file.
+	Validation *Validation
 	// Then lists the root commands to run in order after a successful write.
 	Then [][]string
 }
@@ -36,8 +54,15 @@ type RootFile struct {
 // ID identifies the file by its destination.
 func (r RootFile) ID() string { return "root-file:" + r.Path }
 
+func (r RootFile) FilePaths() []string { return []string{r.Path} }
+
 // Vectors declares the follow-up commands for root execution.
-func (r RootFile) Vectors() ([][]string, [][]string) { return r.Then, nil }
+func (r RootFile) Vectors() ([][]string, [][]string) {
+	if r.Validation != nil {
+		return append([][]string{r.Validation.Command}, r.Then...), nil
+	}
+	return r.Then, nil
+}
 
 // Inspect reports absent files and eligible replacements as pending. The plan explains
 // whether an existing entry matches or will be left alone.
@@ -66,6 +91,23 @@ func (r RootFile) Apply(ctx context.Context, s system.System) error {
 			return err
 		}
 	}
+	if v := r.Validation; v != nil {
+		if v.Before != nil {
+			if err := v.Before(system.NewReadOnly(s)); err != nil {
+				return err
+			}
+		}
+		candidate := RootFile{Path: v.Candidate, Content: r.Content, Mode: r.Mode, Replace: true}
+		if match, _, err := candidate.inspect(s); err != nil || match != exact {
+			return fmt.Errorf("missing, unsafe or different validation candidate %s", v.Candidate)
+		}
+		if err := Command(ctx, s, time.Minute, "validation", v.Command); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	return r.publish(ctx, s, state)
 }
 
@@ -73,6 +115,9 @@ func (r RootFile) mode() fs.FileMode { return cmp.Or(r.Mode, 0644) }
 
 func (r RootFile) change(action string) string {
 	msg := fmt.Sprintf("%s %s (root:root %04o)", action, r.Path, r.mode())
+	if v := r.Validation; v != nil {
+		msg += " after validating with " + output.QuoteCommand(v.Command) + ". " + v.Summary
+	}
 	for _, a := range r.Then {
 		if r.Replace {
 			msg += ", then run " + output.QuoteCommand(a)
@@ -99,6 +144,10 @@ func (r RootFile) inspect(f system.Facts) (fileMatch, string, error) {
 	if r.Replace && len(r.Content) > system.InspectionLimit {
 		return exact, r.Path, errors.New("desired file exceeds inspection limit")
 	}
+	if v := r.Validation; v != nil && (v.Candidate == r.Path || !system.ValidTarget(v.Candidate) ||
+		len(v.Command) < 2 || !system.ValidTarget(v.Command[0]) || !slices.Contains(v.Command[1:], v.Candidate)) {
+		return exact, r.Path, errors.New("invalid validation command or candidate path")
+	}
 	if err := system.TrustedDirectory(f, filepath.Dir(r.Path), r.Replace); err != nil {
 		return exact, r.Path, err
 	}
@@ -117,16 +166,26 @@ func (r RootFile) inspect(f system.Facts) (fileMatch, string, error) {
 			return drift, r.change("Replace"), nil
 		}
 		if err != nil || string(data) == r.Content {
-			return exact, r.Path + " is present.", err
+			message := r.Path + " is present."
+			if v := r.Validation; v != nil && err == nil {
+				message += " " + v.Summary + "."
+			}
+			return exact, message, err
 		}
 		if r.Replace {
 			return drift, r.change("Replace"), nil
 		}
 	}
+	if r.Validation != nil {
+		return occupied, r.Path, errors.New("refusing an occupied validation destination")
+	}
 	return occupied, r.Path + " is occupied; left unchanged.", nil
 }
 
 func (r RootFile) publish(ctx context.Context, s system.System, state fileMatch) error {
+	if state == drift && ctx.Value(replacementKey{}) == false {
+		return ErrCreationConflict
+	}
 	if dir := filepath.Dir(r.Path); r.Replace && dir != "/" {
 		if err := s.MkdirAll(dir, 0755); err != nil {
 			return err

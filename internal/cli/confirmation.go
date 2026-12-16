@@ -13,6 +13,7 @@ import (
 	"github.com/PipalAI/root/internal/engine"
 	"github.com/PipalAI/root/internal/output"
 	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/resources"
 	"github.com/PipalAI/root/internal/system"
 )
 
@@ -33,6 +34,9 @@ func planID(s system.System, m *machine, cfg config.Config, pending []engine.Pen
 	}
 	for _, row := range pending {
 		fmt.Fprintf(h, "%q %t %t %q\n", row.ID(), row.CreateOnly, row.Replaces, row.Message)
+		if a, ok := row.Resource.(*resources.Account); ok {
+			h.Write(a.SeedDigest[:])
+		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }

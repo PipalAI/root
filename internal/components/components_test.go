@@ -32,7 +32,7 @@ func TestBuiltInOrderAndIDs(t *testing.T) {
 	if len(cs[0].Resources) != 1 {
 		t.Fatal("developer account and initial keys must converge in one resource")
 	}
-	if _, ok := cs[0].Resources[0].(resources.Account); !ok {
+	if _, ok := cs[0].Resources[0].(*resources.Account); !ok {
 		t.Fatal("expected developer account resource")
 	}
 	p := cs[1].Resources[0].(resources.Packages)

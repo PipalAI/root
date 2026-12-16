@@ -34,12 +34,8 @@ for arch in amd64 arm64; do
 done
 python3 -IB branding/generate.py --svg-only --check
 if [[ $(uname -s) == Linux ]]; then
-    for recipe in usermanager rootlessdocker discoursedev; do
-        echo "Checking $recipe"
-        bash "recipes/$recipe/scripts_test.sh"
-    done
-    echo 'Checking githubapp'
-    python3 -IB recipes/githubapp/scripts_test.py
+    for check in recipes/*/scripts_test.sh; do bash "$check"; done
+    for check in recipes/*/scripts_test.py; do python3 -IB "$check"; done
 else
     echo 'Skipping Linux-only recipe scripts.'
 fi

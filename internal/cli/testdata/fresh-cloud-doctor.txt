@@ -5,7 +5,7 @@ Pipal Root  doctor
   pass     Developer account       Account is absent. Apply can create it.
   skip     Developer sudo          Requires an existing developer account.
   pass     Root SSH                PermitRootLogin prohibit-password. PasswordAuthentication no.
-  pass     Disk                    80.0 GiB available on / and 2.0 GiB on /var.
+  pass     Disk                    / 80.0 GiB free, 0% space used, 0% inodes used. /var 2.0 GiB free, 0% space used, 0% inodes used.
   pass     Memory                  1024 MiB available.
   pass     Apt and dpkg            dpkg --audit reports no problems.
   unknown  Security updates        Periodic unattended upgrades are enabled. Verify the allowed origins cover security updates.

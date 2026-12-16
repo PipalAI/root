@@ -96,7 +96,7 @@ func TestActualExtensionNameValidation(t *testing.T) {
 		code := cli.RunContext(context.Background(), nil, []string{command}, f, nil, &out, &stderr,
 			func(cfg root.Config) root.Component {
 				if cfg.Developer != "" {
-					return root.Component{Name: "core"}
+					return root.Component{Name: "other"}
 				}
 				return root.Component{Name: "webapp"}
 			})
@@ -118,6 +118,7 @@ func TestConfiguredScriptCatalog(t *testing.T) {
 	})
 	one := []root.Resource{op}
 	both := []root.Resource{op, check}
+	file := root.OwnedFile(jobPath, "other", 0644)
 	apply := []string{"apply", "--yes"}
 	run := []string{"run", "demo/job"}
 	const missing = "Script missing from configured catalog: demo/"
@@ -140,6 +141,9 @@ func TestConfiguredScriptCatalog(t *testing.T) {
 		{"changed outside selection", []string{"status", "demo/job"}, both, []root.Resource{op, changed}, differs},
 		{"changed under guard", apply, both, []root.Resource{op, guarded}, differs},
 		{"changed and dropped", apply, both, []root.Resource{changed}, differs},
+		{"duplicate file", apply, nil, []root.Resource{file, file}, "conflicting file declarations for " + jobPath + ": demo/file:" + jobPath + " and demo/file:" + jobPath},
+		{"script path", apply, one, []root.Resource{op, root.Unless(file, root.NeedsRoot)}, "conflicting file declarations for " + jobPath + ": demo/job and demo/file:" + jobPath},
+		{"launcher", apply, nil, []root.Resource{root.RootFile("/usr/local/bin/mise", "")}, "conflicting file declarations for /usr/local/bin/mise: workbench/tool:mise and demo/root-file:/usr/local/bin/mise"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			factory := func(cfg root.Config) root.Component {
@@ -158,6 +162,25 @@ func TestConfiguredScriptCatalog(t *testing.T) {
 				t.Fatalf("stdout=%q stderr=%q writes=%v", out, diag, f.Mutations())
 			}
 		})
+	}
+}
+
+func TestValidatedOwnedFile(t *testing.T) {
+	const live, staged = "/etc/demo.conf", "/opt/demo.conf"
+	v := root.Validation{Candidate: staged, Command: []string{"/usr/bin/check", staged}, Summary: "Update the demo"}
+	factory := component(root.OwnedFile(staged, "new", 0644), root.ValidatedOwnedFile(live, "new", 0644, v))
+	f := testsupport.Workbench()
+	f.File(live, "old", 0, 0644)
+	out, _ := scriptCLI(t, f, factory, 0, "plan", "--json")
+	if !strings.Contains(out, `"replaces":true`) || !strings.Contains(out, v.Summary) || len(f.Mutations()) > 0 {
+		t.Fatal(out)
+	}
+	for _, exit := range []int{1, 0} {
+		f.Script(root.Result{Code: exit}, v.Command...)
+		scriptCLI(t, f, factory, exit, "apply", "--yes")
+		if f.Nodes[staged].Data != "new" || f.Nodes[live].Data != []string{"new", "old"}[exit] {
+			t.Fatal("unexpected publication after validator exit", exit)
+		}
 	}
 }
 

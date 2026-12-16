@@ -20,11 +20,14 @@ import (
 
 func runConfiguredCommand(
 	ctx context.Context, s system.System, streams system.Streams, w output.Writer, o options,
-	extra []func(config.Config) resources.Component, declared map[string]*resources.Script, report *jsonReport,
+	extra []func(config.Config) resources.Component, declared composition, report *jsonReport,
 ) (int, error) {
 	facts := system.NewReadOnly(s)
+	if o.command == "plan" || o.command == "status" {
+		facts = system.ReportFacts(s)
+	}
 	review := o.command == "plan" && o.json && facts.Euid() == 0
-	cfg, trusted, err := loadConfig(facts, o, len(declared) != 0 || review)
+	cfg, trusted, err := loadConfig(facts, o, len(declared.scripts) != 0 || review)
 	if err != nil {
 		return 0, err
 	}

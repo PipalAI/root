@@ -5,6 +5,7 @@ package resources
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/PipalAI/root/internal/system"
 )
@@ -18,6 +19,43 @@ type Resource interface {
 	Inspect(system.Facts) (missing bool, message string, err error)
 	// Apply performs the change after the engine rechecks the item under the apply lock.
 	Apply(context.Context, system.System) error
+}
+
+// CheckDestinations rejects overlapping file declarations even behind guards.
+// Guard results can change between inspections.
+func CheckDestinations(components []Component) error {
+	owners := make(map[string]string)
+	for _, c := range components {
+		for _, r := range c.Resources {
+			for _, path := range filePaths(r) {
+				if owner, ok := owners[path]; ok {
+					return fmt.Errorf("conflicting file declarations for %s: %s and %s", path, owner, r.ID())
+				}
+				owners[path] = r.ID()
+			}
+		}
+	}
+	return nil
+}
+
+func filePaths(r Resource) []string {
+	switch item := r.(type) {
+	case identified:
+		return filePaths(item.Resource)
+	case skipped:
+		return filePaths(item.Resource)
+	case Symlink:
+		return []string{item.Path}
+	case *Script:
+		var paths []string
+		for _, file := range item.files {
+			paths = append(paths, file.Path)
+		}
+		return paths
+	case interface{ FilePaths() []string }:
+		return item.FilePaths()
+	}
+	return nil
 }
 
 // Component groups resources and the command predicates they need for one invocation.

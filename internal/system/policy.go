@@ -30,9 +30,13 @@ func admits(predicate func([]string) bool, argv []string) bool {
 	return predicate != nil && len(argv) != 0 && argv[0] != "" && predicate(slices.Clone(argv))
 }
 
+func packageQuery(argv []string) bool {
+	return slices.Equal(argv, []string{"dpkg", "--print-architecture"}) ||
+		len(argv) == 5 && slices.Equal(argv[:4], []string{"dpkg-query", "-W", "-f", PackageFormat}) && packageName.MatchString(argv[4])
+}
+
 func allowedQuery(argv []string) bool {
 	for _, query := range [][]string{
-		{"dpkg", "--print-architecture"},
 		{"dpkg", "--audit"},
 		{"apt-config", "dump"},
 		{"systemctl", "is-system-running"},
@@ -42,16 +46,8 @@ func allowedQuery(argv []string) bool {
 			return true
 		}
 	}
-	if len(argv) != 5 {
-		return false
-	}
-	switch {
-	case slices.Equal(argv[:4], []string{"dpkg-query", "-W", "-f", PackageFormat}):
-		return packageName.MatchString(argv[4])
-	case slices.Equal(argv[:4], []string{"sudo", "-n", "-l", "-U"}):
-		return accountName.MatchString(argv[4])
-	}
-	return false
+	return packageQuery(argv) ||
+		len(argv) == 5 && slices.Equal(argv[:4], []string{"sudo", "-n", "-l", "-U"}) && accountName.MatchString(argv[4])
 }
 
 func allowedExecute(argv []string) bool {

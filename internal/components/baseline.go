@@ -32,7 +32,7 @@ func baseline(cfg config.Config) resources.Component {
 	}
 	if cfg.Firewall {
 		ufw := resources.WithID(resources.Packages{Names: []string{"ufw"}}, "baseline/apt-packages:ufw")
-		c.Resources = append(c.Resources, ufw, baselineFirewall{})
+		c.Resources = append(c.Resources, ufw, &baselineFirewall{})
 	}
 	if cfg.Tuning {
 		c.Resources = append(c.Resources, baselineSwap{}, resources.WithID(sysctlFile, "baseline/sysctl"))
@@ -82,6 +82,8 @@ type baselineSSH struct{}
 
 // ID identifies the SSH baseline.
 func (baselineSSH) ID() string { return "baseline/ssh" }
+
+func (baselineSSH) FilePaths() []string { return []string{sshFile.Path} }
 
 // Inspect checks the drop-in path and root key login before proposing SSH changes.
 func (baselineSSH) Inspect(f system.Facts) (bool, string, error) {
@@ -159,13 +161,13 @@ func sshPorts(f system.Facts) []string {
 
 func hasLine(text, line string) bool { return strings.Contains("\n"+text+"\n", "\n"+line+"\n") }
 
-type baselineFirewall struct{}
+type baselineFirewall struct{ ports []string }
 
 // ID identifies the UFW baseline.
 func (baselineFirewall) ID() string { return "baseline/firewall" }
 
 // Inspect plans the allow rules before enabling a firewall with an eligible policy.
-func (baselineFirewall) Inspect(f system.Facts) (bool, string, error) {
+func (r *baselineFirewall) Inspect(f system.Facts) (bool, string, error) {
 	state, stateErr := f.ReadFile("/etc/ufw/ufw.conf")
 	policy, policyErr := f.ReadFile("/etc/default/ufw")
 	switch {
@@ -177,20 +179,25 @@ func (baselineFirewall) Inspect(f system.Facts) (bool, string, error) {
 	case policyErr == nil && !hasLine(string(policy), `DEFAULT_INPUT_POLICY="DROP"`):
 		return false, "UFW incoming policy is not DROP. Firewall left unchanged.", nil
 	}
-	if ports := sshPorts(f); len(ports) > 0 {
+	ports := sshPorts(f)
+	if r.ports == nil {
+		r.ports = ports
+	} else if !slices.Equal(r.ports, ports) {
+		return false, "", errors.New("SSH ports changed. Run plan again")
+	}
+	if len(ports) > 0 {
 		return true, "Allow SSH on TCP ports " + strings.Join(ports, ", ") +
 			", then enable UFW with incoming connections denied.", nil
 	}
 	return false, "No SSH port found. Firewall left unchanged.", nil
 }
 
-// Apply allows each detected SSH port before enabling UFW.
-func (baselineFirewall) Apply(ctx context.Context, s system.System) error {
-	ports := sshPorts(s)
-	if len(ports) == 0 {
-		return errors.New("no SSH port found. Firewall left unchanged")
+// Apply allows only the reviewed SSH ports before enabling UFW.
+func (r *baselineFirewall) Apply(ctx context.Context, s system.System) error {
+	if pending, _, err := r.Inspect(s); err != nil || !pending {
+		return err
 	}
-	for _, port := range ports {
+	for _, port := range r.ports {
 		rule := port + "/tcp"
 		argv := []string{"/usr/sbin/ufw", "allow", rule}
 		if err := resources.Command(ctx, s, time.Minute, "ufw allow "+rule, argv); err != nil {
@@ -219,6 +226,8 @@ type baselineSwap struct{}
 
 // ID identifies the swap file and its systemd unit.
 func (baselineSwap) ID() string { return "baseline/swap" }
+
+func (baselineSwap) FilePaths() []string { return []string{"/swapfile", swapUnit.Path} }
 
 // Inspect checks active swap, the file and unit paths, and available space.
 func (baselineSwap) Inspect(f system.Facts) (bool, string, error) {

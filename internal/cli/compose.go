@@ -29,9 +29,9 @@ func ValidateConfig(data []byte, extra []func(config.Config) resources.Component
 	if err == nil && len(extra) > 0 {
 		ctx := context.Background()
 		var declared composition
-		declared, err = compose(ctx, config.Config{}, extra, options{}, nil)
+		declared, err = compose(ctx, config.Config{}, extra, options{}, composition{})
 		if err == nil {
-			_, err = compose(ctx, cfg, extra, options{}, declared.scripts)
+			_, err = compose(ctx, cfg, extra, options{}, declared)
 		}
 	}
 	if err != nil {
@@ -44,7 +44,7 @@ func ValidateConfig(data []byte, extra []func(config.Config) resources.Component
 // against it in declaration order before any calls can be bound.
 func compose(
 	ctx context.Context, cfg config.Config, extra []func(config.Config) resources.Component,
-	o options, declared map[string]*resources.Script,
+	o options, declared composition,
 ) (composition, error) {
 	result := composition{
 		components: components.All(cfg),
@@ -55,8 +55,11 @@ func compose(
 			return c.Name == name
 		})
 	}
-	for _, factory := range extra {
+	for index, factory := range extra {
 		c := factory(cfg)
+		if declared.scripts != nil && c.Name != declared.extraNames[index] {
+			return composition{}, usage("Component name differs from its compile-time declaration: " + declared.extraNames[index])
+		}
 		if c.Name == "" || hasComponent(c.Name) {
 			return composition{}, usage("Invalid or duplicate extension name: " + c.Name)
 		}
@@ -77,7 +80,7 @@ func compose(
 				return composition{}, usage("Duplicate script ID: " + id)
 			}
 			if script != nil {
-				if d := declared[id]; declared != nil && (d == nil || !d.SameDeclaration(*script)) {
+				if d := declared.scripts[id]; declared.scripts != nil && (d == nil || !d.SameDeclaration(*script)) {
 					return composition{}, usage("Script differs from its compile-time declaration: " + id)
 				}
 				result.scripts[id] = script
@@ -98,12 +101,15 @@ func compose(
 			return composition{}, usage("Unknown operation: " + o.operand)
 		}
 	}
-	if len(result.scripts) < len(declared) {
-		for _, id := range slices.Sorted(maps.Keys(declared)) {
+	if len(result.scripts) < len(declared.scripts) {
+		for _, id := range slices.Sorted(maps.Keys(declared.scripts)) {
 			if result.scripts[id] == nil {
 				return composition{}, usage("Script missing from configured catalog: " + id)
 			}
 		}
+	}
+	if err := resources.CheckDestinations(result.components); err != nil {
+		return composition{}, usage(err.Error())
 	}
 	return result, nil
 }

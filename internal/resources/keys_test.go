@@ -98,7 +98,16 @@ func TestRootKeyLineEndings(t *testing.T) {
 	if reason := RootKeyLogin(f); reason == "" {
 		t.Error("a carriage return inside the key satisfied the root login check")
 	}
-	a := Account{config.Config{Developer: "dev", CreateDeveloper: true}}
+	a := Account{Config: config.Config{Developer: "dev", CreateDeveloper: true}}
+	if _, _, err := a.Inspect(f); err != nil {
+		t.Fatal(err)
+	}
+	malformed := file.Data
+	file.Data = key
+	if err := a.Apply(t.Context(), f); err == nil || len(f.Mutations()) != 0 {
+		t.Fatal("accepted a key that became eligible after review")
+	}
+	file.Data = malformed
 	if err := a.Apply(t.Context(), f); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +170,7 @@ func TestInitialKeysWrittenOnce(t *testing.T) {
 		if failSeed {
 			f.Errors["CreateAuthorizedKeys"] = errors.New("private-detail")
 		}
-		a := Account{config.Config{Developer: "dev", CreateDeveloper: true}}
+		a := Account{Config: config.Config{Developer: "dev", CreateDeveloper: true}}
 		key := systemtest.TestKey()
 		missing, message, err := a.Inspect(f)
 		if err != nil || !missing || len(f.Mutations()) != 0 || !strings.Contains(message, "1 ssh-ed25519") ||
@@ -215,7 +224,7 @@ func TestUnknownOrUnsafeRootSourceSkipsInitialKeys(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newAccountHost()
 			tc.edit(f)
-			a := Account{config.Config{Developer: "dev", CreateDeveloper: true}}
+			a := Account{Config: config.Config{Developer: "dev", CreateDeveloper: true}}
 			missing, message, err := a.Inspect(f)
 			if err != nil || !missing || !strings.Contains(message, tc.guidance) || len(f.Mutations()) != 0 {
 				t.Fatal("expected manual SSH guidance")

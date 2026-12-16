@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"sync"
 	"time"
 )
 
@@ -150,16 +151,43 @@ var (
 // InspectionLimit caps file reads and each captured command output stream, in bytes.
 const InspectionLimit = 8 << 20
 
+// DiskStats adds space and inode usage for doctor without extending the public Facts interface.
+func DiskStats(s Facts, path string) (uint64, int, int, error) {
+	if ro, ok := s.(readOnly); ok {
+		s = ro.Facts
+	}
+	if host, ok := s.(interface {
+		DiskStats(string) (uint64, int, int, error)
+	}); ok {
+		return host.DiskStats(path)
+	}
+	free, err := s.DiskUsage(path)
+	return free, -1, -1, err
+}
+
 // NewReadOnly exposes only Facts and enforces the query policy before forwarding calls.
-func NewReadOnly(s Facts) Facts { return readOnly{s} }
+func NewReadOnly(s Facts) Facts { return readOnly{Facts: s} }
+
+// ReportFacts shares identical package observations within one read-only report.
+func ReportFacts(s Facts) Facts { return readOnly{Facts: s, packages: new(sync.Map)} }
 
 type readOnly struct {
+	packages *sync.Map
 	// Facts limits the wrapper's method set to observations, even after a type assertion.
 	Facts
 }
 
 // Query checks the invocation's read policy before forwarding argv.
 func (s readOnly) Query(argv ...string) Result {
+	if s.packages != nil && packageQuery(argv) {
+		key := argv[len(argv)-1]
+		if r, ok := s.packages.Load(key); ok {
+			return r.(Result)
+		}
+		r := s.Facts.Query(argv...)
+		s.packages.Store(key, r)
+		return r
+	}
 	if !canQuery(argv) {
 		return Result{Code: -1, Err: ErrReadOnly.Error()}
 	}

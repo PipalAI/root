@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,13 +18,15 @@ import (
 type Account struct {
 	// Config supplies the developer name and permission to create the account.
 	Config config.Config
+	// SeedDigest binds the plan to the eligible key bytes without printing them.
+	SeedDigest *[sha256.Size]byte
 }
 
 // ID identifies the configured developer account.
 func (a Account) ID() string { return "account/user-account:" + a.Config.Developer }
 
 // Inspect describes account creation, initial key seeding, or the existing account to preserve.
-func (a Account) Inspect(s system.Facts) (bool, string, error) {
+func (a *Account) Inspect(s system.Facts) (bool, string, error) {
 	u, missing, err := a.inspectAccount(s)
 	if err != nil {
 		return false, "", err
@@ -31,10 +34,10 @@ func (a Account) Inspect(s system.Facts) (bool, string, error) {
 	if !missing {
 		summary := fmt.Sprintf("Preserve the existing developer account %s.", u.Name)
 		r := s.DevQuery(u, "test", "-s", paths.AuthorizedKeys(u.Home))
-		switch r.Code {
-		case 0:
+		switch {
+		case r.Code == 0:
 			return false, summary, nil
-		case 1:
+		case r.Code == 1 && r.Err == "":
 			return false, summary + " The default authorized_keys is missing or empty. " +
 				addDefaultKey(u.Name), nil
 		default:
@@ -43,6 +46,9 @@ func (a Account) Inspect(s system.Facts) (bool, string, error) {
 		}
 	}
 	seed := rootKeys(s)
+	if a.SeedDigest == nil {
+		a.SeedDigest = new(sha256.Sum256(seed.data))
+	}
 	return true, fmt.Sprintf(
 		"Create %s with a private primary group, a locked password and /bin/bash. %s",
 		a.Config.Developer, seed.summary(a.Config.Developer)), nil
@@ -55,6 +61,9 @@ func (a Account) Apply(ctx context.Context, s system.System) error {
 		return err
 	}
 	seed := rootKeys(s)
+	if a.SeedDigest == nil || *a.SeedDigest != sha256.Sum256(seed.data) {
+		return errors.New("initial SSH keys changed. Run plan again")
+	}
 	name := a.Config.Developer
 	argv := []string{
 		"useradd", "--create-home", "--home-dir", a.home(), "--shell", "/bin/bash",

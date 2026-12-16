@@ -24,6 +24,14 @@ if "$work/builder" -out "$work/second" 1</dev/null 2>"$work/print-error"; then
 fi
 grep -Fq 'write /dev/stdout' "$work/print-error"
 diff -rq -- "$work/first" "$work/second"
+# Exercise the detached manifest signature with an ephemeral fixture signer.
+ssh-keygen -q -t ed25519 -N '' -C fixture -f "$work/key"
+printf 'release %s\n' "$(<"$work/key.pub")" >"$work/signers"
+sums=$work/first/SHA256SUMS
+ssh-keygen -q -Y sign -f "$work/key" -n pipal-root "$sums"
+verify() { ssh-keygen -q -Y verify -f "$work/signers" -I release -n pipal-root -s "$sums.sig"; }
+verify <"$sums"
+if verify <<< 'changed' 2>/dev/null; then exit 1; fi
 (cd "$work/first" && shasum -a 256 -c SHA256SUMS)
 check=(python3 -IB "$here/check-release.py")
 reject() {

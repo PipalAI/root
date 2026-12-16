@@ -81,6 +81,17 @@ func (r *upgrade) Apply(ctx context.Context, s system.System) error {
 // ID identifies a stock tool in the workbench plan.
 func (r pinnedTool) ID() string { return "workbench/tool:" + r.Name }
 
+func (r pinnedTool) FilePaths() []string {
+	var paths []string
+	for _, asset := range []system.Asset{r.AMD64, r.ARM64} {
+		for name := range asset.Launchers {
+			paths = append(paths, filepath.Join("/usr/local/bin", name))
+		}
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths)
+}
+
 // Inspect recognizes managed launchers, preserves foreign launchers and reports partial installs.
 func (r pinnedTool) Inspect(f system.Facts) (bool, string, error) {
 	arch := f.Query("dpkg", "--print-architecture")

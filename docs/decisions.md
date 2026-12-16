@@ -18,6 +18,7 @@
 | Decision | Status | Rationale |
 | --- | --- | --- |
 | Offer JSON for inspection and operation discovery | Adopted | 2026-12-14. This revisits the Core and Workbench decision to drop JSON. Agents can distinguish pending work, unavailable checks and incomplete attempts without parsing terminal prose. Schema 1 covers only `doctor`, `plan`, `status` and the compiled `operations` catalog. Discovery avoids the attempt record created by an actual `run`. [CLI](cli.md#json-reports) |
+| Bind access inputs to review | Adopted | Initial account creation commits to the normalized eligible SSH keys without exposing them. Firewall activation uses only the reviewed SSH ports. Both require a new plan on drift. |
 | Check a reviewed plan under the apply lock | Adopted | A noninteractive agent can carry the pending scope from review to [apply](cli.md#apply) without a saved plan file or an open prompt. The ID detects drift. Authorization stays with the operator. |
 | Offer compact terminal reports | Adopted | 2026-12-12. Keep full reports by default so operators can review preserved items and manual steps. The optional shorter report keeps replacements and failures visible and checks progress output before every change. [CLI](cli.md#compact-reports) · [Local checks and line counts](results/terminal-prompts.md) |
 | Upgrade one managed Workbench tool explicitly | Adopted | 2026-12-12. Ordinary apply keeps existing installations. `upgrade TOOL` previews the compiled pin and `--yes` switches a verified launcher under the existing lock. Keeping the old tree avoids overwriting running code. [CLI](cli.md#upgrade) |
@@ -41,6 +42,7 @@ The maintainer approved owned files, declared command vectors and secret storage
 
 | Decision | Status | Rationale |
 | --- | --- | --- |
+| Require one owner per declared file path | Adopted | Competing writers can alternate contents on successive applies. Reject duplicate declarations before inspection, including guarded files. A validated replacement checks a separate staged candidate before publishing compiled content. |
 | Validate TOML and declarations without a host | Adopted | 2026-12-14. [ValidateConfig](build-on-root.md#validate-a-configuration-locally) lets machine repositories test their actual file and both factory passes without simulating a doctor report. The CLI and the test share catalog checks. |
 | Bind custom builds to an existing machine claim | Adopted | [MainForMachine](build-on-root.md#bind-a-build-to-a-machine) checks the claim before built-ins, operations and secret input. A guard on an extra resource would cover only commands that inspect that resource. Claim creation stays with the provisioning owner. |
 | Show unmet prerequisites separately | Adopted | [WaitFor](cli.md#plan-and-status) distinguishes a blocked resource from an optional skip without scheduling work outside the confirmed plan. Existing guards keep their reporting and exit codes. |

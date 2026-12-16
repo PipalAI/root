@@ -90,12 +90,23 @@ func (realSystem) ExecutableSHA256() ([]byte, error) {
 }
 
 // DiskUsage returns available bytes from the filesystem containing path.
-func (realSystem) DiskUsage(path string) (uint64, error) {
+func (s realSystem) DiskUsage(path string) (uint64, error) {
+	free, _, _, err := s.DiskStats(path)
+	return free, err
+}
+
+func (realSystem) DiskStats(path string) (uint64, int, int, error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(path, &st); err != nil {
-		return 0, err
+		return 0, 0, 0, err
 	}
-	return st.Bavail * uint64(st.Bsize), nil
+	percent := func(used, free uint64) int {
+		if used+free == 0 {
+			return -1
+		}
+		return int(100 * float64(used) / float64(used+free))
+	}
+	return st.Bavail * uint64(st.Bsize), percent(st.Blocks-st.Bfree, st.Bavail), percent(st.Files-st.Ffree, st.Ffree), nil
 }
 
 func (s realSystem) Users() ([]User, error)               { return s.passwd() }

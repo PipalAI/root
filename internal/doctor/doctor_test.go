@@ -105,6 +105,9 @@ func TestActionableHostFindings(t *testing.T) {
 	f.Script(system.Result{Out: "APT::Periodic::Unattended-Upgrade \"1\";\nUnattended-Upgrade::Allowed-Origins:: \"${distro_id}:${distro_codename}-security\";\n"}, "apt-config", "dump")
 	f.File(paths.Meminfo, "MemAvailable: 409600 kB\n", 0, 0444)
 	f.File(paths.Reboot, "", 0, 0644)
+	f.Used["/"] = [2]int{23, 85}
+	pressure, _ := runDoctor(t, f, "")
+	finding(t, pressure, "Disk", "warn", "85% inodes used")
 	f.Free["/var"] = 0
 	d, err := runDoctor(t, f, "")
 	if err != nil || d.ExitCode != apperr.Failure {

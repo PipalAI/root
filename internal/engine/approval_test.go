@@ -22,6 +22,7 @@ func TestApplyRefusesNewOwnedFileReplacement(t *testing.T) {
 	const path = "/etc/example/settings"
 	file := root.OwnedFile(path, "desired", 0644)
 	checkCreationCollision(t, file, path)
+	checkCreationCollision(t, struct{ root.Resource }{file}, path)
 }
 
 func TestApplyRefusesNewScriptFileReplacement(t *testing.T) {

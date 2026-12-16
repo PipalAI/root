@@ -123,8 +123,6 @@ func TestBaselineSSH(t *testing.T) {
 }
 
 func TestBaselineFirewall(t *testing.T) {
-	baseline := components.All(config.Config{Firewall: true})[3:4]
-	r := baseline[0].Resources[1]
 	ports := "port 22\nport 65535\nport 022\nport 0\nport 65536\nport +2\nport 22/tcp\nport 40 extra\n"
 	for _, tc := range []struct {
 		name, state, policy, ports, connection, message string
@@ -142,6 +140,8 @@ func TestBaselineFirewall(t *testing.T) {
 		{"state file missing", "", "DROP", "port 22\n", "", "ports 22,", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			baseline := components.All(config.Config{Firewall: true})[3:4]
+			r := baseline[0].Resources[1]
 			f := systemtest.Ubuntu()
 			if tc.state != "" {
 				f.File("/etc/ufw/ufw.conf", "# state\n"+tc.state+"\n", 0, 0644)
@@ -168,6 +168,11 @@ func TestBaselineFirewall(t *testing.T) {
 				}
 			}
 			if tc.name == "ports" {
+				f.Script(system.Result{Out: "port 2222\n"}, sshFacts...)
+				if err := r.Apply(t.Context(), f); err == nil || len(f.Mutations()) != 0 {
+					t.Fatal("accepted changed ports")
+				}
+				f.Script(system.Result{Out: tc.ports}, sshFacts...)
 				if err := r.Apply(t.Context(), f); err != nil {
 					t.Fatal(err)
 				}

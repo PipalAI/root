@@ -71,11 +71,19 @@ func TestReviewedApply(t *testing.T) {
 		}
 		return r.PlanID
 	}
-	for _, change := range []string{"none", "replacement", "converged", "extra work", "image", "configuration", "machine"} {
+	for _, change := range []string{"none", "replacement", "converged", "extra work", "image", "configuration", "machine", "initial keys"} {
 		t.Run(change, func(t *testing.T) {
 			f := claimedHost()
+			if change == "initial keys" {
+				delete(f.Accounts, "dev")
+				delete(f.Nodes, "/home/dev")
+				f.Nodes[paths.Config].Data += "create_developer = true\n"
+				f.File(paths.AuthorizedKeys("/root"), systemtest.TestKey(), 0, 0600)
+			}
 			id := review(f)
 			switch change {
+			case "initial keys": // Same type and count, different key.
+				f.Nodes[paths.AuthorizedKeys("/root")].Data = strings.TrimSuffix(systemtest.TestKey(), "A") + "B"
 			case "replacement":
 				f.File(path, "other", 0, 0644)
 			case "converged":

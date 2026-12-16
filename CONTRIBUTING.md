@@ -4,7 +4,7 @@ Start with the [code tour](docs/code-tour.md), [architecture](docs/architecture.
 
 ## Run the checks
 
-Use Go 1.27 or newer, Bash and Python 3. With Go dependencies cached, one offline command checks formatting, vets and tests the root module and all three examples, tests a custom command name, vets both Linux targets and checks the SVGs. In a Git checkout it runs ShellCheck when available. Linux also runs all four recipe fixtures and needs `git`, `jq`, `openssl` and `python3` in `/usr/bin`.
+Use Go 1.27 or newer, Bash and Python 3. With Go dependencies cached, one offline command checks formatting, vets and tests the root module and all three examples, tests a custom command name, vets both Linux targets and checks the SVGs. In a Git checkout it runs ShellCheck when available. Linux also runs all recipe fixtures with Python 3.11 or newer and needs `git`, `jq`, `openssl` and `python3` in `/usr/bin`.
 
 ```sh
 bash tests/check.sh

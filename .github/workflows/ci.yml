@@ -52,11 +52,10 @@ jobs:
       - name: Check recipe scripts and artwork offline
         if: runner.os == 'Linux'
         run: |
-          bash recipes/usermanager/scripts_test.sh
-          bash recipes/rootlessdocker/scripts_test.sh
-          bash recipes/discoursedev/scripts_test.sh
-          python3 -IB recipes/githubapp/scripts_test.py
+          for check in recipes/*/scripts_test.sh; do bash "$check"; done
+          for check in recipes/*/scripts_test.py; do python3 -IB "$check"; done
           python3 -IB branding/generate.py --svg-only --check
+          bash tests/integration/test-release.sh
       - run: go test -ldflags '-X github.com/PipalAI/root/internal/paths.Command=ops-root' ./internal/cli
       - name: Check the personal and Discourse examples outside the checkout
         env:

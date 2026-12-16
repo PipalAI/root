@@ -67,7 +67,7 @@ func dispatch(
 	var declared composition
 	err := errors.Join(parseErr, ctx.Err())
 	if err == nil && (len(extra) > 0 || o.command == "run" || o.command == "operations" || o.singleScriptStatus()) {
-		declared, err = compose(ctx, config.Config{}, extra, o, nil)
+		declared, err = compose(ctx, config.Config{}, extra, o, composition{})
 	}
 	if err == nil && !o.help && o.command != "" && o.command != "version" && o.command != "operations" {
 		err = o.machine.check(system.NewReadOnly(s))
@@ -119,7 +119,7 @@ func dispatch(
 			err = storeSecret(ctx, s, streams.In, w, o)
 		}
 	default:
-		code, err = runConfiguredCommand(ctx, s, streams, w, o, extra, declared.scripts, report)
+		code, err = runConfiguredCommand(ctx, s, streams, w, o, extra, declared, report)
 	}
 
 	if report != nil {

@@ -110,7 +110,7 @@ The starter sets `create_developer = true` only when the account does not exist,
 | Developer account | Exists with UID 1000 or higher, a login shell and a reachable home, or can be created |
 | Developer sudo | `sudo -n -l -U NAME` reports no sudo. Needs root |
 | Root SSH | Effective `PermitRootLogin` and `PasswordAuthentication` for root. Needs root |
-| Disk | At least 1 GiB free on `/` and `/var` |
+| Disk | Fails below 1 GiB available on `/` or `/var`. Warns at 85% space or inode use |
 | Memory | `MemAvailable` of 512 MiB or more, else a warning |
 | Apt and dpkg | `dpkg --audit` reports nothing |
 | Security updates | `unattended-upgrades` is installed and periodic, with a security origin. Pending updates are not listed |
@@ -160,7 +160,7 @@ Compiled scripts use stable `component/name` IDs. Their status line can include 
 
 For a noninteractive change, review `pipal-root plan --exit-code --json` in the authorized root session. Check the complete report and pending scope. Once authorized, use `pipal-root apply --yes --expect-plan ID` with that report's 64 lowercase hexadecimal `plan_id`. A mismatch exits 1 before the command log or resource changes. Inspect again and compare the difference. Never retry by dropping the guard.
 
-The ID covers the running binary, parsed configuration, machine name and system ID on bound builds, and the ordered pending IDs, descriptions and replacement decisions. Other rows can change. The ID grants no access, has no expiry and cannot detect changes hidden behind the same description, such as a new package in a repository. Verify the target independently. Root still checks each resource before changing it.
+The ID covers the running binary, parsed configuration, machine name and system ID on bound builds, the ordered pending IDs, descriptions and replacement decisions, and a digest of any initial SSH key selection. The digest stays out of reports. Apply checks the selected keys again before account creation and the planned SSH ports before changing firewall rules. Other rows can change. The ID grants no access, has no expiry and cannot detect changes hidden behind the same description, such as a new package in a repository. Verify the target independently. Root still checks each resource before changing it.
 
 `apply` checks, in order: the platform and systemd (exit 3), root (1), that it runs from an installed executable in root-owned directories (1), that the configuration is readable (2), root-owned along its path (1) and valid (2). It then takes the lock (exit 4 when held), prints the plan and asks for confirmation when anything is pending.
 

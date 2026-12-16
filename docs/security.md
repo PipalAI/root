@@ -54,6 +54,8 @@ Root remembers the initial ID for the invocation. It checks again after reading 
 
 `OwnedFile` is for explicit paths a compiled extension owns. It can create missing parent directories at `0755` under trusted ancestors. The destination must be a lexically normalized absolute path. A symlink, directory, non-root owner or group, or multiply linked file is preserved. A regular root:root file with one link is eligible for replacement when contents or mode differ. Choose a path reserved for the extension, since the file's metadata establishes eligibility and provides no proof of which program created it.
 
+`ValidatedOwnedFile` requires a separate matching candidate under trusted parents and runs a fixed validator before publishing the compiled bytes. Use a read-only validator and keep other privileged writers away from both paths.
+
 Publication uses a temporary file in the destination directory. The writer sets its root:root ownership and mode, syncs it, and renames it into place. If a row showed no replacement, apply refuses to replace an owned file in that row at recheck or at publication. A script body and its companion check share one row. Fresh creates use exclusive publication. Replacement checks that the destination still names the same eligible file immediately before rename. File modes can use the bits in `0755`, and `OwnedFile` defaults to `0644`. Desired content is limited to 8 MiB. An eligible existing file above the inspection limit is treated as different and can be replaced. [File resource and recovery](architecture.md#resources)
 
 ## Secret storage
@@ -98,7 +100,7 @@ The kernel then applies the developer's own permissions. A link the developer co
 
 ## Initial SSH keys
 
-Apply copies keys only into an account it creates in the same run. It never adds keys to an existing account or on a later run. A key file the developer deletes stays deleted.
+Apply checks the normalized key selection against the reviewed digest immediately before creating the account. Even a substitution with the same type and count requires a new plan. Apply copies keys only into an account it creates in the same run. It never adds keys to an existing account or on a later run. A key file the developer deletes stays deleted.
 
 - Root's settings from `sshd -T -C user=root` must show `PubkeyAuthentication yes` and `PermitRootLogin` `yes`, `prohibit-password` or `without-password`.
 - For `AuthorizedKeysFile`, Root accepts `.ssh/authorized_keys` or `.ssh/authorized_keys2`, each with at most one `/root/` or `%h/` prefix. Root's home must be root-owned and not group- or world-writable.

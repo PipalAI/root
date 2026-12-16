@@ -8,6 +8,15 @@ The [webapp example](../examples/webapp/) defines its own component. The [Discou
 
 The optional [GitHub App recipe](../recipes/githubapp/) sets up one developer checkout with a public HTTPS origin and a separate private repository. The build supplies the App and repository names. The operator installs the key separately, reviews the checkout plan, then verifies access without pushing. The recipe has offline tests. Live GitHub authentication with this public implementation remains unverified.
 
+## Optional resources
+
+Add these scripts to a component's `Resources` slice. The [personal starter](../examples/personal/) demonstrates offline validation. Keep installation and upgrade decisions separate.
+
+- [gitupdate](../recipes/gitupdate/) provides `gitupdate.Operation([]gitupdate.Checkout{{Dir: "app", Origin: "https://example.com/dev/app.git"}}, "projects/preview")`. The developer operation `update-repositories` checks exact HTTPS origins under `~/projects`, skips local work and any selected home-relative exclusions, and only fast-forwards clean `main` branches. It rechecks eligibility after fetch.
+- [misepin](../recipes/misepin/) provides `Go(version)`, `Lazygit(initial)`, `UpdateLazygit()` and `NodeCheck(required...)` for developer scripts. Use Python 3.11+ and Workbench mise. Use one numeric pin per managed `conf.d/go.toml` or `conf.d/lazygit.toml`. Setup selects the declared Go version and preserves an existing lazygit pin. Explicit lazygit updates use mise's latest stable version and refuse downgrades. Actions verify the installed program and staged resolution before switching. Checks bypass mise. Keep other writers away during updates.
+- [systemd](../recipes/systemd/) provides `VerifyTimer(name, service, timer)` after matching `0644` owned files under `/etc/systemd/system`. Pass the unit stem and both file contents. The setup verifies digests, syntax, loaded paths and reload state. It never enables or starts the timer. See the [webapp](../examples/webapp/main.go).
+- `systemd.Service(name, port)` checks the named service and, for a nonzero port, HTTP 200 on loopback `/healthz`. `systemd.Backup(name, maxAge)` checks the timer, service result and age of `/var/lib/NAME/success`. Have the job update that marker only after verifying the backup. Missing, future or stale markers need attention. A restore still needs an independent drill. Both checks use the unit stem as the script ID and run as root during status.
+
 ## Author contract
 
 Give each package one job, a unique component name and stable resource IDs. Script IDs determine installed paths and operation records. Export `Component(cfg root.Config) root.Component` unless you need build-time options. Use the standard library and Root's public API, with `root.Facts` and `root.System` for host access.

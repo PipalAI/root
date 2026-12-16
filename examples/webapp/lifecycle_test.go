@@ -30,6 +30,8 @@ func TestWebappLifecycle(t *testing.T) {
 	f.Dir("/var/lib", 0, 0755)
 	f.Script(root.Result{Code: 1}, gitAction+".check")
 	f.Script(root.Result{Code: 1}, secretCheck)
+	const units = scriptDir + "verify-units"
+	f.Script(root.Result{Code: 1}, units+".check")
 	f.Script(root.Result{}, healthCheck)
 	gitRuns, echoRuns, reloads, echoExit := 0, 0, 0, 0
 	apt := [][]string{
@@ -50,8 +52,12 @@ func TestWebappLifecycle(t *testing.T) {
 			if helper := f.Nodes[helperPath]; helper == nil || helper.Mode != 0755 {
 				t.Fatal("syntax check ran before executable helper publication")
 			}
-		case slices.Equal(a, []string{"systemctl", "daemon-reload"}):
+		case slices.Equal(a, []string{units}):
 			reloads++
+			if reloads == 1 {
+				return root.Result{Code: 1}, nil
+			}
+			f.Script(root.Result{}, units+".check")
 		default:
 			t.Fatalf("unexpected root action %q", a)
 		}
@@ -121,6 +127,8 @@ func TestWebappLifecycle(t *testing.T) {
 		requireInOrder(t, report, "pending  webapp/apt-packages", "pending  webapp/root-file:/etc/webapp.conf",
 			"pending  webapp/dev-dir:projects/webapp", "webapp/git-init", "Create "+helperPath, "webapp/echo", "webapp/health", "webapp/secret-ready", "Create "+unitPath, "Create "+timerPath)
 	}
+	run(1, "apply", "--yes")
+	requireInOrder(t, run(10, "plan", "--exit-code"), "pending  webapp/verify-units", "1 pending.")
 	run(0, "apply", "--yes")
 	config := f.Nodes["/etc/webapp.conf"]
 	if len(apt) != 0 || config == nil || !config.RootOwnedFile() || config.Mode != 0644 || config.Data != "mode=dev\n" {

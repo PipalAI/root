@@ -38,6 +38,8 @@ type Fake struct {
 	Accounts map[string]system.User
 	// Free holds available bytes by filesystem path.
 	Free map[string]uint64
+	// Used holds space and inode percentages by path.
+	Used map[string][2]int
 	// Commands maps NUL-separated argument vectors to scripted results.
 	Commands map[string]system.Result
 	// Errors holds injected failures keyed by method or by method, space and first argument.
@@ -75,6 +77,7 @@ func New() *Fake {
 		Nodes:    map[string]*Node{},
 		Accounts: map[string]system.User{},
 		Free:     map[string]uint64{},
+		Used:     map[string][2]int{},
 		Commands: map[string]system.Result{},
 		Errors:   map[string]error{},
 		locks:    map[string]chan struct{}{},
@@ -157,6 +160,11 @@ func (f *Fake) DiskUsage(path string) (uint64, error) {
 		return free, nil
 	}
 	return 0, fs.ErrNotExist
+}
+
+func (f *Fake) DiskStats(path string) (uint64, int, int, error) {
+	free, err := f.DiskUsage(path)
+	return free, f.Used[path][0], f.Used[path][1], err
 }
 
 // OS records the observation and returns Kernel.

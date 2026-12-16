@@ -4,7 +4,10 @@ package testsupport
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"io"
+	"strings"
 
 	"github.com/PipalAI/root"
 	"github.com/PipalAI/root/internal/cli"
@@ -62,4 +65,27 @@ func RunForMachine(
 	extra ...func(root.Config) root.Component,
 ) int {
 	return cli.RunContext(context.Background(), &name, args, f, in, out, stderr, extra...)
+}
+
+// InstalledFiles lists final path, UID:GID, mode and SHA-256 in write order.
+// Call after a successful fake apply with synthetic inputs and a fresh call log.
+func InstalledFiles(f *Fake) []string {
+	var files []string
+	for _, c := range f.Calls {
+		var path string
+		switch {
+		case c.Method == "WriteFileAtomic":
+			path = c.Args[0]
+		case c.Method == "DevRun" && c.Args[0] == "dd":
+			path = strings.TrimPrefix(c.Args[1], "of=")
+		case c.Method == "DevRun" && c.Args[0] == "mv":
+			path = c.Args[len(c.Args)-1]
+		default:
+			continue
+		}
+		if n := f.Nodes[path]; n != nil && n.Mode.IsRegular() {
+			files = append(files, fmt.Sprintf("%s %d:%d %04o %x", path, n.UID, n.GID, n.Mode, sha256.Sum256([]byte(n.Data))))
+		}
+	}
+	return files
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"path/filepath"
 
 	"github.com/PipalAI/root/internal/apperr"
@@ -72,19 +71,15 @@ func applyPending(
 			}
 			continue
 		}
-		host := s
-		if r.CreateOnly {
-			if !result.CreateOnly {
-				return fmt.Errorf("%s: %w", r.ID(), resources.ErrCreationConflict)
-			}
-			host = createOnly{s}
+		if r.CreateOnly && !result.CreateOnly {
+			return fmt.Errorf("%s: %w", r.ID(), resources.ErrCreationConflict)
 		}
 		// Rechecking and printing progress can both block. File writes have no context.
 		script, ok := r.Resource.(*resources.Script)
 		if err := errors.Join(w.Applying(r.ID(), ok && script.Kind == "setup"), ctx.Err()); err != nil {
 			return err
 		}
-		if err := r.Apply(ctx, host); err != nil {
+		if err := resources.ApplyPlanned(ctx, s, r.Resource, r.Replaces); err != nil {
 			if errors.Is(err, resources.ErrCreationConflict) {
 				return fmt.Errorf("%s: %w", r.ID(), resources.ErrCreationConflict)
 			}
@@ -92,16 +87,6 @@ func applyPending(
 		}
 	}
 	return ctx.Err()
-}
-
-// A file can appear after the recheck, before the resource's final inspection.
-type createOnly struct{ system.System }
-
-func (s createOnly) WriteFileAtomic(path string, data []byte, mode fs.FileMode, replace bool) error {
-	if replace {
-		return resources.ErrCreationConflict
-	}
-	return s.System.WriteFileAtomic(path, data, mode, false)
 }
 
 func acquireLock(s system.System) (io.Closer, error) {

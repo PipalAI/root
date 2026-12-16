@@ -187,7 +187,7 @@ Outside `internal/system`, `TestOnlySystemAccessesHost` parses the module-root G
 
 ## Facts
 
-Nothing is collected ahead of time or cached between runs. Each consumer reads what it needs through `Facts` when it runs, and `engine.Apply` reads again before each change.
+Nothing is collected ahead of time or cached between runs. Within one `plan` or `status`, `ReportFacts` reuses identical dpkg architecture and package queries. Identity checks, guards and probes still run. Apply uses live queries throughout.
 
 | Fact | Source | Consumers |
 | --- | --- | --- |
@@ -198,7 +198,7 @@ Nothing is collected ahead of time or cached between runs. Each consumer reads w
 | Root keys | `/root/.ssh/authorized_keys` and `authorized_keys2` | `rootKeys` |
 | Developer home | `DevQuery` `test` and `cat` | `Account`, `homeItem`, doctor |
 | Trust | `Resolve`, `Lstat` chain, `Executable` | `trust`, `TrustedDirectory` |
-| Host health | `DiskUsage`, `/proc/meminfo`, `dpkg --audit`, `apt-config dump`, `systemctl is-system-running`, `sudo -n -l -U`, `/run/reboot-required` | `doctor`. The swap resource also reads free space on `/` |
+| Host health | `DiskStats`, `/proc/meminfo`, `dpkg --audit`, `apt-config dump`, `systemctl is-system-running`, `sudo -n -l -U`, `/run/reboot-required` | `doctor`. The swap resource also reads free space on `/` |
 | Environment | `TERM`, `NO_COLOR`, `SUDO_USER`, terminal state, clock | `output`, `init`, `confirm`, log name |
 
 ## Resources
@@ -278,7 +278,7 @@ The terminal and JSON reports share `engine.InspectRows`. It calls `resources.De
 4. Pass the pending rows to the confirmation callback, even for an empty plan. For `apply --yes --expect-plan ID`, compare the [reviewed plan](cli.md#apply) using the same inspection. Linux streams the running image through SHA-256 without loading it into memory. Interactive confirmation only prompts for pending work. Revalidate the claim, executable trust and parsed configuration. A mismatch, decline or failure stops here.
 5. Create the logs directory (0755) and `NewLog` at `logs/apply-<UTC yyyymmddThhmmssZ>-<RunID>.log`. Print its path. A converged run still opens a log.
 6. Attach the log with `WithCommandLog` and `WithQueryLog`.
-7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. A blocked `WaitFor` item prints `waiting` even in compact mode. If the row now needs an owned-file replacement and none was planned for that row, stop and ask the operator to run plan again. Otherwise print `Applying ID` and check for cancellation again before calling `Apply`. For an owned file or script row planned without replacement, `createOnly` also blocks replacement at publication if a file appeared after the recheck. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
+7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. A blocked `WaitFor` item prints `waiting` even in compact mode. If the row now needs an owned-file replacement and none was planned for that row, stop and ask the operator to run plan again. Otherwise print `Applying ID` and check for cancellation again before calling `Apply`. `ApplyPlanned` carries the replacement decision through the resource context. Publication checks it again, including for owned files inside custom wrappers. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
 8. Close the log, then release the lock.
 
 With [compact reports](cli.md#compact-reports), inspection omits headings and present rows. Only a fresh script installation can supply a shorter plan description. The engine still checks each progress write before applying the resource. `Writer.EndProgress` finishes a group of dots when the component changes, before a setup action and when apply returns.
@@ -416,7 +416,7 @@ Recovery uses live-state inspection and manual steps for partial results. Apply 
 A separate module calls `root.Main(factories...)` with `func(Config) Component` values. Author guide and API: [Build on Root](build-on-root.md).
 
 - **Composition.** `cli.compose` appends extras after the built-ins in argument order. It clones each resource list, binds script declarations with qualified names and prefixes other IDs with `WithID`. For example, `spool` becomes `webapp/spool`.
-- **Local validation.** `root.ValidateConfig` parses bounded TOML and uses the same two passes through `compose` as the CLI. It checks declarations without binding calls or installing command permissions.
+- **Local validation.** `root.ValidateConfig` parses bounded TOML and uses the same two passes through `compose` as the CLI. The configured pass must preserve component names and order. Both passes reject duplicate fixed file destinations, including guarded files, scripts and companion probes. Neither pass binds calls or installs command permissions.
 - **Requirements.** Before appending an extra component, `compose` checks each name in `Requires` against the built-ins and the extras already appended. A missing or later component causes exit 2. A built-in counts even when its switches are off. [Component order](build-on-root.md#component-order)
 - **Names.** An empty name or one already used exits 2. Validation runs first with a zero `Config`, before the CLI reads through the supplied `System` interface, and again with the loaded configuration for `plan`, `status`, `apply` and `run`. `version` and `doctor` print `Extra components: ...`.
 - **Author API.** `AptPackages`, `RootFile`, `DeveloperDir`, `DeveloperFile` and `PinnedTool` reuse stock resources. `OwnedFile(path, content, mode, then ...[]string)` adds explicit file replacement and follow-ups. `Unless(resource, guard)` can skip a resource with a reason. `WaitFor(resource, guard)` keeps a deferred prerequisite visible. The caller supplies a valid name to `SecretPath(name)`, which builds the path. The CLI validates the name passed to `secret NAME`. [Public API](build-on-root.md#public-api) · [Secret name rules](cli.md#secret)

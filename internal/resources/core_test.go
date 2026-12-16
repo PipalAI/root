@@ -28,7 +28,7 @@ func TestAccountConflictsAndOptIn(t *testing.T) {
 		{"unknown account", true, func(f *systemtest.Fake) { f.Errors["LookupUser dev"] = fs.ErrPermission }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := Account{config.Config{Developer: "dev", CreateDeveloper: tc.create}}
+			a := Account{Config: config.Config{Developer: "dev", CreateDeveloper: tc.create}}
 			f := systemtest.Ubuntu()
 			tc.prep(f)
 			if _, _, err := a.Inspect(f); err == nil {
@@ -43,7 +43,7 @@ func TestAccountConflictsAndOptIn(t *testing.T) {
 
 func TestExistingAccountUsesDeveloperProbeAndIsPreserved(t *testing.T) {
 	f := systemtest.Ubuntu()
-	a := Account{config.Config{Developer: "dev", CreateDeveloper: true}}
+	a := Account{Config: config.Config{Developer: "dev", CreateDeveloper: true}}
 	keyFile := paths.AuthorizedKeys("/home/dev")
 	delete(f.Nodes, keyFile)
 	missing, message, err := a.Inspect(f)

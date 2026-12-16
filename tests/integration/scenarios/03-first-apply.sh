@@ -32,12 +32,13 @@ check_keys_absent() {
     grep -Fqf "$work/key-blobs" "$@" || rc=$?
     [[ $rc == 1 ]] || { echo 'Could not confirm fixture keys were absent from output and logs.' >&2; exit 1; }
 }
-call 0 root plan
+call 10 root plan --exit-code --json
+plan=$(python3 -IB -c 'import json,sys; print(json.load(sys.stdin)["plan_id"])' <"$out")
 check_keys_absent "$out"
 dpkg-query -W -f='${binary:Package}\t${db:Status-Status}\n' | awk '$2 == "installed" {print $1}' | sort >"$work/installed-before"
 sources() { find /etc/apt \( -path /etc/apt/sources.list -o -path '/etc/apt/sources.list.d/*' \) -type f -print0 | sort -z | xargs -0 -r sha256sum; }
 sources >"$work/sources-before"
-call 0 root apply --yes
+call 0 root apply --yes --expect-plan "$plan"
 sources >"$work/sources-after"
 cmp -s "$work/sources-before" "$work/sources-after"
 [[ $(id -u dev) -ge 1000 && $(id -nG dev) == dev ]]

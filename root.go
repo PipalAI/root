@@ -50,8 +50,8 @@ func CommandName() string { return paths.Command }
 // and DockerRootless select host features.
 type Config = config.Config
 
-// ValidateConfig parses TOML and checks the build's component order and script
-// declarations with both a zero Config and the parsed Config. It returns a zero
+// ValidateConfig checks component order, file destinations and scripts with
+// both a zero Config and the parsed TOML configuration. It returns a zero
 // Config on error. It does not check a machine claim, inspect resources or run guards.
 func ValidateConfig(data []byte, extra ...func(Config) Component) (Config, error) {
 	return cli.ValidateConfig(data, extra)
@@ -73,7 +73,8 @@ type Component = resources.Component
 //
 // ID is local to the component. Inspect reports whether work is pending and supplies
 // the plan message. An error stops inspection. The engine reinspects pending resources before applying them.
-// A resource may implement Vectors() (root, dev [][]string) to declare exact commands.
+// A resource may implement Vectors() (root, dev [][]string) to declare exact commands
+// and FilePaths() []string to declare fixed file destinations for conflict checks.
 type Resource = resources.Resource
 
 // Script declares a compiled action or probe in a component's resource list.
@@ -172,13 +173,21 @@ func RootFile(path, content string) Resource {
 // the file stays in place and apply reports the remaining vectors for manual recovery.
 // Its local ID is "file:<path>".
 func OwnedFile(path, content string, mode fs.FileMode, then ...[]string) Resource {
-	file := resources.RootFile{
-		Path:    path,
-		Content: content,
-		Mode:    mode,
-		Replace: true,
-		Then:    then,
-	}
+	file := resources.RootFile{Path: path, Content: content, Mode: mode, Replace: true, Then: then}
+	return resources.WithID(file, "file:"+path)
+}
+
+// Validation declares the candidate path, validator command and public summary.
+// Before optionally checks a prerequisite at apply before invoking the validator.
+type Validation = resources.Validation
+
+// ValidatedOwnedFile publishes content only after a one-minute root command
+// validates a separate matching OwnedFile installed earlier. Command must name
+// an absolute executable and include Candidate as an argument. A foreign
+// destination stops inspection. The local ID is "file:<path>".
+func ValidatedOwnedFile(path, content string, mode fs.FileMode, v Validation) Resource {
+	v.Command = slices.Clone(v.Command)
+	file := resources.RootFile{Path: path, Content: content, Mode: mode, Replace: true, Validation: &v}
 	return resources.WithID(file, "file:"+path)
 }
 
