@@ -33,30 +33,35 @@ func MemoryLimits(cfg root.Config, high, max uint32) root.Resource {
 		summary += fmt.Sprintf(" and MemoryMax=%dM", max)
 	}
 	args := fmt.Sprintf("(%d, %d)\n", high, max)
-	setup := root.Script{
+	return withLocalDeveloper(cfg, root.Script{
 		Name: "memory", Kind: "setup", As: "root", Timeout: time.Minute,
 		Summary: summary + " on the developer's user slice now and at boot",
 		Body:    memory + "apply" + args, Check: memory + "check" + args,
-	}
-	return root.Unless(setup, func(f root.Facts) (string, error) {
-		return "", inspect(f, cfg)
 	})
 }
 
 // Component enables linger and starts the local developer's user manager.
 func Component(cfg root.Config) root.Component {
-	setup := root.Script{
-		Name: "enable", Kind: "setup", As: "root", Timeout: time.Minute,
+	return root.Component{
+		Name:      "user-manager",
+		Requires:  []string{"account"},
+		Resources: []root.Resource{Enable(cfg, "enable")},
+	}
+}
+
+// Enable returns the linger and user manager setup under a caller's script name.
+func Enable(cfg root.Config, name string) root.Resource {
+	return withLocalDeveloper(cfg, root.Script{
+		Name: name, Kind: "setup", As: "root", Timeout: time.Minute,
 		Summary: "Enable linger and start the developer's systemd user manager",
 		Body:    enable, Check: check,
-	}
-	return root.Component{
-		Name:     "user-manager",
-		Requires: []string{"account"},
-		Resources: []root.Resource{root.Unless(setup, func(f root.Facts) (string, error) {
-			return "", inspect(f, cfg)
-		})},
-	}
+	})
+}
+
+func withLocalDeveloper(cfg root.Config, setup root.Script) root.Resource {
+	return root.Unless(setup, func(f root.Facts) (string, error) {
+		return "", inspect(f, cfg)
+	})
 }
 
 func inspect(f root.Facts, cfg root.Config) error {

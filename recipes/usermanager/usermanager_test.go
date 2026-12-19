@@ -45,6 +45,38 @@ func TestCatalog(t *testing.T) {
 	}
 }
 
+func TestEnableReusesExistingScriptName(t *testing.T) {
+	const path = "/var/lib/pipal-root/scripts/work/linger"
+	factory := func(cfg root.Config) root.Component {
+		return root.Component{Name: "work", Resources: []root.Resource{Enable(cfg, "linger")}}
+	}
+	f := testsupport.Workbench()
+	f.File("/etc/passwd", local, 0, 0644)
+	f.File(marker, "", 0, 0644)
+	f.File(path, "#!/bin/bash\nexit 1\n", 0, 0755)
+	f.File(path+".check", "#!/bin/bash\nexit 2\n", 0, 0755)
+	f.Script(root.Result{}, path+".check")
+	var out bytes.Buffer
+	if code := testsupport.Run([]string{"apply", "--yes"}, f, nil, &out, &out, factory); code != 0 {
+		t.Fatalf("apply exit %d: %s", code, &out)
+	}
+	if f.Nodes[path].Data != enable || f.Nodes[path+".check"].Data != check || f.Nodes[action] != nil {
+		t.Fatal("expected both scripts at the original paths")
+	}
+	checked := false
+	for _, c := range f.Calls {
+		if c.Method == "ObserveScript" && slices.Equal(c.Args, []string{path + ".check"}) {
+			checked = true
+		}
+		if c.Method == "Execute" {
+			t.Fatal("unexpected setup on a healthy host", c)
+		}
+	}
+	if !checked {
+		t.Fatal("missing check at the original path")
+	}
+}
+
 func TestMemoryLimits(t *testing.T) {
 	const path = "/var/lib/pipal-root/scripts/work/memory"
 	factory := func(high, maximum uint32) func(root.Config) root.Component {
