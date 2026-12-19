@@ -28,6 +28,7 @@ type reportContract struct {
 	Resources []struct {
 		Component, ID, State, Message, Check, As string
 		ScriptKind                               string `json:"script_kind"`
+		HistoryOnly                              bool   `json:"history_only"`
 		Skipped, Waiting, Preserved, Replaces    bool
 		Last                                     *struct {
 			Started  string
@@ -198,6 +199,7 @@ func TestJSONCheckAndAttempt(t *testing.T) {
 		{"0", "present", "healthy", 0, 0},
 		{"0", "attention", "unhealthy", 1, 10},
 		{"7", "attention", "healthy", 0, 10},
+		{"7", "attention", "unhealthy", 1, 10},
 		{"-", "attention", "healthy", 0, 10},
 		{"private-fixture", "error", "healthy", 0, 1},
 	} {
@@ -215,6 +217,9 @@ func TestJSONCheckAndAttempt(t *testing.T) {
 		}
 		if row.ID != "demo/job" || row.ScriptKind != "operation" || row.As != "root" || row.State != tc.state || row.Check != tc.health || probes != 1 {
 			t.Fatal(tc, row, probes)
+		}
+		if row.HistoryOnly != (tc.record == "7" && tc.health == "healthy") {
+			t.Fatal(tc, row)
 		}
 		one := inspectJSON(t, f, []string{"status", "demo/job", "--exit-code"}, tc.code, tc.code != 1, factory)
 		if r.Selector != "" || one.Selector != row.ID || len(one.Resources) != 1 || !reflect.DeepEqual(one.Resources[0], row) {
@@ -247,16 +252,42 @@ func TestJSONCheckAndAttempt(t *testing.T) {
 	}
 	// A plan reads neither the operation's probe nor its malformed attempt.
 	r := inspectJSON(t, f, []string{"plan", "--exit-code"}, 0, true, factory)
-	if row := r.Resources[len(r.Resources)-1]; row.Check != "" || row.Last != nil {
+	if row := r.Resources[len(r.Resources)-1]; row.Check != "" || row.Last != nil || row.HistoryOnly {
 		t.Fatal(row)
 	}
 	f.File(recordPath, start+" 7\n", 0, 0644)
 	f.File(jobPath+".check", "private-fixture", 0, 0755)
 	r = inspectJSON(t, f, []string{"status", "--exit-code"}, 10, true, factory)
 	row := r.Resources[len(r.Resources)-1]
-	if row.State != "pending" || !row.Replaces || row.Check != "unavailable" || row.Last == nil || row.Last.ExitCode == nil || *row.Last.ExitCode != 7 {
+	if row.State != "pending" || !row.Replaces || row.HistoryOnly || row.Check != "unavailable" || row.Last == nil || row.Last.ExitCode == nil || *row.Last.ExitCode != 7 {
 		t.Fatal(row)
 	}
+}
+
+func TestHistoryOnlyRequiresUnobstructedInspection(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("operation")
+	f.File(recordPath, "2026-01-01T00:00:00Z 1\n", 0, 0644)
+	f.File(jobPath, s.Body, 0, 0755)
+	check := func(r root.Resource, history bool) {
+		t.Helper()
+		report := inspectJSON(t, f, []string{"status", "demo/job", "--exit-code"}, 10, true, component(r))
+		row := report.Resources[0]
+		if row.State != "attention" || row.HistoryOnly != history || row.Last == nil {
+			t.Fatal(row)
+		}
+	}
+	check(s, true) // This operation has no probe.
+	guard := func(root.Facts) (string, error) { return "Unavailable.", nil }
+	check(root.Unless(s, guard), false)
+	check(root.WaitFor(s, guard), false)
+	f.File(jobPath, s.Body, 1000, 0755) // Foreign occupant.
+	check(s, false)
+	f.File(jobPath, s.Body, 0, 0755)
+	s.Check = s.Body
+	f.File(jobPath+".check", s.Check, 0, 0755)
+	f.UID = 1000 // Cannot run the root probe.
+	check(s, false)
 }
 
 func TestJSONWriteFailure(t *testing.T) {

@@ -143,7 +143,7 @@ func TestOperationHistory(t *testing.T) {
 	run(1, "run", operation)
 	f.UID = f.Accounts["dev"].UID
 	run(0, "plan", "--exit-code")
-	if out := run(10, "status", operation, "--exit-code"); !strings.Contains(out, "attention  "+operation) || !strings.Contains(out, "exit=1") {
+	if out := run(10, "status", operation, "--exit-code"); !strings.Contains(out, "attention  "+operation+"  history only") || !strings.Contains(out, "exit=1") {
 		t.Fatal(out)
 	}
 }

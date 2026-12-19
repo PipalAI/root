@@ -281,7 +281,11 @@ func (s Script) describe(f system.Facts) (Inspection, error) {
 		result.Last, err = s.readAttempt(f)
 		last, failed := result.Last.describe()
 		result.Message += "  last=" + last
-		result.Attention = result.Attention || failed && !result.Pending
+		if failed && !result.Pending {
+			// A guard can prevent inspection without setting attention.
+			result.HistoryOnly = result.Last.ExitCode != nil && !result.Attention && !result.Skipped && !result.Waiting
+			result.Attention = true
+		}
 		return result, err
 	}
 	return result, err

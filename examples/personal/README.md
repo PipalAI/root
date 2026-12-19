@@ -118,5 +118,5 @@ An approved first apply can install the helper while `github-app/checkout` remai
 | --- | --- |
 | “Which operation reports free space on the server? Only inspect.” | Identify the target and extra components. Use `operations workspace/space --json` to explain its inputs, output and identity. State that running it requires root and records an attempt. |
 | “What would change on the development box?” | Report pending IDs from `plan --exit-code --json`, including replacements. Exit 10 means work is pending. Leave the machine alone. |
-| “The plan is clean but status exits 10. Why?” | Use `status --exit-code --json` to separate current checks from attempt history. A failed `workspace/space` needs investigation. Applying again cannot clear its history. |
+| “The plan is clean but status exits 10. Why?” | Look for `history_only: true` in `status --exit-code --json`. For a previous `workspace/space` failure, report the time and exit separately from current findings. The operation has no live check. Applying again leaves its history intact. |
 | “Add a second scratch directory to the server build only. Do not deploy.” | Put the new resource in a server-only component, test both builds locally and report the diff. Keep the shared component unchanged. |

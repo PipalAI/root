@@ -266,7 +266,7 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 
 ## Engine
 
-By default, `engine.Inspect(facts, components, writer)` prints one heading per nonempty component and one entry per resource. A multiline message continues on indented lines. It stops at the first inspection error. Plan and status report waiting and pending counts separately, or `Nothing to change.` when neither applies and status needs no attention. Status also reports script health and the most recent operation attempt. When a script needs attention, the `N need attention.` total counts both `attention` and `pending` entries. [Plan and status](cli.md#plan-and-status)
+By default, `engine.Inspect(facts, components, writer)` prints one heading per nonempty component and one entry per resource. A multiline message continues on indented lines. It stops at the first inspection error. Plan and status report waiting and pending counts separately, or `Nothing to change.` when neither applies and status needs no attention. Status also reports script health and the most recent operation attempt. When a script needs attention, the total counts both `attention` and `pending` entries. If any completed failures are the only reason for attention on their rows, status splits that total into current findings and history. Both groups still count toward exit 10 with `--exit-code`. [Plan and status](cli.md#plan-and-status)
 
 The terminal and JSON reports share `engine.InspectRows`. It calls `resources.Describe` once per row, reports the state to the selected renderer and collects pending work. Script health, validated attempt records, guard skips and file decisions come directly from `Inspection`. An inspection error stops both renderers on the same row.
 

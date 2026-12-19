@@ -101,6 +101,8 @@ type ScriptStatus struct {
 	As         string   `json:"as,omitempty"`
 	Check      string   `json:"check,omitempty"`
 	Last       *Attempt `json:"last,omitempty"`
+	// HistoryOnly marks a completed failure as the sole reason for attention.
+	HistoryOnly bool `json:"history_only,omitempty"`
 }
 
 // Describe inspects a resource and reports its plan or status state in a single result.

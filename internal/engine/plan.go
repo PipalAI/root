@@ -23,7 +23,7 @@ func Inspect(
 	s system.Facts, components []resources.Component, w output.Writer,
 ) ([]PendingRow, error) {
 	var attention bool
-	var waiting int
+	var waiting, history int
 	heading := w.Heading
 	if w.Compact {
 		heading = nil
@@ -45,6 +45,10 @@ func Inspect(
 		if w.Compact && result.Brief != "" {
 			result.Message = result.Brief
 		}
+		if result.HistoryOnly {
+			history++
+			result.Message = "history only  " + result.Message
+		}
 		return w.Row(state, detail(id, result.Message))
 	})
 	if err != nil {
@@ -60,6 +64,9 @@ func Inspect(
 	}
 	if len(pending) == 0 {
 		return nil, w.Summary("pass", "Nothing to change.")
+	}
+	if history > 0 {
+		return pending, w.Summary("attention", fmt.Sprintf("Current findings  %d    History only  %d", len(pending)-history, history))
 	}
 	if attention {
 		return pending, w.Summary("attention", fmt.Sprintf("%d need attention.", len(pending)))

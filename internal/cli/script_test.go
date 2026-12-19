@@ -350,7 +350,7 @@ func TestRunStreamsAndLastAttempt(t *testing.T) {
 		}
 		report, _ = scriptCLI(t, f, factory, statusCode, "status", "--exit-code")
 		if len(f.Mutations()) != 0 || !strings.Contains(report, fmt.Sprintf("exit=%d", want)) || !strings.Contains(report, "check=healthy") ||
-			strings.Contains(report, "attention  demo/job") != (want != 0) {
+			strings.Contains(report, "attention  demo/job  history only") != (want != 0) {
 			t.Fatal(report, f.Mutations())
 		}
 		scriptCLI(t, f, factory, 0, "status")
@@ -754,11 +754,49 @@ func TestCompactStatusKeepsAttemptsAndHealth(t *testing.T) {
 		}
 		out, _ := scriptCLI(t, f, factory, 10, "status", "--compact", "--exit-code")
 		one, _ := scriptCLI(t, f, factory, 10, "status", "--compact", "demo/job", "--exit-code")
+		if strings.Contains(out+one, "history only") {
+			t.Fatal(out, one)
+		}
 		for _, want := range []string{state + "  demo/job", "check=" + health, "last=2026-12-01T00:00:00Z exit=7"} {
 			if !strings.Contains(out, want) || !strings.Contains(one, want) || len(f.Mutations()) != 0 {
 				t.Fatal(out, f.Mutations())
 			}
 		}
+	}
+}
+
+func TestStatusSeparatesPreviousFailures(t *testing.T) {
+	f := systemtest.Workbench()
+	s := job("operation")
+	other := s
+	other.Name = "other"
+	factory := component(s, other, root.RootFile("/etc/example.conf", ""))
+	scriptCLI(t, f, factory, 0, "apply", "--yes")
+	f.Calls = nil
+	delete(f.Nodes, "/etc/example.conf")
+	const stamp = "2026-01-01T00:00:00Z"
+	f.File(recordPath, stamp+" 7\n", 0, 0644)
+	f.File(paths.StateDir+"/last-demo.other", stamp+" -\n", 0, 0644)
+	plan, _ := scriptCLI(t, f, factory, 10, "plan", "--compact", "--exit-code")
+	if !strings.HasSuffix(plan, "1 pending.\n") || strings.Contains(plan, "history only") {
+		t.Fatal(plan)
+	}
+	for _, args := range [][]string{{"status"}, {"status", "--compact"}} {
+		out, _ := scriptCLI(t, f, factory, 0, args...)
+		if !strings.Contains(out, "attention  demo/job  history only  ") ||
+			!strings.Contains(out, "last="+stamp+" exit=7\n") ||
+			!strings.Contains(out, "no exit recorded") ||
+			!strings.HasSuffix(out, "Current findings  2    History only  1\n") {
+			t.Fatal(out)
+		}
+		one, _ := scriptCLI(t, f, factory, 10, append(args, "demo/job", "--exit-code")...)
+		if !strings.Contains(one, "attention  demo/job  history only  ") ||
+			!strings.HasSuffix(one, "Current findings  0    History only  1\n") {
+			t.Fatal(one)
+		}
+	}
+	if len(f.Mutations()) != 0 {
+		t.Fatal(f.Mutations())
 	}
 }
 

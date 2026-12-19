@@ -84,6 +84,10 @@ A resource can have `waiting: true` for an unmet prerequisite (even when a faile
 
 Script rows include `script_kind` (`setup`, `check` or `operation`) and `as` (`root` or `developer`), even when a guard defers the script. The `check` field is `healthy`, `unhealthy` or `unavailable` when assessed. Plan assesses setup checks. Status also assesses standalone checks and operation probes. A successful inspection of operation history adds `last` to the status row. A healthy check and an unsuccessful attempt can appear together, even if the row is pending.
 
+On a status row, `history_only: true` means a completed nonzero exit is the sole reason for `attention`. Root inspected the operation, found its files in place and passed any declared check. An operation without a check supplies no evidence of service health. A pending repair, preserved file, guard skip, unmet prerequisite, failed or unavailable check, or missing exit prevents the marker.
+
+To count current findings in a complete status report, count `pending` and `attention` rows except those marked `history_only: true`. Report those previous failures separately and review `waiting` even on exit 0. Older builds omit the marker on every row, so this rule keeps their failures visible.
+
 | Example `last` value | Meaning |
 | --- | --- |
 | `{}` | No recorded attempt |
@@ -152,7 +156,14 @@ Only components with resources get a heading. Each resource entry shows its stat
 
 On a script row, `check=` describes the current probe and `last=` describes the most recent operation attempt. For example, `check=healthy` and `last=2026-01-01T12:00:00Z exit=1` mean the probe passed during this inspection and the previous operation returned 1. Check that operation's report to interpret the code. Running `status` again leaves the record in place.
 
-The summary shows `N waiting.` when applicable, followed by `N pending.` if changes are available. Status uses `N need attention.` to count both pending and attention rows when a script needs attention. A failed or incomplete operation takes precedence over waiting and retains its guard reason. A clean report ends with `Nothing to change.` Most resource IDs use the stable `component/type:key` form.
+When a previous failure alone needs review, full and compact status label the row and split the totals. For example, this operation failed on its last run. Applying a clean plan would leave the record in place.
+
+```text
+  attention  workspace/space  history only  Show free space on the developer's home filesystem (operation, developer, 10s)  last=2026-01-01T12:00:00Z exit=1
+Current findings  0    History only  1
+```
+
+Each resource counts once. A failed operation with a current problem counts under current findings and still shows its last attempt. Without history-only rows, status uses `N need attention.` for pending and attention rows together when a script needs attention. Otherwise pending work shows as `N pending.` A separate `N waiting.` line counts waiting rows. A failed or incomplete operation takes precedence over waiting and retains its guard reason. A clean report ends with `Nothing to change.` Most resource IDs use the stable `component/type:key` form.
 
 Compiled scripts use stable `component/name` IDs. Their status line can include live check results and the latest operation attempt. Plain `status` exits 0 when inspection succeeds. With `--exit-code`, unhealthy or unavailable checks and failed or incomplete attempts also return 10. Apply leaves the attempt record in place. A later successful `run` clears attention from the failed or incomplete attempt. A never-run operation alone needs no attention. Inspection errors take precedence and exit 1. `plan --exit-code` counts work for apply. [Script kinds](build-on-root.md#compiled-scripts)
 

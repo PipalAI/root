@@ -163,6 +163,7 @@ var commandHelp = map[string]string{
 		"Tools: codex, gh, herdr-core, mise, tree-sitter.",
 	"status": " [COMPONENT/NAME] [--config PATH] [--exit-code] [--compact | --json]\n\n" +
 		"Report resource state. On script rows, check= shows current health and last= shows the most recent attempt.\n" +
+		"History only means a completed failure is the sole reason for attention on that row.\n" +
 		"Give one exact setup, check or operation ID to inspect only that script.\n" +
 		"With --exit-code, pending changes or items needing attention return 10.\n" +
 		"Use --compact to show pending and waiting resources and items needing attention.",
