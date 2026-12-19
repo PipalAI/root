@@ -19,6 +19,30 @@ var enable string
 //go:embed scripts/enable.check
 var check string
 
+//go:embed scripts/memory.py
+var memory string
+
+// MemoryLimits follows setup of the developer's user manager. The limits are
+// in MiB. A zero maximum leaves the hard limit alone.
+func MemoryLimits(cfg root.Config, high, max uint32) root.Resource {
+	if high == 0 || max != 0 && max <= high {
+		return root.Script{} // Reject the declaration during catalog validation.
+	}
+	summary := fmt.Sprintf("Set MemoryHigh=%dM", high)
+	if max != 0 {
+		summary += fmt.Sprintf(" and MemoryMax=%dM", max)
+	}
+	args := fmt.Sprintf("(%d, %d)\n", high, max)
+	setup := root.Script{
+		Name: "memory", Kind: "setup", As: "root", Timeout: time.Minute,
+		Summary: summary + " on the developer's user slice now and at boot",
+		Body:    memory + "apply" + args, Check: memory + "check" + args,
+	}
+	return root.Unless(setup, func(f root.Facts) (string, error) {
+		return "", inspect(f, cfg)
+	})
+}
+
 // Component enables linger and starts the local developer's user manager.
 func Component(cfg root.Config) root.Component {
 	setup := root.Script{

@@ -45,6 +45,60 @@ func TestCatalog(t *testing.T) {
 	}
 }
 
+func TestMemoryLimits(t *testing.T) {
+	const path = "/var/lib/pipal-root/scripts/work/memory"
+	factory := func(high, maximum uint32) func(root.Config) root.Component {
+		return func(cfg root.Config) root.Component {
+			return root.Component{Name: "work", Resources: []root.Resource{MemoryLimits(cfg, high, maximum)}}
+		}
+	}
+	for _, limits := range [][2]uint32{{0, 256}, {512, 256}, {512, 512}} {
+		if _, err := root.ValidateConfig([]byte(installed().Nodes["/etc/pipal-root/config.toml"].Data),
+			factory(limits[0], limits[1])); err == nil {
+			t.Fatal("invalid limits accepted", limits)
+		}
+	}
+	f := installed()
+	f.Script(root.Result{Code: 1}, path+".check")
+	starts := 0
+	f.OnExecute = func(argv []string) (root.Result, error) {
+		if !slices.Equal(argv, []string{path}) {
+			t.Fatal(argv)
+		}
+		starts++
+		f.Script(root.Result{}, path+".check")
+		return root.Result{}, nil
+	}
+	run := func(want int, args ...string) string {
+		t.Helper()
+		f.Calls = nil
+		var out bytes.Buffer
+		code := testsupport.Run(args, f, nil, &out, &out, factory(512, 768))
+		if code != want || args[0] != "apply" && len(f.Mutations()) != 0 {
+			t.Fatalf("%v exit %d: %s", args, code, &out)
+		}
+		return out.String()
+	}
+	if out := run(10, "plan", "--exit-code"); !strings.Contains(out, "work/memory  Set MemoryHigh=512M and MemoryMax=768M") {
+		t.Fatal(out)
+	}
+	run(0, "apply", "--yes")
+	run(0, "apply", "--yes")
+	if starts != 1 || f.Nodes[path].Data != memory+"apply(512, 768)\n" || f.Nodes[path+".check"].Data != memory+"check(512, 768)\n" {
+		t.Fatal("unexpected memory setup")
+	}
+	run(0, "status", "--exit-code")
+	f.Script(root.Result{Code: 1}, path+".check")
+	run(10, "plan", "--exit-code")
+	f.UID = f.Accounts["dev"].UID
+	if out := run(10, "status", "--exit-code"); !strings.Contains(out, "check=unavailable") {
+		t.Fatal(out)
+	}
+	f.UID = 0
+	f.Nodes["/etc/passwd"].Data = ""
+	run(1, "plan", "--exit-code")
+}
+
 func run(t *testing.T, f *testsupport.Fake, want int, args ...string) string {
 	t.Helper()
 	f.Calls = nil
