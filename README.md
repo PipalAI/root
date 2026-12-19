@@ -144,7 +144,7 @@ With Codex enabled, preview the pinned version with `pipal-root upgrade codex` o
 
 ## Make it yours
 
-Compile your own packages, files, services and scripts into a Go binary that imports Root. Your components run after the built-ins and use the same plan, apply and status. Root loads no runtime plugins or configuration hooks. [Build on Root](docs/build-on-root.md) · [Recipes](docs/recipes.md) · [Webapp example](examples/webapp)
+Compile your own packages, files, services and scripts into a Go binary that imports Root. Your components run after the built-ins and use the same plan, apply and status. Root loads no runtime plugins or configuration hooks. [Build on Root](docs/build-on-root.md) · [Install or update a custom binary](docs/build-on-root.md#install-a-custom-binary) · [Recipes](docs/recipes.md) · [Webapp example](examples/webapp)
 
 Use `operations COMPONENT/NAME` to inspect a declaration. A separate `run COMPONENT/NAME` requires root and records an attempt even for a read-only action. The [GitHub App recipe](recipes/githubapp/README.md) shows how a checkout can wait for credentials. Supply protected inputs to `pipal-root secret NAME` on standard input. [Secret storage](docs/cli.md#secret)
 

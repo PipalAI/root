@@ -119,4 +119,6 @@ Apply, confirmed tool upgrades and named runs share an exclusive, nonblocking `f
 
 ## Supply chain
 
+The [custom installer](build-on-root.md#install-a-custom-binary) runs a verified owner-built executable's `version` as root. Trust the build source, installer and expected digest independently of the upload. The digest detects changed bytes. It cannot establish authorship, the intended machine or the compiled command name. The operator verifies those separately. The installer locks `/opt` and `/usr/local/bin` and takes the Root operation lock if it exists. It rejects links, unexpected file modes and untrusted parent directories. Only the recorded command and its backup are eligible for replacement.
+
 Dependencies are the Go standard library and `github.com/BurntSushi/toml` v1.6.0. Tool pins and their sources are in the [workbench pins](workbench.md). A test checks the Git blob ID of each embedded starter file. Release archives build twice and must match; they are [not signed yet](testing.md#release-archives). CI actions are pinned by commit and have read-only repository access.

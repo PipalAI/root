@@ -1,0 +1,113 @@
+#!/bin/bash
+# Install one trusted, owner-built Root binary from stdin. No host configuration.
+set -euo pipefail
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+usage() { echo 'Usage: install-custom.sh NAME SHA256 [--allow-experimental-platform] < BINARY'; }
+fail() { echo "$1" >&2; exit "${2:-1}"; }
+if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
+[[ ( $# == 2 || ( $# == 3 && $3 == --allow-experimental-platform ) ) &&
+   $1 =~ ^[a-z0-9][a-z0-9-]{0,62}$ && $2 =~ ^[0-9a-f]{64}$ ]] || { usage >&2; exit 2; }
+name=$1 digest=$2
+case $name in
+    fd|mise|gh|hc|tree-sitter|codex) fail "Root reserves $name for a managed launcher." 2 ;;
+esac
+[[ $EUID == 0 ]] || fail 'Run the installer as root.'
+if ! grep -Eqx 'ID=(ubuntu|"ubuntu")' /etc/os-release ||
+   ! grep -Eqx 'VERSION_ID=(26\.04|"26\.04")' /etc/os-release || [[ $(< /proc/1/comm) != systemd ]]; then
+    fail 'Ubuntu 26.04 with systemd is required.' 3
+fi
+case $(dpkg --print-architecture) in
+    amd64) machine=3e00 ;;
+    arm64) [[ $# == 3 ]] || fail 'Pass --allow-experimental-platform for arm64.' 3
+           machine=b700 ;;
+    *) fail 'Unsupported architecture.' 3 ;;
+esac
+
+directory() {
+    local path=$1 mode
+    [[ -d $path && ! -L $path && $(stat -c %u "$path") == 0 ]] || fail "Unsafe directory $path."
+    mode=$(stat -c %a "$path")
+    (( (8#$mode & 022) == 0 )) || fail "Unsafe directory $path."
+}
+check_file() {
+    [[ ! -L $1 && ( ! -e $1 || ( -f $1 && $(stat -c '%u:%g:%h:%a' "$1") == "0:0:1:$2" ) ) ]] ||
+        fail "Unsafe file $1."
+}
+sha() { sha256sum < "$1" | cut -d ' ' -f 1; }
+
+bin=/usr/local/bin
+target=$bin/$name backup=$bin/$name.previous receipt=$bin/.$name.pipal-root.sha256
+state=/var/lib/pipal-root
+for parent in / /usr /usr/local "$bin" /opt /var /var/lib; do directory "$parent"; done
+# Coordinate with the stock release installer, custom installers and active Root work.
+exec 7</opt 9<"$bin"
+if ! flock -n 7 || ! flock -n 9; then fail 'Another installation is in progress.' 4; fi
+if [[ -e $state || -L $state ]]; then
+    directory "$state"
+    check_file "$state/lock" 600
+    if [[ -e $state/lock ]]; then
+        exec 8<"$state/lock"
+        flock -n 8 || fail 'Root is busy. Try again later.' 4
+    fi
+fi
+
+check_file "$target" 755
+check_file "$backup" 600
+check_file "$receipt" 600
+if [[ ! -e $target ]] && PATH=$PATH:/usr/local/sbin:/usr/local/bin command -v -- "$name" >/dev/null; then
+    fail "The name $name would shadow an existing command."
+fi
+
+current='' previous='' recorded='' saved=''
+if [[ -e $target ]]; then current=$(sha "$target"); fi
+if [[ -e $backup ]]; then previous=$(sha "$backup"); fi
+if [[ -e $receipt ]]; then
+    if ! read -r recorded saved < "$receipt" ||
+       [[ ! $recorded =~ ^[0-9a-f]{64}$ || ( $saved && ! $saved =~ ^[0-9a-f]{64}$ ) ]] ||
+       ! cmp -s "$receipt" - <<<"$recorded $saved"; then
+        fail "Invalid receipt for $target."
+    fi
+
+    # A retry can find two copies of the old build, before or after the receipt
+    # changed. Also accept the requested build if the receipt was written last.
+    [[ ( $current == "$recorded" && ( $previous == "$saved" || $previous == "$current" ) ) ||
+       ( $current == "$previous" && $previous == "$saved" && $digest == "$recorded" ) ||
+       ( $current == "$digest" && $previous == "$recorded" ) ]] ||
+        fail "Cannot verify $target and its backup. Inspect them before proceeding."
+elif [[ $current || $previous ]]; then
+    fail "No receipt for $target. Choose an unused name."
+fi
+
+stage=$(mktemp -d "$bin/.pipal-root.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$stage/$name"
+[[ $(sha "$stage/$name") == "$digest" ]] || fail 'Binary SHA-256 mismatch.'
+header=$(od -An -v -N20 -tx1 "$stage/$name")
+[[ ${header//[[:space:]]/} =~ ^7f454c460201[0-9a-f]{24}$machine$ ]] ||
+    fail 'Expected a Linux ELF64 binary for this host.' 3
+chown 0:0 "$stage/$name"
+chmod 0755 "$stage/$name"
+version=$("$stage/$name" version </dev/null 7<&- 8<&- 9<&-)
+[[ $version == 'Pipal Root '* ]] || fail 'Expected a custom Pipal Root build.'
+printf '%s\n' "$version"
+
+if [[ $current && $current != "$digest" && $previous != "$current" ]]; then
+    install -o root -g root -m 0600 "$target" "$stage/backup.bin"
+    mv -T "$stage/backup.bin" "$backup"
+    previous=$current
+fi
+if [[ $recorded != "$digest" || $saved != "$previous" ]]; then
+    printf '%s %s\n' "$digest" "$previous" > "$stage/receipt.sha256"
+    chown 0:0 "$stage/receipt.sha256"
+    chmod 0600 "$stage/receipt.sha256"
+    mv -T "$stage/receipt.sha256" "$receipt"
+fi
+if [[ ! $current ]]; then
+    mv -nT "$stage/$name" "$target"
+    [[ ! -e $stage/$name ]] || fail "Another entry appeared at $target."
+elif [[ $current != "$digest" ]]; then
+    mv -T "$stage/$name" "$target"
+fi

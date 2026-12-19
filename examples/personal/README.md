@@ -47,7 +47,8 @@ machine=dev
 mkdir -p "build/$machine"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath \
   -o "build/$machine/pipal-root" "./machines/$machine"
-shasum -a 256 "build/$machine/pipal-root" config.toml
+root_dir=$(go list -m -f '{{.Dir}}' github.com/PipalAI/root)
+shasum -a 256 "build/$machine/pipal-root" config.toml "$root_dir/packaging/install-custom.sh"
 ```
 
 The local replacement follows checkout edits. Review the source and embedded scripts. Keep the exact Root and personal revisions with the checksums.
@@ -95,8 +96,8 @@ Stop if any step fails. Root checks the claim before host commands, including `i
 ## First installation
 
 1. Keep a root session open and confirm recovery access. Check the target OS, architecture, systemd and account against the proposed configuration. An existing `dev` needs UID at least 1000, a login shell and a developer-owned home. For a new account, review Root's `docs/security.md` on initial SSH keys. Recompute the checksums after edits.
-2. Complete the identity checks above and provision the server claim if required. With the owner's authorization, transfer the matching binary and configuration into a new root-only staging directory on the chosen host. Compare both SHA-256 values with the local ones.
-3. Check `/usr/local/bin/pipal-root` and `/etc/pipal-root/config.toml`. Stop if either path is occupied, including by a dangling link. Root's `docs/build-on-root.md` explains how to choose a different launcher if needed. Builds share configuration and state. Create `/etc/pipal-root` as root:root `0755` if absent. Under root-owned directories with group and world write bits clear, install the binary as root:root mode `0755` and the configuration as root:root mode `0644`.
+2. Complete the identity checks above and provision the server claim if required. With the owner's authorization, transfer the matching binary, configuration and reviewed `packaging/install-custom.sh` into a new root-only staging directory on the chosen host. Compare all three SHA-256 values with the local ones.
+3. Check `/usr/local/bin/pipal-root` and `/etc/pipal-root/config.toml`. Stop if either path is occupied, including by a dangling link. Builds share configuration and state. In the staging directory, set `digest` to the locally recorded binary SHA-256 and run `bash ./install-custom.sh pipal-root "$digest" < ./pipal-root`. Root's `docs/build-on-root.md` covers command names, updates and recovery. Create `/etc/pipal-root` as root:root `0755` if absent. Under root-owned directories with group and world write bits clear, install the configuration as root:root mode `0644`.
 4. Verify both installed checksums and compare `version` with the table above. Run `doctor --json` and `plan --exit-code --json` separately as root. Exit 10 from plan means changes are pending. Review the account and key counts, tools, scratch path, script publication and any user manager or access changes. Summarize them in chat and keep the complete plan's `plan_id`. Installation alone leaves all this work pending.
 5. For approved pending work only, run `apply --yes --expect-plan ID` with that original ID. Stop on a mismatch and review a fresh plan. Repeat plan and `status --exit-code --json` separately. Check waiting and skipped rows even on exit 0. Verify a fresh developer login, the scratch directory and requested tools before closing the administration session. After SSH or firewall changes, verify a fresh root login too. The space report requires its own explicit request.
 

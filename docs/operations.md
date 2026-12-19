@@ -15,6 +15,8 @@ Local model inference and large builds can need substantially different hardware
 
 ## Install and upgrade
 
+For a binary built from your own module, follow [Install a custom binary](build-on-root.md#install-a-custom-binary). The instructions below cover the stock release archive.
+
 The [quick start](../README.md#quick-start) shows a first install. Run `install.sh` as root from the unpacked archive. It changes nothing until its checks pass. It needs Ubuntu 26.04 with systemd and a binary for this machine's architecture. Every unpacked file and every parent directory must be root-owned and not group- or world-writable, which rules out `/tmp`. `--dry-run` prints what it would do. It exits 3 on an unsupported platform, 2 for an unknown option or an empty or non-absolute source in `--activate=...`, and 1 for any other refusal.
 
 The installer copies the release to `/opt/pipal-root/<version>`, points `/opt/pipal-root/current` at it and links `/usr/local/bin/pipal-root` to `/opt/pipal-root/current/bin/pipal-root`. It refuses a different entry at that path.

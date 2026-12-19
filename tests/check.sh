@@ -34,8 +34,9 @@ for arch in amd64 arm64; do
 done
 python3 -IB branding/generate.py --svg-only --check
 if [[ $(uname -s) == Linux ]]; then
+    python3 -IB tests/install_custom.py
     for check in recipes/*/scripts_test.sh; do bash "$check"; done
     for check in recipes/*/scripts_test.py; do python3 -IB "$check"; done
 else
-    echo 'Skipping Linux-only recipe scripts.'
+    echo 'Skipping Linux-only installer and recipe tests.'
 fi

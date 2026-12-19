@@ -49,9 +49,10 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
-      - name: Check recipe scripts and artwork offline
+      - name: Check installers, recipe scripts and artwork offline
         if: runner.os == 'Linux'
         run: |
+          python3 -IB tests/install_custom.py
           for check in recipes/*/scripts_test.sh; do bash "$check"; done
           for check in recipes/*/scripts_test.py; do python3 -IB "$check"; done
           python3 -IB branding/generate.py --svg-only --check

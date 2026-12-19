@@ -390,8 +390,9 @@ Every path the tool can create or edit. With umask `022`, entries marked `umask`
 | `~/.bashrc` (edited) | developer | 0600 | `editPATH` via `mv -T` | `shell.path_block`, suitable file |
 | `~/.pipal-root-<id>/` | developer | 0700 | `editPATH` stage | Removed on success |
 | `/opt/pipal-root/<version>/`, `/opt/pipal-root/current`, `/usr/local/bin/pipal-root` | root | 0755 / 0644, links | `install.sh` | Installer run |
+| `/usr/local/bin/NAME`, `NAME.previous`, `.NAME.pipal-root.sha256` | root | 0755, 0600, 0600 | [`install-custom.sh`](build-on-root.md#install-a-custom-binary) | Owner-built binary, one prior build and a receipt |
 
-The installer also creates `/opt/pipal-root/.install.*` staging and moves the `current` link to a newly installed version. Baseline switches add the paths listed in the baseline design. Custom builds can also manage explicit paths in their compiled resources. [Baseline design](baseline.md) · [Build on Root](build-on-root.md)
+The stock installer stages under `/opt/pipal-root/.install.*` and moves the `current` link to a newly installed version. The custom installer stages under `/usr/local/bin/.pipal-root.*` so it can publish each file by rename. Baseline switches add the paths listed in the baseline design. Custom builds can also manage explicit paths in their compiled resources. [Baseline design](baseline.md) · [Build on Root](build-on-root.md)
 
 ## Failure and recovery
 

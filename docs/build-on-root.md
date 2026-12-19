@@ -59,9 +59,35 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o webapp-root \
 
 Use 1–63 lowercase ASCII letters, digits or hyphens, starting with a letter or digit. An invalid compiled name makes the CLI exit 2 before inspecting the host. Help, diagnostics and `root.CommandName()` use the compiled name even if you rename the file. The example uses it for the systemd unit, the helper and the secret hint. All builds share `/etc/pipal-root` and `/var/lib/pipal-root`, including secrets, the lock, logs, scripts and operation records.
 
-For arm64 use `GOARCH=arm64` and pass `--allow-experimental-platform` to the platform-gated commands below. Copy the binary to a root-only directory on the server and compare its SHA-256 with your build.
+For arm64 use `GOARCH=arm64` and pass `--allow-experimental-platform` to the installer and platform-gated commands below.
 
-Check the destination under `/usr/local/bin` before installing. If a file or link already occupies that path, stop and check what owns it. Choose another unused name for a separate installation. Install the verified binary as root:root `0755` at the selected path. For the walkthrough, check `webapp-root --help` and run `webapp-root init` if you need a configuration.
+## Install a custom binary
+
+Use [install-custom.sh](../packaging/install-custom.sh) for a Root binary you built from reviewed source. Record the revisions and the SHA-256 from your build computer, for example with `shasum -a 256 webapp-root`. Verify the destination and any required [machine claim](#bind-a-build-to-a-machine) before transferring anything. Copy the binary and the reviewed installer to a root-only staging directory on the server. Verify the installer against your checkout.
+
+As root in that directory, set `digest` to the 64 lowercase hex digits from the build computer. Use the command name compiled into your binary. Choose an unused path on first install. The installer refuses stock launchers, existing commands and unrecorded files. Keep Root idle during installation, especially before the first apply creates the operation lock.
+
+```sh
+bash ./install-custom.sh webapp-root "$digest" < ./webapp-root
+/usr/local/bin/webapp-root --help
+/usr/local/bin/webapp-root version
+```
+
+The installer checks Ubuntu 26.04, systemd, the digest and the ELF architecture before running the staged binary's `version` as root. Compare the installed command name and components with your build. Installation changes only files under `/usr/local/bin`. Run `webapp-root init` separately if you need a configuration. Review a fresh plan before applying anything.
+
+### Update and recover
+
+Repeat the install with a new build and its trusted digest. The installer verifies the existing executable and backup against `.webapp-root.pipal-root.sha256`, saves one root-only `webapp-root.previous` and switches the command with a rename. Installing the same build again preserves the backup. If interrupted, retry with the same bytes and digest. Exit 4 means another installer or Root operation holds a lock. On a receipt or file mismatch, stop and inspect the files.
+
+To return to the saved executable, first verify that it matches the previous build's independently recorded checksum. With approval, set `previous_digest` to that checksum and run the same installer with the backup as input.
+
+```sh
+bash ./install-custom.sh webapp-root "$previous_digest" < /usr/local/bin/webapp-root.previous
+/usr/local/bin/webapp-root version
+/usr/local/bin/webapp-root plan --exit-code
+```
+
+This exchanges the two builds. Configuration, installed scripts and changes made by earlier applies stay in place. Check compatibility before any further changes.
 
 ## Webapp walkthrough
 
