@@ -25,7 +25,7 @@ Review the private [config.toml](config.toml) before testing. For a new account,
 
 For a fresh Codex box, [coding-box.toml](coding-box.toml) selects a new `dev` account, the Codex CLI and the Bash PATH block for mise shims and `~/.local/bin`. SSH policy, firewall, tuning, Tailscale and Docker stay off. In a new copy with an untouched starter configuration, use `cp coding-box.toml config.toml` if those choices match the request. In an existing repository, merge only the requested settings.
 
-Run `go test -mod=readonly -count=1 -v -run '^TestCodingBox$' .` here to see the example plan and clean recheck on a simulated Ubuntu server. The rehearsal always uses `coding-box.toml` and the `dev` build. The checks below validate your own `config.toml`.
+Run `go test -mod=readonly -count=1 -v -run '^TestCodingBox$' .` here to see the example plan and clean recheck on a simulated Ubuntu server. The rehearsal uses `coding-box.toml` for both builds. The server simulation adds a matching machine claim and user-manager setup. It shows why a developer can see a clean plan while status still needs root to verify the user manager. The checks below validate your own `config.toml`.
 
 From the copy, check the configuration and builds and discover operations without connecting to either machine.
 

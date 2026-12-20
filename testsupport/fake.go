@@ -45,6 +45,7 @@ func FreshCloud() *Fake {
 	delete(f.Nodes, paths.Config)
 	delete(f.Nodes, "/etc/pipal-root")
 	delete(f.Accounts, "dev")
+	f.File("/etc/passwd", "root:x:0:0::/root:/bin/bash\n", 0, 0644)
 	delete(f.Env, "SUDO_USER")
 	for path := range f.Nodes {
 		if path == "/home/dev" || strings.HasPrefix(path, "/home/dev/") {
@@ -74,6 +75,7 @@ func FreshCloud() *Fake {
 		case slices.Equal(argv, []string{"useradd", "--create-home", "--home-dir", "/home/dev",
 			"--shell", "/bin/bash", "--user-group", "--groups", "", "--", "dev"}):
 			f.Account("dev", 1000, "/home/dev", "/bin/bash")
+			f.Nodes["/etc/passwd"].Data += "dev:x:1000:1000::/home/dev:/bin/bash\n"
 		case slices.Equal(argv, []string{"systemctl", "try-reload-or-restart", "ssh.service"}):
 			f.Script(root.Result{Out: "port 22\npermitrootlogin prohibit-password\npasswordauthentication no\nkbdinteractiveauthentication no\n" +
 				"authorizedkeysfile .ssh/authorized_keys\npubkeyauthentication yes\nauthenticationmethods any\nx11forwarding no\n"}, ssh...)

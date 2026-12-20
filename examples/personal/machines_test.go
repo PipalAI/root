@@ -76,20 +76,14 @@ func TestInspectMachines(t *testing.T) {
 					}
 					Resources []struct{ ID, State string }
 				}
-				var out, stderr bytes.Buffer
-				var code int
-				if name == "server" {
-					code = testsupport.RunForMachine(name, args, f, nil, &out, &stderr, workspace.Component, usermanager.Component)
-				} else {
-					code = testsupport.Run(args, f, nil, &out, &stderr, workspace.Component)
-				}
-				if code != want || len(f.Mutations()) != 0 || json.Unmarshal(out.Bytes(), &report) != nil ||
-					!report.Complete || slices.Contains(report.Extras, "user-manager") != (name == "server") {
-					t.Fatalf("%v exit %d, writes %v\n%s%s", args, code, f.Mutations(), &out, &stderr)
+				out := runMachine(t, f, name, want, args...)
+				if json.Unmarshal([]byte(out), &report) != nil || !report.Complete ||
+					slices.Contains(report.Extras, "user-manager") != (name == "server") {
+					t.Fatal(out)
 				}
 				if cmd == "operations" {
 					if len(report.Operations) != 1 {
-						t.Fatal(&out)
+						t.Fatal(out)
 					}
 					op := report.Operations[0]
 					if op.ID != operation || op.As != "developer" || op.Effect != "read-only" || !op.RequiresRoot || !op.RecordsAttempt {
@@ -110,39 +104,66 @@ func TestInspectMachines(t *testing.T) {
 	}
 }
 
-func runDev(t *testing.T, f *testsupport.Fake, want int, args ...string) string {
+func runMachine(t *testing.T, f *testsupport.Fake, name string, want int, args ...string) string {
 	t.Helper()
 	f.Calls = nil
 	var out bytes.Buffer
-	if got := testsupport.Run(args, f, nil, &out, &out, workspace.Component); got != want {
+	var got int
+	if name == "server" {
+		got = testsupport.RunForMachine(name, args, f, nil, &out, &out, workspace.Component, usermanager.Component)
+	} else {
+		got = testsupport.Run(args, f, nil, &out, &out, workspace.Component)
+	}
+	if got != want {
 		t.Fatalf("%v exit %d, want %d\n%s", args, got, want, &out)
 	}
-	if (args[0] == "plan" || args[0] == "status") && len(f.Mutations()) > 0 {
+	if args[0] != "apply" && args[0] != "run" && len(f.Mutations()) > 0 {
 		t.Fatalf("%v wrote to host: %v", args, f.Mutations())
 	}
 	return out.String()
 }
 
-func applyReviewed(t *testing.T, f *testsupport.Fake) {
+func applyReviewed(t *testing.T, f *testsupport.Fake, name string) {
 	t.Helper()
 	var plan struct {
 		Complete bool
 		ID       string `json:"plan_id"`
 	}
-	out := runDev(t, f, 10, "plan", "--exit-code", "--json")
+	out := runMachine(t, f, name, 10, "plan", "--exit-code", "--json")
 	if json.Unmarshal([]byte(out), &plan) != nil || !plan.Complete || len(plan.ID) != 64 {
 		t.Fatal(out)
 	}
-	runDev(t, f, 0, "apply", "--yes", "--expect-plan", plan.ID)
+	runMachine(t, f, name, 0, "apply", "--yes", "--expect-plan", plan.ID)
 }
 
 //go:embed coding-box.toml
 var codingBox string
 
 func TestCodingBox(t *testing.T) {
+	for _, name := range []string{"dev", "server"} {
+		t.Run(name, func(t *testing.T) { checkCodingBox(t, name) })
+	}
+}
+
+func checkCodingBox(t *testing.T, name string) {
 	f := testsupport.FreshCloud()
+	if name == "server" {
+		f.ClaimMachine(name, strings.Repeat("1", 32))
+		// The fake runs no shell. Let the user-manager probe pass only after setup.
+		const enable = "/var/lib/pipal-root/scripts/user-manager/enable"
+		f.Script(root.Result{Code: 1}, enable+".check")
+		install := f.OnExecute
+		f.OnExecute = func(argv []string) (root.Result, error) {
+			if slices.Equal(argv, []string{enable}) {
+				f.Script(root.Result{}, enable+".check")
+				return root.Result{}, nil
+			}
+			return install(argv)
+		}
+	}
 	f.File("/etc/pipal-root/config.toml", codingBox, 0, 0644)
-	plan := runDev(t, f, 10, "plan", "--compact", "--exit-code")
+	runMachine(t, f, name, 0, "doctor", "--compact")
+	plan := runMachine(t, f, name, 10, "plan", "--compact", "--exit-code")
 	for _, id := range []string{"account/user-account:dev", "workbench/tool:codex", "workbench/tool:herdr-core",
 		"workbench/home:.bashrc", "workbench/home:.codex/AGENTS.md", "workbench/home:.config/mise/config.toml",
 		"workspace/dev-dir:projects/scratch", operation} {
@@ -153,35 +174,51 @@ func TestCodingBox(t *testing.T) {
 	if strings.Contains(plan, "baseline/") || strings.Contains(plan, "docker/") {
 		t.Fatal("coding box changes the host baseline or Docker")
 	}
-	t.Log("Simulated first plan for coding-box.toml on Ubuntu 26.04 amd64\n" + plan)
-	applyReviewed(t, f)
+	if strings.Contains(plan, "pending  user-manager/enable  ") != (name == "server") {
+		t.Fatal("unexpected user-manager selection")
+	}
+	if name == "dev" {
+		t.Log("Simulated first plan for coding-box.toml on Ubuntu 26.04 amd64\n" + plan)
+	} else {
+		t.Log("The bound server also plans user-manager/enable.")
+	}
+	applyReviewed(t, f, name)
 	keys := f.Nodes["/home/dev/.ssh/authorized_keys"]
 	if keys == nil || keys.UID != f.Accounts["dev"].UID || keys.Mode != 0600 || keys.Data == "" {
 		t.Fatal("expected a developer-owned login key file seeded by the simulated apply")
 	}
 	for _, cmd := range []string{"plan", "status"} {
-		out := runDev(t, f, 0, cmd, "--compact", "--exit-code")
+		out := runMachine(t, f, name, 0, cmd, "--compact", "--exit-code")
 		if out != "Nothing to change.\n" {
 			t.Fatalf("%s still has work after simulated apply\n%s", cmd, out)
 		}
 		t.Logf("After simulated apply, %s returned 0. %s", cmd, out)
 	}
+	if name == "server" {
+		f.UID = f.Accounts["dev"].UID
+		runMachine(t, f, name, 0, "plan", "--exit-code")
+		out := runMachine(t, f, name, 10, "status", "--compact", "--exit-code")
+		if !strings.Contains(out, "attention  user-manager/enable") || !strings.Contains(out, "check=unavailable") {
+			t.Fatal(out)
+		}
+		t.Log("As dev, plan is clean. Status needs root to check the user manager.")
+	}
 }
 
 func TestOperationHistory(t *testing.T) {
 	f := testsupport.Workbench()
-	applyReviewed(t, f)
+	applyReviewed(t, f, "dev")
 	if files := testsupport.InstalledFiles(f); len(files) != 1 || !strings.HasPrefix(files[0], "/var/lib/pipal-root/scripts/"+operation+" 0:0 0755 ") {
 		t.Fatal(files)
 	}
-	if out := runDev(t, f, 0, "status", "--exit-code"); !strings.Contains(out, "last=never") {
+	if out := runMachine(t, f, "dev", 0, "status", "--exit-code"); !strings.Contains(out, "last=never") {
 		t.Fatal(out)
 	}
 	f.Script(root.Result{Code: 1}, "/var/lib/pipal-root/scripts/"+operation)
-	runDev(t, f, 1, "run", operation)
+	runMachine(t, f, "dev", 1, "run", operation)
 	f.UID = f.Accounts["dev"].UID
-	runDev(t, f, 0, "plan", "--exit-code")
-	if out := runDev(t, f, 10, "status", operation, "--exit-code"); !strings.Contains(out, "attention  "+operation+"  history only") || !strings.Contains(out, "exit=1") {
+	runMachine(t, f, "dev", 0, "plan", "--exit-code")
+	if out := runMachine(t, f, "dev", 10, "status", operation, "--exit-code"); !strings.Contains(out, "attention  "+operation+"  history only") || !strings.Contains(out, "exit=1") {
 		t.Fatal(out)
 	}
 }

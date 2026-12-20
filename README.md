@@ -21,7 +21,7 @@ From this checkout with Go 1.27 or newer, run a first setup on an in-memory Ubun
 go -C examples/personal test -mod=readonly -count=1 -v -run '^TestCodingBox$' .
 ```
 
-The [example configuration](examples/personal/coding-box.toml) selects a new `dev` account, Codex and a Bash PATH block. The plan shows tools, project directories and files, including the Node configuration. The test applies a reviewed plan ID to the fixture and checks that the next plan and status are clean. All package, account and file changes are simulated. To use these choices on a real host, [prepare a private copy](examples/personal/README.md#copy-and-test-locally) and review that host's own plan.
+The [example configuration](examples/personal/coding-box.toml) selects a new `dev` account, Codex and a Bash PATH block. The plan shows tools, project directories and files, including the Node configuration. The test applies each build’s reviewed plan to an in-memory host, checks that the developer received a login key and verifies the next plan and status as root. The server build also demonstrates how the developer sees a check that needs root. All package, account and file changes are simulated. To use these choices on a real host, [prepare a private copy](examples/personal/README.md#copy-and-test-locally) and review that host's own plan.
 
 ## Ask an agent
 
