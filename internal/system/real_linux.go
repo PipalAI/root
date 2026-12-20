@@ -45,7 +45,7 @@ func (realSystem) ReadFile(path string) ([]byte, error) {
 		return nil, fs.ErrInvalid
 	}
 	// Size is a hint. Leave room for the EOF read and bound growing or virtual files.
-	size := min(max(info.Size(), 0), InspectionLimit)
+	size := min(max(info.Size(), 0), InspectionLimit+1)
 	data := bytes.NewBuffer(make([]byte, 0, int(size)+bytes.MinRead))
 	_, err = data.ReadFrom(io.LimitReader(f, InspectionLimit+1))
 	if data.Len() > InspectionLimit {
