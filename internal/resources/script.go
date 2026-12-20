@@ -53,9 +53,11 @@ func (s Script) SameDeclaration(other Script) bool {
 }
 
 // BindScript validates a declaration and binds a copy with its enclosing guards.
+// A non-nil catalog requires a match with the validated zero-config declaration.
 // It returns nil without an error for other resource types.
 func BindScript(
 	r Resource, component string, ctx context.Context, command, newDeveloper string,
+	declared map[string]*Script,
 ) (*Script, error) {
 	var guards []guard
 	for w, ok := r.(skipped); ok; w, ok = r.(skipped) {
@@ -78,13 +80,21 @@ func BindScript(
 	if !ok {
 		return nil, nil
 	}
-	if problem := declaration.declarationProblem(component); problem != "" {
-		return nil, fmt.Errorf("invalid script %q: %s", component+"/"+declaration.Name, problem)
-	}
 	s := declaration // Only scripts need a bound copy.
 	s.Name = component + "/" + s.Name
 	s.scriptBinding = &scriptBinding{
 		ctx: ctx, command: command, newDeveloper: newDeveloper, guards: guards,
+	}
+	// Reuse immutable files only for an exact match. Guards and calls belong to this pass.
+	if prior := declared[s.Name]; prior != nil && prior.SameDeclaration(s) {
+		s.files = prior.files
+		return &s, nil
+	}
+	if problem := declaration.declarationProblem(component); problem != "" {
+		return nil, fmt.Errorf("invalid script %q: %s", s.Name, problem)
+	}
+	if declared != nil {
+		return nil, fmt.Errorf("Script differs from its compile-time declaration: %s", s.Name)
 	}
 	path := paths.Scripts + "/" + s.Name
 	if s.Kind == "check" {

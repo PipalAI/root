@@ -375,7 +375,7 @@ func TestRunLockAndIncompleteAttempt(t *testing.T) {
 	h := streamHost{f, func(ctx context.Context, a []string, streams *system.Streams) (root.Result, error) {
 		// Independent CLI processes have their own invocation mutex. Interleave the
 		// same status reader here, while this foreground action still owns the lock.
-		op, err := resources.BindScript(job("operation"), "demo", ctx, "status", "")
+		op, err := resources.BindScript(job("operation"), "demo", ctx, "status", "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

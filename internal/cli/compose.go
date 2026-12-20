@@ -80,7 +80,7 @@ func compose(
 		c.Resources = make([]resources.Resource, len(declarations))
 		ids := make(map[string]bool, len(c.Resources))
 		for i, r := range declarations {
-			script, err := resources.BindScript(r, c.Name, ctx, o.command, newDeveloper)
+			script, err := resources.BindScript(r, c.Name, ctx, o.command, newDeveloper, declared.scripts)
 			if err != nil {
 				return composition{}, usage(err.Error())
 			}
@@ -94,9 +94,6 @@ func compose(
 				return composition{}, usage("Duplicate script ID: " + id)
 			}
 			if script != nil {
-				if d := declared.scripts[id]; declared.scripts != nil && (d == nil || !d.SameDeclaration(*script)) {
-					return composition{}, usage("Script differs from its compile-time declaration: " + id)
-				}
 				result.scripts[id] = script
 			}
 			ids[id] = true

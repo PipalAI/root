@@ -138,6 +138,8 @@ func TestConfiguredScriptCatalog(t *testing.T) {
 	check.Name = "health"
 	changed := check
 	changed.As = "developer"
+	changedBody := check
+	changedBody.Body += "exit 1\n"
 	guarded := root.Unless(changed, func(root.Facts) (string, error) {
 		t.Fatal("evaluated a guard before validating the catalog")
 		return "", nil
@@ -165,6 +167,7 @@ func TestConfiguredScriptCatalog(t *testing.T) {
 		{"added", apply, one, both, differs},
 		{"changed", []string{"status"}, both, []root.Resource{op, changed}, differs},
 		{"changed outside selection", []string{"status", "demo/job"}, both, []root.Resource{op, changed}, differs},
+		{"changed body", []string{"plan"}, both, []root.Resource{op, changedBody}, differs},
 		{"changed under guard", apply, both, []root.Resource{op, guarded}, differs},
 		{"changed and dropped", apply, both, []root.Resource{changed}, differs},
 		{"duplicate file", apply, nil, []root.Resource{file, file}, "conflicting file declarations for " + jobPath + ": demo/file:" + jobPath + " and demo/file:" + jobPath},
