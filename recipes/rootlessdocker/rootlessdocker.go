@@ -15,6 +15,13 @@ var probe string
 //go:embed scripts/setup
 var setup string
 
+var (
+	setupBody   = probe + setup
+	setupCheck  = probe + "probe setup\n"
+	driverCheck = probe + "probe driver\n"
+	v2Check     = probe + "probe v2\n"
+)
+
 // Component requires stock Docker preparation and a running user manager.
 func Component(cfg root.Config) root.Component {
 	ready := func(f root.Facts) (string, error) {
@@ -34,15 +41,15 @@ func Component(cfg root.Config) root.Component {
 			root.Unless(root.Script{
 				Name: "setup", Kind: "setup", As: "developer", Timeout: 3 * time.Minute,
 				Summary: "Install or repair rootless Docker, enable and start the user service and select the rootless context. On check status 3, assign subordinate UIDs and GIDs manually.",
-				Body:    probe + setup, Check: probe + "probe setup\n",
+				Body:    setupBody, Check: setupCheck,
 			}, ready),
 			root.Script{
 				Name: "cgroup-driver", Kind: "check", As: "developer", Timeout: time.Minute,
-				Summary: "Check Docker uses the systemd cgroup driver", Body: probe + "probe driver\n",
+				Summary: "Check Docker uses the systemd cgroup driver", Body: driverCheck,
 			},
 			root.Script{
 				Name: "cgroup-v2", Kind: "check", As: "developer", Timeout: time.Minute,
-				Summary: "Check Docker uses cgroup v2", Body: probe + "probe v2\n",
+				Summary: "Check Docker uses cgroup v2", Body: v2Check,
 			},
 		},
 	}
