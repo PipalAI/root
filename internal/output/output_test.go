@@ -119,6 +119,21 @@ func TestRedactionBeforeEveryWriter(t *testing.T) {
 	}
 }
 
+func TestRedactCredentialNames(t *testing.T) {
+	for _, name := range []string{
+		"password", "passwd", "passphrase", "token", "secret", "api-key", "private_key",
+		"accesskey", "access_key_id", "credential", "authorization", "cookie", "paſſword", "toKen",
+	} {
+		for _, key := range []string{name, strings.ToUpper(name)} {
+			for _, input := range []string{"app." + key + "=fixture", "--" + key + "s fixture"} {
+				if got := output.Redact(input); strings.Contains(got, "fixture") {
+					t.Errorf("unmasked value for %s", key)
+				}
+			}
+		}
+	}
+}
+
 func TestRedactIsolatedCredentials(t *testing.T) {
 	for input, want := range map[string]string{
 		"Bearer\tvalue":               "Bearer [redacted]",

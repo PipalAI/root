@@ -18,10 +18,15 @@ func Redact(s string) string {
 	}
 	replace(strings.Contains(s, "-----BEGIN "), privateKey, mask)
 	replace(strings.Contains(s, "ssh-") || strings.Contains(s, "ecdsa-") || strings.Contains(s, "sk-"), publicKey, mask)
-	replace(strings.Contains(s, "@"), userinfo, "${1}"+mask+"@")
-	replace(strings.Contains(s, ":"), header, "${1}: "+mask)
-	replace(strings.ContainsAny(s, "Bb") && strings.ContainsAny(s, " \t"), authorization, "${1} "+mask)
-	replace((strings.ContainsAny(s, ":=") || strings.Contains(s, "--")) && hasCredential.MatchString(s), assignment, "${1}"+mask)
+	replace(strings.Contains(s, "://") && strings.Contains(s, "@"), userinfo, "${1}"+mask+"@")
+	assignmentPossible := strings.ContainsAny(s, ":=") || strings.Contains(s, "--")
+	if assignmentPossible || strings.ContainsAny(s, "Bb") && strings.ContainsAny(s, " \t") {
+		// Include the long s in the regexp's Unicode case fold. ToLower already maps K to k.
+		lower := strings.ReplaceAll(strings.ToLower(s), "ſ", "s")
+		replace(strings.Contains(lower, "authorization:") || strings.Contains(lower, "cookie:"), header, "${1}: "+mask)
+		replace(strings.Contains(lower, "bearer") || strings.Contains(lower, "basic"), authorization, "${1} "+mask)
+		replace(assignmentPossible && hasCredential(lower), assignment, "${1}"+mask)
+	}
 	replace(strings.Contains(s, "_") || strings.Contains(s, "sk-"), knownToken, mask)
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
@@ -29,6 +34,13 @@ func Redact(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// Each alternative in credentialName must contain at least one of these fragments.
+func hasCredential(lower string) bool {
+	return strings.Contains(lower, "pass") || strings.Contains(lower, "token") || strings.Contains(lower, "secret") ||
+		strings.Contains(lower, "key") || strings.Contains(lower, "credential") ||
+		strings.Contains(lower, "authorization") || strings.Contains(lower, "cookie")
 }
 
 // QuoteCommand quotes argv, masks values after sensitive options, and filters the line.
@@ -43,7 +55,6 @@ const credentialName = `(?:password|passwd|passphrase|token|secret|api[_-]?key|p
 const sensitive = `(?i)(?:[\w.-]*?` + credentialName + `s?)`
 
 var (
-	hasCredential = regexp.MustCompile(`(?i)` + credentialName)
 	quotedOption  = regexp.MustCompile(`("--?` + sensitive + `" )"(?:\\.|[^"\\])*"`)
 	privateKey    = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 -]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 -]*PRIVATE KEY-----|$)`)
 	publicKey     = regexp.MustCompile(`\b(?:ssh-|ecdsa-|sk-)[\w@.-]+[ \t]+[A-Za-z0-9+/=]+[^\r\n]*`)
