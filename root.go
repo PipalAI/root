@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/PipalAI/root/internal/cli"
@@ -95,12 +96,22 @@ type Script = resources.Script
 // EmbeddedText returns a reader for scripts and files compiled into a component.
 // A missing file panics during declaration. Use names fixed by the component.
 func EmbeddedText(files embed.FS) func(string) string {
+	// Both factory passes read the same immutable files.
+	var mu sync.Mutex
+	cache := make(map[string]string)
 	return func(name string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		if text, ok := cache[name]; ok {
+			return text
+		}
 		data, err := files.ReadFile(name)
 		if err != nil {
 			panic(err)
 		}
-		return string(data)
+		text := string(data)
+		cache[name] = text
+		return text
 	}
 }
 

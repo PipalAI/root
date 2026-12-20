@@ -201,6 +201,22 @@ func TestCheckedInExample(t *testing.T) {
 	}
 }
 
+func TestPackageBatchUsesIndividualQueryFixtures(t *testing.T) {
+	f := systemtest.New()
+	f.Package("git", "1")
+	f.OnQuery = func(argv []string) (system.Result, bool) {
+		return system.Result{Code: 1, Err: "no packages found matching curl"},
+			slices.Equal(argv, []string{"dpkg-query", "-W", "-f", system.PackageFormat, "curl"})
+	}
+	missing, err := system.MissingPackages(f, []string{"curl", "git"})
+	if err != nil || !slices.Equal(missing, []string{"curl"}) || len(f.Calls) != 1 {
+		t.Fatal(missing, err, f.Calls)
+	}
+	if _, err := system.MissingPackages(f, []string{"git", "make"}); err == nil {
+		t.Fatal("accepted an unscripted package")
+	}
+}
+
 func TestPackageReportUsesTheWholeQuery(t *testing.T) {
 	f := systemtest.New()
 	report := system.ReportFacts(f)

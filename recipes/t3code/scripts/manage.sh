@@ -12,7 +12,8 @@ verify_unit
 wait_ready() {
     local i
     for ((i=0; i<30; i++)); do
-        if ready; then return 0; fi
+        unit_state
+        if loaded && ready; then return 0; fi
         sleep 1
     done
     echo 'T3 Code did not become ready on 127.0.0.1:3773.' >&2
@@ -22,6 +23,7 @@ wait_ready() {
 setup() {
     local listeners
     listeners=$(ss -H -ltn 'sport = :3773')
+    unit_state
     if [[ -n $listeners ]] || active; then
         if ! loaded || ! ready; then
             echo 'Check the existing T3 Code service and port 3773.' >&2
@@ -29,6 +31,7 @@ setup() {
         fi
     fi
     systemctl --user daemon-reload
+    unit_state
     loaded || { echo 'Review the T3 Code unit path and drop-ins.' >&2; exit 1; }
     systemctl --user enable --now "$unit"
     wait_ready
@@ -36,6 +39,7 @@ setup() {
 
 update() {
     local version running
+    unit_state
     if ! loaded || ! ready; then
         echo 'Verify the T3 Code user service before updating.' >&2
         exit 1
@@ -44,6 +48,7 @@ update() {
     "$cli" update --channel stable
     version=$("$cli" --version)
     verify_unit
+    unit_state
     loaded || exit 1
     running=$(jq -er '.serverVersion | strings | select(length > 0)' "$runtime")
     if [[ $version != "t3 v$running" ]]; then

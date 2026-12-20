@@ -51,6 +51,7 @@ type Fake struct {
 	// OnDevExecute handles commands for the supplied developer account.
 	OnDevExecute func(system.User, []string) (system.Result, error)
 	// OnQuery may answer a query before the scripted result is consulted.
+	// For a batch, it can also supply missing individual package fixtures.
 	OnQuery func([]string) (system.Result, bool)
 	lockMu  sync.Mutex
 	locks   map[string]chan struct{}
@@ -215,6 +216,9 @@ func (f *Fake) Query(argv ...string) system.Result {
 		code := 0
 		for _, name := range argv[4:] {
 			r, ok := f.Commands[prefix+name]
+			if !ok && f.OnQuery != nil {
+				r, ok = f.OnQuery(append(argv[:4:4], name))
+			}
 			if !ok {
 				return system.Result{Code: 127, Err: "command unavailable"}
 			}

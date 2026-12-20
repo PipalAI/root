@@ -177,6 +177,9 @@ func TestEmbeddedText(t *testing.T) {
 	if got := text("go.mod"); !strings.HasPrefix(got, "module github.com/PipalAI/root\n") {
 		t.Fatalf("unexpected embedded text %q", got)
 	}
+	if allocs := testing.AllocsPerRun(10, func() { text("go.mod") }); allocs != 0 {
+		t.Fatalf("reading the same embedded file again allocated %v times", allocs)
+	}
 	defer func() {
 		if recover() == nil {
 			t.Fatal("missing script did not fail at declaration")

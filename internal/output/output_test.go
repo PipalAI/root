@@ -129,9 +129,14 @@ func TestRedactIsolatedCredentials(t *testing.T) {
 		"Cookie:value":                "Cookie: [redacted]",
 		"https://dev@example.com":     "https://[redacted]@example.com",
 		"ghp_abcdefghijkl":            "[redacted]",
+		"github_pat_example":          "[redacted]",
 		"sk-abcdefghijklmnop":         "[redacted]",
+		"api_Key=value":               "api_Key=[redacted]",
+		"private-ſecret=value":        "private-ſecret=[redacted]",
 		"-----BEGIN PRIVATE KEY-----": "[redacted]",
 		"ssh-ed25519\tAAAA":           "[redacted]",
+		"ecdsa-example AAAA":          "[redacted]",
+		"sk-example AAAA":             "[redacted]",
 		"unchanged\x1b\ttext":         "unchanged\ttext",
 	} {
 		if got := output.Redact(input); got != want {

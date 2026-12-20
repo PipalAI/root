@@ -133,7 +133,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `Unless(resource, guard)` | A guard returning a reason marks the resource present with that reason. A guard error fails inspection. |
 | `WaitFor(resource, guard)` | A reason marks the resource `waiting` until a new plan finds its prerequisite satisfied. A guard error fails inspection. |
 | `NeedsRoot` | Pass to `Unless` to skip inspecting a protected resource in developer reports. Root still checks it. |
-| `EmbeddedText(files)` | Returns a reader for text in an `embed.FS`. A missing file panics during declaration. |
+| `EmbeddedText(files)` | Returns a reader for text in an `embed.FS`. Declare it at package scope to reuse immutable text across factory passes. A missing file panics during declaration. |
 | `SecretPath(name)` | Path for a name that meets the `secret NAME` validation rules. |
 | `Script` | Compiled setup, operation or check declaration with ID `component/name`. |
 | `DeveloperOperation(name, summary, timeout, body)` | An on-demand `Script` for the configured developer. |

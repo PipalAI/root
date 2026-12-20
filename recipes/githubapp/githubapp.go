@@ -44,6 +44,8 @@ func (o Options) valid() bool {
 //go:embed scripts
 var files embed.FS
 
+var text = root.EmbeddedText(files)
+
 const (
 	helper     = "/var/lib/pipal-root/github-app-credential"
 	credential = ".pipal-root-github-app/credential"
@@ -55,7 +57,6 @@ func (o Options) Component(cfg root.Config) root.Component {
 	if !o.valid() {
 		return root.Component{}
 	}
-	text := root.EmbeddedText(files)
 	common := text("scripts/common.py") + fmt.Sprintf(
 		"SLUG, OWNER, REPO, ORIGIN, CHECKOUT, CREDENTIAL = %q, %q, %q, %q, %q, %q\n",
 		o.Slug, o.Owner, o.Repository, o.PublicOrigin, o.Checkout, credential)

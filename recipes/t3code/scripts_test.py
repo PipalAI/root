@@ -39,15 +39,14 @@ case $* in
     "--user is-enabled editor.service")
         [[ -z ${ENABLE_ERROR-} ]]
         if [[ -e enabled ]]; then echo enabled; else echo disabled; exit 1; fi ;;
-    "--user show editor.service -p ActiveState --value")
-        [[ -z ${ACTIVE_ERROR-} ]]
-        if [[ -e active ]]; then echo active; else echo inactive; fi ;;
-    "--user show editor.service --all -p FragmentPath,DropInPaths,NeedDaemonReload")
+    "--user show editor.service --all -p FragmentPath,DropInPaths,NeedDaemonReload,ActiveState,MainPID")
+        echo show >> queries
         [[ -z ${FAIL-} ]]
+        if [[ -e active ]]; then echo "ActiveState=${ACTIVE-active}"; else echo ActiveState=inactive; fi
+        echo "MainPID=${MAIN_PID-42}"
         echo "FragmentPath=${FRAGMENT-$HOME/.config/systemd/user/editor.service}"
-        echo "DropInPaths=${DROPIN-}"
+        if [[ -z ${MISSING-} ]]; then echo "DropInPaths=${DROPIN-}"; fi
         echo "NeedDaemonReload=${RELOAD-no}" ;;
-    "--user show editor.service -p MainPID --value") echo 42 ;;
     "--user daemon-reload") echo reload >> actions ;;
     "--user enable --now editor.service") echo enable >> actions; touch active enabled ;;
     "--user restart editor.service")
@@ -85,12 +84,16 @@ esac
         env = dict(USER="dev", HOME=tmp, PATH=f"{tools}:/usr/bin:/bin", STATUS=json.dumps(status),
                    SESSION='{"authenticated":false,"auth":{}}')
         log.write_text("")
+        queries = home / "queries"
+        queries.write_text("")
         r = subprocess.run(["/bin/bash", "-c", body + command + "\n"], env=env | options,
                            cwd=tmp, capture_output=True, timeout=10)
         assert r.returncode == code, (command, options, r.returncode, r.stderr)
         calls = log.read_text().splitlines()
         if command == "probe":
             assert not calls and not r.stdout and not r.stderr
+            if code == 0:
+                assert queries.read_text() == "show\n"
         return calls
 
     run("probe", 1)
@@ -102,7 +105,7 @@ esac
     file.write_bytes(unit)
     assert not run("setup", 2, ACCOUNT="0")
     assert not run("update", 2, USER="other")
-    assert run("setup", 2, ACTIVE_ERROR="yes") == ["status --json"]
+    assert run("setup", 2, FAIL="yes") == ["status --json"]
     assert run("setup", 1, BIND="127.0.0.1") == ["status --json"]
     for key in status:
         flag = next(iter(status[key]))
@@ -113,8 +116,11 @@ esac
     run("probe")
     run("probe", 1, STOPPED="yes")
     run("probe", 2, ENABLE_ERROR="yes")
-    run("probe", 2, ACTIVE_ERROR="yes")
+    run("probe", 2, ACTIVE="unknown")
+    run("probe", ACTIVE="reloading")
+    run("probe", ACTIVE="refreshing")
     for fault in (dict(FAIL="yes"), dict(FRAGMENT="/other"), dict(DROPIN="local.conf"),
+                  dict(MISSING="yes"), dict(MAIN_PID=""), dict(MAIN_PID="0"),
                   dict(RELOAD="yes"), dict(PID="420"), dict(BIND="0.0.0.0"), dict(EXTRA="yes"),
                   dict(SESSION='{"authenticated":true,"auth":{}}'), dict(SESSION='{}')):
         code = 2 if "FAIL" in fault else 1

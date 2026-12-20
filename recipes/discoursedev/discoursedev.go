@@ -11,9 +11,10 @@ import (
 //go:embed scripts
 var files embed.FS
 
+var text = root.EmbeddedText(files)
+
 // Component pins dv for the configured developer and checks it without running mise.
 func Component(root.Config) root.Component {
-	text := root.EmbeddedText(files)
 	common := text("scripts/common.py")
 	action := common + text("scripts/action.py")
 	return root.Component{

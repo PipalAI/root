@@ -17,12 +17,12 @@ func Redact(s string) string {
 		}
 	}
 	replace(strings.Contains(s, "-----BEGIN "), privateKey, mask)
-	replace(strings.Contains(s, "-"), publicKey, mask)
+	replace(strings.Contains(s, "ssh-") || strings.Contains(s, "ecdsa-") || strings.Contains(s, "sk-"), publicKey, mask)
 	replace(strings.Contains(s, "@"), userinfo, "${1}"+mask+"@")
 	replace(strings.Contains(s, ":"), header, "${1}: "+mask)
-	replace(strings.ContainsAny(s, " \t"), authorization, "${1} "+mask)
-	replace(strings.ContainsAny(s, ":=") || strings.Contains(s, "--"), assignment, "${1}"+mask)
-	replace(strings.ContainsAny(s, "-_"), knownToken, mask)
+	replace(strings.ContainsAny(s, "Bb") && strings.ContainsAny(s, " \t"), authorization, "${1} "+mask)
+	replace((strings.ContainsAny(s, ":=") || strings.Contains(s, "--")) && hasCredential.MatchString(s), assignment, "${1}"+mask)
+	replace(strings.Contains(s, "_") || strings.Contains(s, "sk-"), knownToken, mask)
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return -1
@@ -39,9 +39,11 @@ func QuoteCommand(argv []string) string {
 }
 
 const mask = "[redacted]"
-const sensitive = `(?i)(?:[\w.-]*?(?:password|passwd|passphrase|token|secret|api[_-]?key|private[_-]?key|access[_-]?key(?:[_-]?id)?|credential|authorization|cookie)s?)`
+const credentialName = `(?:password|passwd|passphrase|token|secret|api[_-]?key|private[_-]?key|access[_-]?key(?:[_-]?id)?|credential|authorization|cookie)`
+const sensitive = `(?i)(?:[\w.-]*?` + credentialName + `s?)`
 
 var (
+	hasCredential = regexp.MustCompile(`(?i)` + credentialName)
 	quotedOption  = regexp.MustCompile(`("--?` + sensitive + `" )"(?:\\.|[^"\\])*"`)
 	privateKey    = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 -]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 -]*PRIVATE KEY-----|$)`)
 	publicKey     = regexp.MustCompile(`\b(?:ssh-|ecdsa-|sk-)[\w@.-]+[ \t]+[A-Za-z0-9+/=]+[^\r\n]*`)
