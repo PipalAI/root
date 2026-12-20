@@ -106,6 +106,32 @@ func TestActualExtensionNameValidation(t *testing.T) {
 	}
 }
 
+func TestIncompleteDeclarationsFailOffline(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		factory func(root.Config) root.Component
+		want    string
+	}{
+		{"factory", nil, "factory"},
+		{"resource", component(nil), "resource"},
+		{"guarded resource", component(root.Unless(nil, root.NeedsRoot)), "resource"},
+		{"script", component((*root.Script)(nil)), "script"},
+		{"guard", component(root.WaitFor(job("operation"), nil)), "guard"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := testsupport.Ubuntu()
+			cfg, err := root.ValidateConfig([]byte(f.Nodes[paths.Config].Data), tc.factory)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || cfg != (root.Config{}) {
+				t.Fatalf("validation returned %v, %v", cfg, err)
+			}
+			out, diag := scriptCLI(t, f, tc.factory, 2, "version")
+			if out != "" || !strings.Contains(diag, tc.want) || len(f.Calls) != 0 {
+				t.Fatal(out, diag, f.Calls)
+			}
+		})
+	}
+}
+
 func TestConfiguredScriptCatalog(t *testing.T) {
 	op := job("operation")
 	check := job("check")

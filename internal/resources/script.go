@@ -59,12 +59,18 @@ func BindScript(
 ) (*Script, error) {
 	var guards []guard
 	for w, ok := r.(skipped); ok; w, ok = r.(skipped) {
+		if w.check == nil {
+			return nil, fmt.Errorf("missing guard in component %q", component)
+		}
 		guards = append(guards, w.guard)
 		r = w.Resource
 	}
+	if r == nil {
+		return nil, fmt.Errorf("missing resource in component %q", component)
+	}
 	if p, ok := r.(*Script); ok {
 		if p == nil {
-			return nil, fs.ErrInvalid
+			return nil, fmt.Errorf("missing script in component %q", component)
 		}
 		r = *p
 	}

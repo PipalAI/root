@@ -61,6 +61,9 @@ func compose(
 		newDeveloper = cfg.Developer
 	}
 	for index, factory := range extra {
+		if factory == nil {
+			return composition{}, usage(fmt.Sprintf("Missing component factory at position %d.", index+1))
+		}
 		c := factory(cfg)
 		if declared.scripts != nil && c.Name != declared.extraNames[index] {
 			return composition{}, usage("Component name differs from its compile-time declaration: " + declared.extraNames[index])

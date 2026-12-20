@@ -34,7 +34,7 @@ if _, err := root.ValidateConfig(data, database, webapp); err != nil {
 }
 ```
 
-Root accepts up to 8 MiB, parses the strict schema, checks names and requirements with both a zero and a parsed `Config`, then compares the two script catalogs. Declaration errors identify the script and the field to fix. Keep factories free of host access. Validation runs no guards, probes or actions. Use a fake host to test resource behavior and machine claims. Only the installed build can check trust and live state on the target.
+Root accepts up to 8 MiB, parses the strict schema, checks names and requirements with both a zero and a parsed `Config`, then compares the two script catalogs. Omit unused entries from slices. Root rejects nil factories, missing resources and nil guards. Script declaration errors identify the field to fix. Keep factories free of host access. Validation runs no guards, probes or actions. Use a fake host to test resource behavior and machine claims. Only the installed build can check trust and live state on the target.
 
 ## Bind a build to a machine
 
