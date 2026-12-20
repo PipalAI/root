@@ -31,11 +31,11 @@ From the copy, check the configuration and builds and discover operations withou
 
 ```sh
 export GOWORK=off
-go vet -mod=readonly ./...
-go test -mod=readonly -count=1 ./...
-go run -mod=readonly ./machines/dev version
-go run -mod=readonly ./machines/server version
-go run -mod=readonly ./machines/server operations workspace/space --json
+go vet -mod=readonly ./... &&
+  go test -mod=readonly -count=1 ./... &&
+  go run -mod=readonly ./machines/dev version &&
+  go run -mod=readonly ./machines/server version &&
+  go run -mod=readonly ./machines/server operations workspace/space --json
 ```
 
 The [tests](machines_test.go) call `root.ValidateConfig` with your TOML and each build's ordered components. Separate in-memory fixtures exercise both builds, refusals for missing or mismatched claims, applying a reviewed plan, inspecting one failed operation and a checkout waiting for credentials. The tests cannot establish live account access or run the shell bodies.
@@ -47,12 +47,13 @@ For local preparation, stop after the build. Before connecting, fill in only the
 Set `machine` to `dev` or `server`. This example targets Ubuntu Server 26.04 LTS on amd64 with systemd as PID 1.
 
 ```sh
+export GOWORK=off
 machine=dev
-mkdir -p "build/$machine"
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath \
-  -o "build/$machine/pipal-root" "./machines/$machine"
-root_dir=$(go list -m -f '{{.Dir}}' github.com/PipalAI/root)
-shasum -a 256 "build/$machine/pipal-root" config.toml "$root_dir/packaging/install-custom.sh"
+mkdir -p "build/$machine" &&
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath \
+    -o "build/$machine/pipal-root" "./machines/$machine" &&
+  root_dir=$(go list -m -f '{{.Dir}}' github.com/PipalAI/root) &&
+  shasum -a 256 "build/$machine/pipal-root" config.toml "$root_dir/packaging/install-custom.sh"
 ```
 
 The local replacement follows checkout edits. Review the source and embedded scripts. Keep the exact Root and personal revisions with the checksums.

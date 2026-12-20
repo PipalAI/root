@@ -144,7 +144,8 @@ func TestCodingBox(t *testing.T) {
 	f.File("/etc/pipal-root/config.toml", codingBox, 0, 0644)
 	plan := runDev(t, f, 10, "plan", "--compact", "--exit-code")
 	for _, id := range []string{"account/user-account:dev", "workbench/tool:codex", "workbench/tool:herdr-core",
-		"workbench/home:.bashrc", "workbench/home:.codex/AGENTS.md", "workbench/home:.config/mise/config.toml", operation} {
+		"workbench/home:.bashrc", "workbench/home:.codex/AGENTS.md", "workbench/home:.config/mise/config.toml",
+		"workspace/dev-dir:projects/scratch", operation} {
 		if !strings.Contains(plan, "pending  "+id+"  ") {
 			t.Fatalf("missing %s in example plan\n%s", id, plan)
 		}
@@ -154,9 +155,16 @@ func TestCodingBox(t *testing.T) {
 	}
 	t.Log("Simulated first plan for coding-box.toml on Ubuntu 26.04 amd64\n" + plan)
 	applyReviewed(t, f)
+	keys := f.Nodes["/home/dev/.ssh/authorized_keys"]
+	if keys == nil || keys.UID != f.Accounts["dev"].UID || keys.Mode != 0600 || keys.Data == "" {
+		t.Fatal("expected a developer-owned login key file seeded by the simulated apply")
+	}
 	for _, cmd := range []string{"plan", "status"} {
-		t.Logf("After simulated apply, %s returned 0. %s", cmd,
-			runDev(t, f, 0, cmd, "--compact", "--exit-code"))
+		out := runDev(t, f, 0, cmd, "--compact", "--exit-code")
+		if out != "Nothing to change.\n" {
+			t.Fatalf("%s still has work after simulated apply\n%s", cmd, out)
+		}
+		t.Logf("After simulated apply, %s returned 0. %s", cmd, out)
 	}
 }
 
