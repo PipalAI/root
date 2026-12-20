@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"reflect"
@@ -56,6 +57,57 @@ func inspectJSON(t *testing.T, f *systemtest.Fake, args []string, code int, comp
 		}
 	}
 	return r
+}
+
+func TestCancelledInspections(t *testing.T) {
+	for _, command := range []string{"status", "plan", "doctor"} {
+		for _, format := range []string{"--compact", "--json"} {
+			for _, when := range []string{"platform", "guard", "last"} {
+				if command == "doctor" && when != "platform" {
+					continue
+				}
+				t.Run(command+"/"+format+"/"+when, func(t *testing.T) {
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					f := systemtest.Workbench()
+					f.OnQuery = func(argv []string) (root.Result, bool) {
+						if when == "platform" && slices.Equal(argv, []string{"dpkg", "--print-architecture"}) {
+							cancel()
+						}
+						return root.Result{}, false
+					}
+					guard := func(stage string) func(root.Facts) (string, error) {
+						return func(root.Facts) (string, error) {
+							if ctx.Err() != nil {
+								t.Fatal("ran a guard after cancellation")
+							}
+							if when == stage {
+								cancel()
+							}
+							return "", nil
+						}
+					}
+					extra := component(root.Unless(root.Unless(job("operation"), guard("last")), guard("guard")))
+					var out, diag bytes.Buffer
+					code := cli.RunContext(ctx, nil, []string{command, format}, f, nil, &out, &diag, extra)
+					if code != 1 || !strings.Contains(diag.String(), "context canceled") || len(f.Mutations()) != 0 {
+						t.Fatalf("exit %d, diagnostic %q, mutations %v", code, diag.String(), f.Mutations())
+					}
+					if format == "--json" {
+						var r reportContract
+						if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Complete || r.ExitCode != code || r.PlanID != "" {
+							t.Fatalf("invalid cancellation report: %v, complete %t, exit %d, ID %q", err, r.Complete, r.ExitCode, r.PlanID)
+						}
+					}
+					for _, c := range f.Calls {
+						if when == "platform" && c.Method == "DevQuery" {
+							t.Fatal("queried developer after cancellation")
+						}
+					}
+				})
+			}
+		}
+	}
 }
 
 func TestReviewedApply(t *testing.T) {

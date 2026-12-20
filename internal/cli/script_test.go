@@ -375,7 +375,7 @@ func TestRunLockAndIncompleteAttempt(t *testing.T) {
 		var live bytes.Buffer
 		before := len(f.Mutations())
 		cs := []resources.Component{{Name: "demo", Resources: []resources.Resource{op}}}
-		attention, err := engine.Inspect(system.NewReadOnly(f), cs, output.New(f, &live, io.Discard, true))
+		attention, err := engine.Inspect(t.Context(), system.NewReadOnly(f), cs, output.New(f, &live, io.Discard, true))
 		if err != nil || len(attention) != 1 || !strings.Contains(live.String(), "no exit recorded") || len(f.Mutations()) != before {
 			t.Fatal(live.String(), err, f.Mutations())
 		}

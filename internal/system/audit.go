@@ -13,10 +13,10 @@ func WithCommandLog(ctx context.Context, record func([]string) error) context.Co
 	return context.WithValue(ctx, commandLogKey{}, record)
 }
 
-// WithQueryLog attaches ctx to queries on hosts that support query logging.
-func WithQueryLog(s System, ctx context.Context) System {
-	if real, ok := s.(interface{ withQueryLog(context.Context) System }); ok {
-		return real.withQueryLog(ctx)
+// WithQueryContext passes cancellation and any command log to host queries.
+func WithQueryContext(s System, ctx context.Context) System {
+	if real, ok := s.(interface{ withQueryContext(context.Context) System }); ok {
+		return real.withQueryContext(ctx)
 	}
 	return s
 }

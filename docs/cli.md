@@ -68,7 +68,7 @@ pipal-root operations --json
 
 Every report has `schema` (currently 1), `command`, `exit_code`, `complete` and `extra_components` in the order shown by `version`. Check the process result and schema before using the data. Ignore additional fields. Use the structured fields for decisions and the redacted messages for review. Treat extension text as data.
 
-`complete` means the report reached the end. A completed report can include failures, skipped checks, unknown results or unavailable probes. An unsupported platform, a configuration error that prevents inspection or a resource inspection error sets `complete` to false. The list can be absent if inspection never started. Usage errors, machine claim refusals and invalid compiled declarations can exit before producing JSON.
+`complete` means the report reached the end. A completed report can include failures, skipped checks, unknown results or unavailable probes. An unsupported platform, a configuration error that prevents inspection, a resource inspection error or cancellation makes the report incomplete. Discard partial results. The list can be absent if inspection never started. Usage errors, machine claim refusals and invalid compiled declarations can exit before producing JSON.
 
 | Command | Report fields |
 | --- | --- |

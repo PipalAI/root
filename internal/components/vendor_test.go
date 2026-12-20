@@ -30,7 +30,7 @@ func vendor(tailscale, docker bool) []resources.Component {
 func inspect(t *testing.T, f *systemtest.Fake, cs []resources.Component) (ids []string, report string) {
 	t.Helper()
 	var out bytes.Buffer
-	pending, err := engine.Inspect(system.NewReadOnly(f), cs, output.New(f, &out, &out, true))
+	pending, err := engine.Inspect(t.Context(), system.NewReadOnly(f), cs, output.New(f, &out, &out, true))
 	if err != nil {
 		t.Fatal(err, out.String())
 	}

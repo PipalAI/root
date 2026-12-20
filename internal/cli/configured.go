@@ -24,10 +24,13 @@ func runConfiguredCommand(
 ) (int, error) {
 	facts := system.NewReadOnly(s)
 	if o.command == "plan" || o.command == "status" {
-		facts = system.ReportFacts(s)
+		facts = system.ReportFacts(system.WithQueryContext(s, ctx))
 	}
 	review := o.command == "plan" && o.json && facts.Euid() == 0
 	cfg, trusted, err := loadConfig(facts, o, len(declared.scripts) != 0 || review)
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -55,7 +58,7 @@ func runConfiguredCommand(
 		}
 		only := []resources.Component{components.WorkbenchUpgrade(tool)}
 		if !o.yes {
-			_, err := engine.Inspect(facts, only, w)
+			_, err := engine.Inspect(ctx, facts, only, w)
 			return 0, err
 		}
 		return 0, engine.Apply(ctx, s, only, w, func([]engine.PendingRow) error { return revalidate() })
@@ -114,12 +117,15 @@ func runConfiguredCommand(
 				count += len(c.Resources)
 			}
 			report.Resources = make([]resourceRow, 0, count)
-			pending, err = engine.InspectRows(facts, selected.components, nil, report.row)
+			pending, err = engine.InspectRows(ctx, facts, selected.components, nil, report.row)
 			if err == nil && review && trusted && len(pending) > 0 {
 				report.PlanID, err = planID(s, o.machine, cfg, pending)
+				if ctx.Err() != nil {
+					report.PlanID, err = "", ctx.Err()
+				}
 			}
 		} else {
-			pending, err = engine.Inspect(facts, selected.components, w)
+			pending, err = engine.Inspect(ctx, facts, selected.components, w)
 		}
 		if err == nil && o.exitCode && len(pending) > 0 {
 			return apperr.Pending, nil

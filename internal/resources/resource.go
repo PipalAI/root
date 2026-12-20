@@ -106,21 +106,24 @@ type ScriptStatus struct {
 }
 
 // Describe inspects a resource and reports its plan or status state in a single result.
-func Describe(r Resource, f system.Facts) (Inspection, error) {
+func Describe(ctx context.Context, r Resource, f system.Facts) (Inspection, error) {
+	if err := ctx.Err(); err != nil {
+		return Inspection{}, err
+	}
 	switch item := r.(type) {
 	case identified:
-		return Describe(item.Resource, f)
+		return Describe(ctx, item.Resource, f)
 	case skipped:
 		if reason, err := item.check(f); reason != "" || err != nil {
 			return Inspection{Message: reason, Waiting: item.waiting, Skipped: err == nil && !item.waiting}, err
 		}
-		return Describe(item.Resource, f)
+		return Describe(ctx, item.Resource, f)
 	case RootFile:
 		state, detail, err := item.inspect(f)
 		return Inspection{Pending: state == absent || state == drift, CreateOnly: state == absent,
 			Preserved: state == occupied, Replaces: state == drift, Message: detail}, err
 	case *RootFile:
-		return Describe(*item, f)
+		return Describe(ctx, *item, f)
 	case *Script:
 		return item.describe(f)
 	}
@@ -178,7 +181,7 @@ type skipped struct {
 
 // Inspect checks the guard before inspecting the wrapped resource.
 func (r skipped) Inspect(f system.Facts) (bool, string, error) {
-	result, err := Describe(r, f)
+	result, err := Describe(context.Background(), r, f)
 	return result.Pending || result.Attention, result.Message, err
 }
 

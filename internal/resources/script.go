@@ -125,7 +125,7 @@ func Recheck(ctx context.Context, r Resource, f system.Facts) (Inspection, error
 	if s, ok := r.(*Script); ok {
 		return s.evaluate(ctx, f, nil)
 	}
-	return Describe(r, f)
+	return Describe(ctx, r, f)
 }
 
 // Apply publishes declared files and runs setup when its check is unmet.
@@ -305,7 +305,11 @@ func (s Script) evaluate(
 	}
 	s.applyPending = false
 	for _, g := range s.guards {
-		if reason, err := g.check(f); reason != "" || err != nil {
+		reason, err := g.check(f)
+		if ctx.Err() != nil {
+			return Inspection{}, ctx.Err()
+		}
+		if reason != "" || err != nil {
 			if s.command == "run" && err == nil {
 				err = errors.New(reason)
 			}

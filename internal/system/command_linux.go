@@ -63,7 +63,7 @@ const (
 	scriptForeground
 )
 
-func (s realSystem) withQueryLog(ctx context.Context) System {
+func (s realSystem) withQueryContext(ctx context.Context) System {
 	s.queryCtx = ctx
 	return s
 }

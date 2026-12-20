@@ -113,7 +113,7 @@ func dispatch(
 	case o.command == "init":
 		err = initConfig(s, o, w)
 	case o.command == "doctor":
-		code, err = runDoctor(system.NewReadOnly(s), o, w, report)
+		code, err = runDoctor(ctx, system.NewReadOnly(system.WithQueryContext(s, ctx)), o, w, report)
 	case o.command == "secret":
 		if _, _, err = loadConfig(system.NewReadOnly(s), o, false); err == nil {
 			err = storeSecret(ctx, s, streams.In, w, o)
@@ -137,8 +137,8 @@ func dispatch(
 	return code
 }
 
-func runDoctor(s system.Facts, o options, w output.Writer, report *jsonReport) (int, error) {
-	d, err := doctor.Run(s, o.config, o.experimental)
+func runDoctor(ctx context.Context, s system.Facts, o options, w output.Writer, report *jsonReport) (int, error) {
+	d, err := doctor.Run(ctx, s, o.config, o.experimental)
 	if err != nil {
 		return 0, err
 	}

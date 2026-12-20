@@ -15,7 +15,7 @@ import (
 
 func runDoctor(t *testing.T, f *systemtest.Fake, configPath string) (doctor.Diagnosis, error) {
 	t.Helper()
-	d, err := doctor.Run(system.NewReadOnly(f), configPath, false)
+	d, err := doctor.Run(t.Context(), system.NewReadOnly(f), configPath, false)
 	if len(f.Mutations()) != 0 {
 		t.Fatal("doctor attempted to mutate the host")
 	}

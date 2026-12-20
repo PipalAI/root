@@ -26,7 +26,7 @@ func Apply(
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
 
-	pending, err := Inspect(system.NewReadOnly(s), components, w)
+	pending, err := Inspect(ctx, system.NewReadOnly(s), components, w)
 	if err == nil {
 		err = confirm(pending)
 	}
@@ -39,7 +39,7 @@ func Apply(
 	}
 	defer func() { err = errors.Join(err, log.Close()) }()
 	ctx = system.WithCommandLog(ctx, output.CommandLog(log))
-	return applyPending(ctx, system.WithQueryLog(s, ctx), pending, w, path)
+	return applyPending(ctx, system.WithQueryContext(s, ctx), pending, w, path)
 }
 
 func applyPending(

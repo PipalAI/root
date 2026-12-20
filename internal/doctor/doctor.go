@@ -4,6 +4,7 @@ package doctor
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"io/fs"
 	"strings"
@@ -36,8 +37,11 @@ type Finding struct {
 
 // Run inspects the host and reports any failed checks in the diagnosis.
 // An empty config path selects the optional default. An explicit path must be readable.
-func Run(s system.Facts, configPath string, experimental bool) (Diagnosis, error) {
+func Run(ctx context.Context, s system.Facts, configPath string, experimental bool) (Diagnosis, error) {
 	host := platform.Inspect(s)
+	if err := ctx.Err(); err != nil {
+		return Diagnosis{}, err
+	}
 	const target = "Use Ubuntu Server 26.04 on amd64. Arm64 requires --allow-experimental-platform."
 	if !host.Supported(experimental) {
 		finding := Finding{"Platform", fail, "Unsupported platform. " + target}
@@ -63,7 +67,7 @@ func Run(s system.Facts, configPath string, experimental bool) (Diagnosis, error
 			break
 		}
 	}
-	return d, nil
+	return d, ctx.Err()
 }
 
 const (

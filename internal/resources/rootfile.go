@@ -67,7 +67,7 @@ func (r RootFile) Vectors() ([][]string, [][]string) {
 // Inspect reports absent files and eligible replacements as pending. The plan explains
 // whether an existing entry matches or will be left alone.
 func (r RootFile) Inspect(f system.Facts) (bool, string, error) {
-	result, err := Describe(r, f)
+	result, err := Describe(context.Background(), r, f)
 	return result.Pending, result.Message, err
 }
 

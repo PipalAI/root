@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -20,7 +21,7 @@ type PendingRow struct {
 // Inspect prints the ordered plan and returns the resources marked pending or needing attention.
 // An inspection or output error stops the report at that resource.
 func Inspect(
-	s system.Facts, components []resources.Component, w output.Writer,
+	ctx context.Context, s system.Facts, components []resources.Component, w output.Writer,
 ) ([]PendingRow, error) {
 	var attention bool
 	var waiting, history int
@@ -28,7 +29,7 @@ func Inspect(
 	if w.Compact {
 		heading = nil
 	}
-	pending, err := InspectRows(s, components, heading, func(_, id, state string, result resources.Inspection) error {
+	pending, err := InspectRows(ctx, s, components, heading, func(_, id, state string, result resources.Inspection) error {
 		if state == "error" {
 			if result.Message == "" {
 				return nil
@@ -77,7 +78,7 @@ func Inspect(
 // InspectRows reports each inspection once in component order, including the first
 // failure. A nil heading skips component headings.
 func InspectRows(
-	s system.Facts, components []resources.Component, heading func(string) error,
+	ctx context.Context, s system.Facts, components []resources.Component, heading func(string) error,
 	row func(component, id, state string, result resources.Inspection) error,
 ) ([]PendingRow, error) {
 	var pending []PendingRow
@@ -88,7 +89,10 @@ func InspectRows(
 			}
 		}
 		for _, r := range c.Resources {
-			result, err := resources.Describe(r, s)
+			result, err := resources.Describe(ctx, r, s)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			state := "present"
 			switch {
 			case err != nil:
@@ -111,7 +115,7 @@ func InspectRows(
 			}
 		}
 	}
-	return pending, nil
+	return pending, ctx.Err()
 }
 
 // Indent continuation lines under the resource ID.
