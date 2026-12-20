@@ -152,6 +152,22 @@ func TestPlatformAndInputFailuresBeforeWrites(t *testing.T) {
 	}
 }
 
+func TestUnwritableHomeStopsBeforeInstallingTools(t *testing.T) {
+	for _, args := range [][]string{{"plan", "--exit-code"}, {"apply", "--yes"}} {
+		f := systemtest.Workbench()
+		f.Dir("/home/dev", 0, 0755)
+		code, _, diag := run(f, args...)
+		if code != 1 || !strings.Contains(diag, "writable") {
+			t.Fatalf("%v exit %d, %s", args, code, diag)
+		}
+		for _, c := range f.Mutations() {
+			if c.Method == "InstallTool" || c.Method == "DevRun" {
+				t.Fatal(c)
+			}
+		}
+	}
+}
+
 func TestApplyConfirmationAndLock(t *testing.T) {
 	for _, tc := range []struct {
 		name, answer, detail string

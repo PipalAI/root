@@ -47,7 +47,7 @@ func (r homeItem) inspectPATH(f system.Facts, user system.User, target string) (
 	if !exists {
 		message := r.createMessage() + " with the PATH block. If a suitable file appears first, " +
 			"prepend the block and set its mode to 0600.\n" + pathBlock
-		return homeState{action: homeFile, content: pathBlock, message: message}, nil
+		return r.planWrite(f, user, target, homeState{action: homeFile, content: pathBlock, message: message})
 	}
 	if regular, err := r.test(f, user, target, "-f"); err != nil {
 		return homeState{}, err
@@ -70,10 +70,10 @@ func (r homeItem) inspectPATH(f system.Facts, user system.User, target string) (
 	if exact {
 		return homeState{message: "PATH block is present at the top of ~/.bashrc."}, nil
 	}
-	return homeState{
+	return r.planWrite(f, user, target, homeState{
 		action: homePATH, content: cat.Out,
 		message: "Prepend the PATH block to ~/.bashrc and publish it with mode 0600.\n" + pathBlock,
-	}, nil
+	})
 }
 
 func (r homeItem) editPATH(

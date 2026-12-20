@@ -141,7 +141,7 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 				if occupied || target == user.Home {
 					return r.unsafeParent()
 				}
-				return r.create()
+				return r.create(f, user, target)
 			}
 			if ok, err := r.test(f, user, target, "-x"); err != nil || !ok {
 				return homeState{}, r.pathError()
@@ -159,14 +159,24 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 			return homeState{}, err
 		}
 		if !exists {
-			return r.create()
+			return r.create(f, user, target)
 		}
 	}
 	return homeState{message: "~/" + r.path + " is present; left unchanged."}, nil
 }
 
-func (r homeItem) create() (homeState, error) {
-	return homeState{action: r.kind, content: r.seed, message: r.createMessage() + "."}, nil
+func (r homeItem) create(f system.Facts, user system.User, target string) (homeState, error) {
+	return r.planWrite(f, user, target, homeState{action: r.kind, content: r.seed, message: r.createMessage() + "."})
+}
+
+// target is the first missing entry or the file to replace.
+func (r homeItem) planWrite(f system.Facts, user system.User, target string, next homeState) (homeState, error) {
+	if writable, err := r.test(f, user, filepath.Dir(target), "-w"); err != nil {
+		return homeState{}, err
+	} else if !writable {
+		return homeState{}, fmt.Errorf("the parent directory for ~/%s must be writable by the developer", r.path)
+	}
+	return next, nil
 }
 
 func (r homeItem) unsafeParent() (homeState, error) {

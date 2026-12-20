@@ -197,7 +197,7 @@ func TestHomeTraversal(t *testing.T) {
 			queries++
 		}
 	}
-	if queries != 4 { // Home link, two parent steps, leaf existence.
+	if queries != 5 { // Home link, two parent steps, leaf existence and parent write access.
 		t.Fatal("unexpected developer queries", f.Calls)
 	}
 	f.Dir("/home/dev/parent", 1000, 0600)
@@ -207,6 +207,28 @@ func TestHomeTraversal(t *testing.T) {
 	f.Link("/home/dev/parent", "parent")
 	if err := item.Apply(t.Context(), f); err != nil || len(f.Mutations()) != 0 {
 		t.Fatal("followed a looping link", err, f.Mutations())
+	}
+}
+
+func TestHomeWriteRequiresOnlyTheNearestExistingParent(t *testing.T) {
+	f := systemtest.Workbench()
+	f.Dir("/home/dev", 1000, 0500)
+	f.Dir("/home/dev/projects", 1000, 0700)
+	item := DeveloperItem("item", "dev", "projects/new/file", nil)
+	if pending, _, err := item.Inspect(f); err != nil || !pending {
+		t.Fatal("writable project directory", pending, err)
+	}
+	f.Dir("/home/dev/projects", 0, 0755)
+	if _, _, err := item.Inspect(f); err == nil {
+		t.Fatal("missing directory under a read-only parent")
+	}
+	f.Dir("/home/dev/projects/new/file", 1000, 0700)
+	if pending, _, err := item.Inspect(f); err != nil || pending {
+		t.Fatal("existing entry needs no write", pending, err)
+	}
+	item = homeItem{developer: "dev", path: ".bashrc", kind: homePATH}
+	if _, _, err := item.Inspect(f); err == nil {
+		t.Fatal("allowed a PATH change in a read-only home")
 	}
 }
 

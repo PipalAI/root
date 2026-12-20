@@ -45,9 +45,15 @@ func (f *Fake) devQuery(u system.User, flag, path string) system.Result {
 		return unknown
 	}
 	n := f.Nodes[p]
+	// Match test's effective permissions for the developer and primary group.
+	perm := n.Mode.Perm()
+	if n.UID == u.UID {
+		perm >>= 6
+	} else if n.GID == u.GID {
+		perm >>= 3
+	}
 	if flag == "--" {
-		if !n.Mode.IsRegular() || n.UID == u.UID && n.Mode.Perm()&0400 == 0 ||
-			n.UID != u.UID && n.Mode.Perm()&0004 == 0 {
+		if !n.Mode.IsRegular() || perm&4 == 0 {
 			return unknown
 		}
 		return system.Result{Out: n.Data}
@@ -63,11 +69,11 @@ func (f *Fake) devQuery(u system.User, flag, path string) system.Result {
 	case "-d":
 		ok = n.Mode.IsDir()
 	case "-r":
-		ok = n.Mode.Perm()&0400 != 0
+		ok = perm&4 != 0
 	case "-w":
-		ok = n.Mode.Perm()&0200 != 0
+		ok = perm&2 != 0
 	case "-x":
-		ok = n.Mode.Perm()&0100 != 0
+		ok = perm&1 != 0
 	case "-s":
 		ok = len(n.Data) != 0
 	case "-O":
