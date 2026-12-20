@@ -55,7 +55,7 @@ func (s Script) SameDeclaration(other Script) bool {
 // BindScript validates a declaration and binds a copy with its enclosing guards.
 // It returns nil without an error for other resource types.
 func BindScript(
-	r Resource, component string, ctx context.Context, command string, createDeveloper bool,
+	r Resource, component string, ctx context.Context, command, newDeveloper string,
 ) (*Script, error) {
 	var guards []guard
 	for w, ok := r.(skipped); ok; w, ok = r.(skipped) {
@@ -78,7 +78,7 @@ func BindScript(
 	s := declaration // Only scripts need a bound copy.
 	s.Name = component + "/" + s.Name
 	s.scriptBinding = &scriptBinding{
-		ctx: ctx, command: command, createDeveloper: createDeveloper, guards: guards,
+		ctx: ctx, command: command, newDeveloper: newDeveloper, guards: guards,
 	}
 	path := paths.Scripts + "/" + s.Name
 	if s.Kind == "check" {
@@ -220,13 +220,13 @@ func (s Script) readAttempt(f system.Facts) (*Attempt, error) {
 }
 
 type scriptBinding struct {
-	ctx             context.Context
-	action, probe   system.ScriptCall
-	command         string
-	createDeveloper bool
-	applyPending    bool
-	files           []RootFile
-	guards          []guard
+	ctx           context.Context
+	action, probe system.ScriptCall
+	command       string
+	newDeveloper  string
+	applyPending  bool
+	files         []RootFile
+	guards        []guard
 }
 
 // Identify the field without echoing script bytes or operation notes.
@@ -343,8 +343,12 @@ func (s Script) evaluate(
 			return result, errors.New("setup check unavailable")
 		}
 		attention = attention || health != "healthy"
-		awaitDeveloper := health == "unavailable" && s.createDeveloper && s.As == "developer"
-		pending = pending || setup && (health == "unhealthy" || awaitDeveloper)
+		pending = pending || setup && health == "unhealthy"
+		if setup && !pending && !files.blocked && health == "unavailable" && s.As == "developer" && s.newDeveloper != "" {
+			// A disabled probe alone says nothing about account existence.
+			_, err := f.LookupUser(s.newDeveloper)
+			pending = errors.Is(err, fs.ErrNotExist)
+		}
 	}
 	if pending && !status && setup {
 		result.Message += "  run setup if the check is unmet"

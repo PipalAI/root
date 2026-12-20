@@ -56,6 +56,10 @@ func compose(
 			return c.Name == name
 		})
 	}
+	var newDeveloper string
+	if cfg.CreateDeveloper {
+		newDeveloper = cfg.Developer
+	}
 	for index, factory := range extra {
 		c := factory(cfg)
 		if declared.scripts != nil && c.Name != declared.extraNames[index] {
@@ -73,7 +77,7 @@ func compose(
 		c.Resources = make([]resources.Resource, len(declarations))
 		ids := make(map[string]bool, len(c.Resources))
 		for i, r := range declarations {
-			script, err := resources.BindScript(r, c.Name, ctx, o.command, cfg.CreateDeveloper)
+			script, err := resources.BindScript(r, c.Name, ctx, o.command, newDeveloper)
 			if err != nil {
 				return composition{}, usage(err.Error())
 			}

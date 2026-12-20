@@ -21,6 +21,7 @@ import (
 	"github.com/PipalAI/root/internal/resources"
 	"github.com/PipalAI/root/internal/system"
 	"github.com/PipalAI/root/internal/system/systemtest"
+	"github.com/PipalAI/root/testsupport"
 )
 
 const jobPath = paths.Scripts + "/demo/job"
@@ -374,7 +375,7 @@ func TestRunLockAndIncompleteAttempt(t *testing.T) {
 	h := streamHost{f, func(ctx context.Context, a []string, streams *system.Streams) (root.Result, error) {
 		// Independent CLI processes have their own invocation mutex. Interleave the
 		// same status reader here, while this foreground action still owns the lock.
-		op, err := resources.BindScript(job("operation"), "demo", ctx, "status", false)
+		op, err := resources.BindScript(job("operation"), "demo", ctx, "status", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -449,6 +450,36 @@ func TestSkippedScriptUsesItsGuardsOnRun(t *testing.T) {
 	scriptCLI(t, f, factory, 0, "apply", "--yes")
 	f.Script(root.Result{Code: 7}, jobPath)
 	scriptCLI(t, f, factory, 7, "run", "demo/job")
+}
+
+func TestUnavailableDeveloperSetup(t *testing.T) {
+	for _, create := range []bool{false, true} {
+		f := testsupport.Workbench()
+		s := job("setup")
+		s.As = "developer"
+		f.File(jobPath, s.Body, 0, 0755)
+		f.File(jobPath+".check", s.Check, 0, 0755)
+		// A developer-owned configuration allows inspection but disables probes.
+		f.File(paths.Config, systemtest.Minimal+fmt.Sprintf("create_developer=%t\n", create), 1000, 0644)
+		factory := component(s)
+		plan := inspectJSON(t, f, []string{"plan", "--exit-code"}, 0, true, factory)
+		if row := plan.Resources[len(plan.Resources)-1]; row.State != "present" || row.Check != "unavailable" {
+			t.Fatal(row)
+		}
+		for _, missing := range []bool{false, true} {
+			if missing {
+				delete(f.Accounts, "dev")
+			}
+			want := "attention"
+			if missing && create {
+				want = "pending"
+			}
+			r := inspectJSON(t, f, []string{"status", "demo/job", "--exit-code"}, 10, true, factory)
+			if row := r.Resources[0]; row.State != want || row.Check != "unavailable" {
+				t.Fatal(row)
+			}
+		}
+	}
 }
 
 func TestScriptPrivilegedChecksAndRunGates(t *testing.T) {

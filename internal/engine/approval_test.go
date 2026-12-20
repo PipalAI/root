@@ -28,7 +28,7 @@ func TestApplyRefusesNewOwnedFileReplacement(t *testing.T) {
 func TestApplyRefusesNewScriptFileReplacement(t *testing.T) {
 	job := root.Script{Kind: "operation", Name: "job", As: "root", Summary: "Example job",
 		Body: "#!/bin/sh\n", Check: "#!/bin/sh\n", Timeout: time.Minute}
-	file, err := resources.BindScript(job, "example", t.Context(), "apply", false)
+	file, err := resources.BindScript(job, "example", t.Context(), "apply", "")
 	if err != nil {
 		t.Fatal(err)
 	}
