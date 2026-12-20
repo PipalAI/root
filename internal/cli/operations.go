@@ -55,6 +55,7 @@ func (c composition) operations(o options) []operation {
 	return ops
 }
 
+// Format the individually filtered notes without re-filtering validated IDs.
 func (c composition) operationHelp(o options) string {
 	var b strings.Builder
 	for _, op := range c.operations(o) {

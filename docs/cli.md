@@ -209,7 +209,7 @@ Invalid or missing names, empty input and oversized input exit 2. Input read fai
 
 ### operations
 
-Use `operations` to list what the binary declares or `operations COMPONENT/NAME` to inspect one operation. Both read the compiled catalog without loading configuration, evaluating guards, running probes or recording attempts. Use `status` for installation and health on the target host. An unknown ID, setup ID or check ID exits 2.
+Use `operations` to list what the binary declares or `operations COMPONENT/NAME` to inspect one operation. Both read the compiled catalog without loading configuration, evaluating guards, running probes or recording attempts. The catalog and `run --help` preserve exact operation IDs and filter free-text guidance separately. Use `status` for installation and health on the target host. An unknown ID, setup ID or check ID exits 2.
 
 `operations --json` and `operations COMPONENT/NAME --json` expose the same fields for each operation.
 

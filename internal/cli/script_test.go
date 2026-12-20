@@ -781,6 +781,7 @@ func TestScriptEvidenceIsSeparateFromRedactedText(t *testing.T) {
 		s := job("operation")
 		s.Name, s.Check = name, s.Body
 		s.Summary = "Check ssh-agent status token=private-fixture"
+		s.Prerequisites = "Use token=private-fixture"
 		factory := component(s)
 		id := "demo/" + name
 		f.File(paths.Scripts+"/"+id, s.Body, 0, 0755)
@@ -790,6 +791,12 @@ func TestScriptEvidenceIsSeparateFromRedactedText(t *testing.T) {
 		out, _ := scriptCLI(t, f, factory, 10, "status", id, "--compact", "--exit-code")
 		one := inspectJSON(t, f, []string{"status", id, "--exit-code"}, 10, true, factory)
 		catalog, _ := scriptCLI(t, f, factory, 0, "operations", id, "--json")
+		for _, args := range [][]string{{"operations"}, {"operations", id}, {"run", "--help"}, {"run", id, "--help"}} {
+			list, help := scriptCLI(t, f, factory, 0, args...)
+			if !strings.Contains(list+help, id+" (root, ") || strings.Contains(list+help, "private-fixture") {
+				t.Errorf("%v: missing operation ID or unsafe output", args)
+			}
+		}
 		if one.Selector != id || len(one.Resources) != 1 || one.Resources[0].ID != id ||
 			!strings.Contains(catalog, `"id":"`+id+`"`) || !strings.Contains(out, "attention  "+id+"  ") ||
 			strings.Contains(out+catalog, "private-fixture") {
