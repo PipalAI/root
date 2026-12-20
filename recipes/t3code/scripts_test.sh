@@ -43,6 +43,8 @@ rm "$HOME/.t3/runtime/versions/0.1.16/foreign"
 bash "$HOME/setup"
 check 0
 launcher=$HOME/.local/bin/t3
+printf 'exit 0\n' >> "$launcher"
+check 2
 printf 'touch "%s/executed"\n' "$HOME" > "$launcher"
 check 2
 if bash "$HOME/setup" 2>/dev/null; then exit 1; fi

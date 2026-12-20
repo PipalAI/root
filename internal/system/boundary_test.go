@@ -201,6 +201,43 @@ func TestCheckedInExample(t *testing.T) {
 	}
 }
 
+func TestPackageReportUsesTheWholeQuery(t *testing.T) {
+	f := systemtest.New()
+	report := system.ReportFacts(f)
+	f.Package("git", "1")
+	f.Package("curl", "")
+	f.Package("make", "1")
+	check := func(names, want []string, calls int) {
+		t.Helper()
+		got, err := system.MissingPackages(report, names)
+		if err != nil || !slices.Equal(got, want) || len(f.Calls) != calls {
+			t.Fatal(names, got, err, f.Calls)
+		}
+	}
+	check([]string{"git", "curl"}, []string{"curl"}, 1)
+	f.Package("curl", "1")
+	check([]string{"git", "curl"}, []string{"curl"}, 1)
+	check([]string{"make", "curl"}, nil, 2)
+	check([]string{"curl"}, nil, 3)
+	f.Script(system.Result{Out: "git\tii \t1\n"}, "dpkg-query", "-W", "-f", system.PackageFormat, "git:amd64")
+	check([]string{"git:amd64", "curl"}, nil, 4)
+	f.Package("gcc", "")
+	check([]string{"gcc", "gcc"}, []string{"gcc", "gcc"}, 5)
+	f.Script(system.Result{Code: 1, Err: "no packages found matching git:amd64"},
+		"dpkg-query", "-W", "-f", system.PackageFormat, "git:arm64")
+	if present, err := system.PackageStatus(report, "git:arm64"); err == nil || present {
+		t.Fatal("accepted a diagnostic for a different architecture")
+	}
+	for _, bad := range []string{"--help", "make*", "", "a\x00b"} {
+		if r := report.Query("dpkg-query", "-W", "-f", system.PackageFormat, "git", bad); r.Code != -1 {
+			t.Fatal("admitted invalid package name", bad, r)
+		}
+	}
+	if len(f.Calls) != 6 || len(f.Mutations()) != 0 {
+		t.Fatal(f.Calls)
+	}
+}
+
 func TestReadOnlyBoundary(t *testing.T) {
 	f := systemtest.Ubuntu()
 	ro := system.NewReadOnly(f)

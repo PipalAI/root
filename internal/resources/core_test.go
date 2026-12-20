@@ -185,3 +185,71 @@ func TestPackagesOnlyRequestMissingAndStopOnFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestPackageQueryPreservesOrderAndRechecks(t *testing.T) {
+	f := systemtest.New()
+	p := Packages{[]string{"make", "git", "gcc", "g++"}}
+	query := []string{"dpkg-query", "-W", "-f", system.PackageFormat, "make", "git", "gcc", "g++"}
+	f.Script(system.Result{
+		Code: 1, Out: "gcc\trc \t1\ngit\tii \t1\n",
+		Err: "dpkg-query: no packages found matching g++\ndpkg-query: no packages found matching make\n",
+	}, query...)
+	missing, message, err := p.Inspect(system.ReportFacts(f))
+	if err != nil || !missing || !strings.Contains(message, "make, gcc, g++") ||
+		len(f.Calls) != 1 || !slices.Equal(f.Calls[0].Args, query) {
+		t.Fatal(message, err, f.Calls)
+	}
+	f.OnExecute = func(a []string) (system.Result, error) {
+		if a[2] == "update" {
+			f.Package("make", "")
+			f.Package("gcc", "1")
+			f.Package("g++", "")
+		}
+		return system.Result{}, nil
+	}
+	if err := p.Apply(t.Context(), f); err != nil {
+		t.Fatal(err)
+	}
+	changes := f.Mutations()
+	if len(changes) != 2 || !slices.Equal(changes[1].Args[8:], []string{"make", "g++"}) {
+		t.Fatal(changes)
+	}
+}
+
+func TestAmbiguousPackageQueryStopsBeforeApt(t *testing.T) {
+	const git = "git\tii \t1\n"
+	const curl = "curl\tii \t1\n"
+	const absent = "dpkg-query: no packages found matching curl\n"
+	for _, r := range []system.Result{
+		{Out: git}, {Out: git + curl + curl}, {Out: git + curl + "make\tii \t1\n"},
+		{Out: git + "curl\tiU \t1\n"}, {Out: git + "curl\tii \t\n"},
+		{Code: 1, Out: git + curl}, {Code: 1, Out: git + curl, Err: absent},
+		{Code: 1, Out: git, Err: absent + "unexpected warning\n"},
+		{Code: 1, Out: git, Err: absent + absent}, {Code: 2, Out: git, Err: absent},
+	} {
+		f := systemtest.New()
+		f.Script(r, "dpkg-query", "-W", "-f", system.PackageFormat, "git", "curl")
+		p := Packages{[]string{"git", "curl"}}
+		if pending, _, err := p.Inspect(system.ReportFacts(f)); err == nil || pending {
+			t.Errorf("ambiguous reply %+v yielded pending=%t, err=%v", r, pending, err)
+		}
+		if err := p.Apply(t.Context(), f); err == nil || !strings.Contains(err.Error(), "dpkg --audit") || len(f.Mutations()) != 0 {
+			t.Errorf("ambiguous reply %+v yielded %v and %v", r, err, f.Mutations())
+		}
+	}
+}
+
+func TestAptDiagnosticKeepsLateErrorsAndRedactsBeforeClipping(t *testing.T) {
+	const secret = "private-marker"
+	line := strings.Repeat("界", 240)
+	r := system.Result{Out: strings.Repeat("progress\n", 4096) +
+		"-----BEGIN PRIVATE KEY-----\nE: " + secret + "\n-----END PRIVATE KEY-----\n" +
+		"E: https://example.com/" + secret + "\nErr: token=" + secret + "\nError: last\n"}
+	if got := aptDiagnostic(r); got != "E: [repository URL]\nErr: token=[redacted]\nError: last" {
+		t.Fatal(got)
+	}
+	r.Err = line + "\n" + line + "界\nthird\nfourth\nfifth"
+	if got := aptDiagnostic(r); got != line+"\n"+line+"...\nthird\nfourth" {
+		t.Fatal(got)
+	}
+}

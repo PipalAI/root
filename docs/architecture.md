@@ -169,7 +169,7 @@ The read-only wrapper rejects unlisted `Query` and `DevQuery` vectors with code 
 
 | Registry | Function | Admits |
 | --- | --- | --- |
-| Queries | `allowedQuery` | `dpkg --print-architecture`, `dpkg --audit`, `apt-config dump`, `systemctl is-system-running`, `sshd -T -C user=root`, `dpkg-query -W -f PackageFormat NAME`, `sudo -n -l -U NAME` |
+| Queries | `allowedQuery` | `dpkg --print-architecture`, `dpkg --audit`, `apt-config dump`, `systemctl is-system-running`, `sshd -T -C user=root`, `dpkg-query -W -f PackageFormat NAME...`, `sudo -n -l -U NAME` |
 | Executes | `allowedExecute` | the one `useradd` vector; `apt-get --error-on=any update`; `apt-get install -o DPkg::Lock::Timeout=300 --assume-yes --no-install-recommends --no-remove -- PKG...` |
 | Developer reads | `AllowsDeveloperQuery` | `test -e/-L/-f/-d/-r/-w/-x/-s/-O PATH`, `cat -- PATH`, with PATH inside the home |
 | Developer writes | `AllowsDeveloperWrite` | `mkdir -p --`, `dd of=PATH conv=excl status=none` (only `dd` takes stdin), `chmod 0600/0644/0700/0755 --`, `mkdir -m 0700 --` to reserve `~/.ssh` or a private PATH stage, and `rmdir --` and `mv -T --` for the PATH edit |
@@ -189,11 +189,13 @@ Outside `internal/system`, `TestOnlySystemAccessesHost` parses the module-root G
 
 Nothing is collected ahead of time or cached between runs. Within one `plan` or `status`, `ReportFacts` reuses identical dpkg architecture and package queries. Identity checks, guards and probes still run. Apply uses live queries throughout.
 
+`MissingPackages` queries each resource's names together and restores declaration order. A list with repeated or architecture-qualified names uses individual queries because dpkg can combine requests or omit the architecture in its output. Each requested name needs one unambiguous result. On exit 1, only an explicit missing-package diagnostic accounts for an absent row.
+
 | Fact | Source | Consumers |
 | --- | --- | --- |
 | Platform | `/etc/os-release`, `dpkg --print-architecture`, `/proc/1/comm` | `cli`, `doctor`, `pinnedTool`, `InstallTool` |
 | Accounts | `getent -- passwd` | `Account`, `homeItem`, `init`, `doctor`, `DevQuery` identity check |
-| Packages | `dpkg-query` via `PackageStatus` | `Packages`, doctor SSH and update findings |
+| Packages | `dpkg-query` via `MissingPackages` and `PackageStatus` | `Packages`, doctor SSH and update findings |
 | Root SSH policy | `sshd -T -C user=root` via `RootSSHSettings`, root only | `Account` key seeding, doctor |
 | Root keys | `/root/.ssh/authorized_keys` and `authorized_keys2` | `rootKeys` |
 | Developer home | `DevQuery` `test` and `cat` | `Account`, `homeItem`, doctor |
@@ -226,8 +228,8 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 | Type | File | ID | `Inspect` reads | `Apply` does | Refuses or asks for a manual step |
 | --- | --- | --- | --- | --- | --- |
 | `Account` | `internal/resources/account.go` | `account/user-account:<dev>` | `getent`; `/home` trust; proposed home; developer `test -s` on the key file; `rootKeys` | `useradd`, reread the account, then `CreateAuthorizedKeys` if keys qualify | Error: UID below 1000, lookup failure, absent without `create_developer`, occupied home. Manual: missing, empty or unreadable key file; ineligible root keys |
-| `Packages` | `internal/resources/packages.go` | `core/apt-packages:tools` | `dpkg-query` per name | `apt-get update`, recheck, install only the still-missing names | Error: incomplete dpkg state. An apt failure stops apply with up to four redacted diagnostic lines |
-| `Packages` under `Unless` | `internal/resources/packages.go` | `baseline/apt-packages:tailscale`, `docker/apt-packages` | The vendor's source guard, then `dpkg-query` per package | Refresh apt lists and install still-missing packages | `RootFile.SkipIfOccupied` gives the whole vendor group a reason to skip a conflicting source. [Vendor source rules](baseline.md#shared-rules) |
+| `Packages` | `internal/resources/packages.go` | `core/apt-packages:tools` | One `dpkg-query` for the core list | `apt-get update`, recheck, install only the still-missing names | Error: incomplete dpkg state. An apt failure stops apply with up to four redacted diagnostic lines |
+| `Packages` under `Unless` | `internal/resources/packages.go` | `baseline/apt-packages:tailscale`, `docker/apt-packages` | The vendor's source guard, then `dpkg-query` for its list | Refresh apt lists and install still-missing packages | `RootFile.SkipIfOccupied` gives the whole vendor group a reason to skip a conflicting source. [Vendor source rules](baseline.md#shared-rules) |
 | `Symlink` | `internal/resources/symlink.go` | `core/symlink:/usr/local/bin/fd` | Trusted parent, `Lstat`, `Readlink` | Check that `/usr/bin/fdfind` exists, `SymlinkAtomic` | Any other entry is present and left alone |
 | `RootFile` | `internal/resources/rootfile.go` | `root-file:<path>` | Trusted existing parent, `Lstat`, eligible content | Exclusive creation, root:root `0644` by default | An occupied destination stays in place. Used by built-ins and extensions |
 | `OwnedFile` | `internal/resources/rootfile.go` through `root.OwnedFile` | `file:<path>` | Trusted parent chain, `Lstat`, mode and eligible content | Create missing parents, then create or replace the file and run declared follow-ups in order | Preserve foreign occupants. Refuse an unsafe parent or invalid path, mode or desired size |

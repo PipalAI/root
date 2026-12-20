@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"strings"
 	"sync"
 	"time"
 )
@@ -180,7 +181,7 @@ type readOnly struct {
 // Query checks the invocation's read policy before forwarding argv.
 func (s readOnly) Query(argv ...string) Result {
 	if s.packages != nil && packageQuery(argv) {
-		key := argv[len(argv)-1]
+		key := strings.Join(argv, "\x00")
 		if r, ok := s.packages.Load(key); ok {
 			return r.(Result)
 		}

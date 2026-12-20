@@ -75,15 +75,9 @@ func Command(
 }
 
 func missingPackages(s system.Facts, names []string) ([]string, error) {
-	var missing []string
-	for _, name := range names {
-		installed, err := system.PackageStatus(s, name)
-		if err != nil {
-			return nil, fmt.Errorf("%w. Inspect dpkg --audit", err)
-		}
-		if !installed {
-			missing = append(missing, name)
-		}
+	missing, err := system.MissingPackages(s, names)
+	if err != nil {
+		return nil, fmt.Errorf("%w. Inspect dpkg --audit", err)
 	}
 	return missing, nil
 }
@@ -96,17 +90,23 @@ func aptDiagnostic(r system.Result) string {
 	if stdout {
 		stream = r.Out
 	}
-	stream = output.Redact(aptURL.ReplaceAllString(stream, "[repository URL]"))
+	if strings.Contains(stream, "://") {
+		stream = aptURL.ReplaceAllString(stream, "[repository URL]")
+	}
 	var lines []string
-	for line := range strings.SplitSeq(stream, "\n") {
+	for line := range strings.SplitSeq(output.Redact(stream), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || stdout && !strings.HasPrefix(line, "E:") &&
 			!strings.HasPrefix(line, "Err:") && !strings.HasPrefix(line, "Error:") {
 			continue
 		}
-		const lineLimit = 240
-		if runes := []rune(line); len(runes) > lineLimit {
-			line = string(runes[:lineLimit]) + "..."
+		runes := 0
+		for i := range line {
+			if runes == 240 {
+				line = line[:i] + "..."
+				break
+			}
+			runes++
 		}
 		lines = append(lines, line)
 		if len(lines) == 4 {

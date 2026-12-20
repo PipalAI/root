@@ -198,7 +198,7 @@ func (f *Fake) Now() time.Time {
 	return f.Clock
 }
 
-// Query tries OnQuery and then the scripted result for the exact vector.
+// Query tries OnQuery, the exact vector, then individual package fixtures.
 func (f *Fake) Query(argv ...string) system.Result {
 	f.record("Query", argv...)
 	if f.OnQuery != nil {
@@ -208,6 +208,27 @@ func (f *Fake) Query(argv ...string) system.Result {
 	}
 	if r, ok := f.Commands[strings.Join(argv, "\x00")]; ok {
 		return r
+	}
+	if len(argv) > 5 && slices.Equal(argv[:4], []string{"dpkg-query", "-W", "-f", system.PackageFormat}) {
+		prefix := strings.Join(argv[:4], "\x00") + "\x00"
+		var out, stderr strings.Builder
+		code := 0
+		for _, name := range argv[4:] {
+			r, ok := f.Commands[prefix+name]
+			if !ok {
+				return system.Result{Code: 127, Err: "command unavailable"}
+			}
+			if r.Code != 0 && r.Code != 1 {
+				return r
+			}
+			code = max(code, r.Code)
+			out.WriteString(r.Out)
+			if r.Err != "" {
+				stderr.WriteString(strings.TrimSuffix(r.Err, "\n"))
+				stderr.WriteByte('\n')
+			}
+		}
+		return system.Result{Code: code, Out: out.String(), Err: stderr.String()}
 	}
 	return system.Result{Code: 127, Err: "command unavailable"}
 }

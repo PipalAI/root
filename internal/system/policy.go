@@ -32,7 +32,7 @@ func admits(predicate func([]string) bool, argv []string) bool {
 
 func packageQuery(argv []string) bool {
 	return slices.Equal(argv, []string{"dpkg", "--print-architecture"}) ||
-		len(argv) == 5 && slices.Equal(argv[:4], []string{"dpkg-query", "-W", "-f", PackageFormat}) && packageName.MatchString(argv[4])
+		len(argv) > 4 && slices.Equal(argv[:4], []string{"dpkg-query", "-W", "-f", PackageFormat}) && packageNames(argv[4:])
 }
 
 func allowedQuery(argv []string) bool {
@@ -65,10 +65,11 @@ func allowedExecute(argv []string) bool {
 		"apt-get", "install", "-o", "DPkg::Lock::Timeout=300",
 		"--assume-yes", "--no-install-recommends", "--no-remove", "--",
 	}
-	if len(argv) <= len(prefix) || !slices.Equal(argv[:len(prefix)], prefix) {
-		return false
-	}
-	for _, pkg := range argv[len(prefix):] {
+	return len(argv) > len(prefix) && slices.Equal(argv[:len(prefix)], prefix) && packageNames(argv[len(prefix):])
+}
+
+func packageNames(names []string) bool {
+	for _, pkg := range names {
 		if !packageName.MatchString(pkg) {
 			return false
 		}

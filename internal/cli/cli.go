@@ -96,13 +96,13 @@ func dispatch(
 	case showHelp:
 		body := help(o.command)
 		if o.command == "run" {
-			body += declared.operationHelp(o.operand)
+			body += declared.operationHelp(o)
 		}
 		err = w.Text(body)
 	case o.command == "operations":
 		if report != nil {
-			report.Operations = declared.operations(o.operand)
-		} else if text := strings.TrimSpace(declared.operationHelp(o.operand)); text != "" {
+			report.Operations = declared.operations(o)
+		} else if text := strings.TrimSpace(declared.operationHelp(o)); text != "" {
 			err = w.Text(text)
 		} else {
 			err = w.Text("No compiled operations.")

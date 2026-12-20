@@ -9,13 +9,20 @@ import (
 
 // Redact filters untrusted text before it reaches a terminal or a log.
 func Redact(s string) string {
-	s = privateKey.ReplaceAllString(s, mask)
-	s = publicKey.ReplaceAllString(s, mask)
-	s = userinfo.ReplaceAllString(s, "${1}"+mask+"@")
-	s = header.ReplaceAllString(s, "${1}: "+mask)
-	s = authorization.ReplaceAllString(s, "${1} "+mask)
-	s = assignment.ReplaceAllString(s, "${1}"+mask)
-	s = knownToken.ReplaceAllString(s, mask)
+	// Check for required characters before running each pattern.
+	// ReplaceAllString copies the entire input even when nothing matches.
+	replace := func(possible bool, pattern *regexp.Regexp, replacement string) {
+		if possible && pattern.MatchString(s) {
+			s = pattern.ReplaceAllString(s, replacement)
+		}
+	}
+	replace(strings.Contains(s, "-----BEGIN "), privateKey, mask)
+	replace(strings.Contains(s, "-"), publicKey, mask)
+	replace(strings.Contains(s, "@"), userinfo, "${1}"+mask+"@")
+	replace(strings.Contains(s, ":"), header, "${1}: "+mask)
+	replace(strings.ContainsAny(s, " \t"), authorization, "${1} "+mask)
+	replace(strings.ContainsAny(s, ":=") || strings.Contains(s, "--"), assignment, "${1}"+mask)
+	replace(strings.ContainsAny(s, "-_"), knownToken, mask)
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return -1

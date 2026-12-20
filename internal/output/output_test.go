@@ -119,6 +119,27 @@ func TestRedactionBeforeEveryWriter(t *testing.T) {
 	}
 }
 
+func TestRedactIsolatedCredentials(t *testing.T) {
+	for input, want := range map[string]string{
+		"Bearer\tvalue":               "Bearer [redacted]",
+		"Baſic value":                 "Baſic [redacted]",
+		"token=value":                 "token=[redacted]",
+		"token:value":                 "token:[redacted]",
+		"--token\nvalue":              "--token\n[redacted]",
+		"Cookie:value":                "Cookie: [redacted]",
+		"https://dev@example.com":     "https://[redacted]@example.com",
+		"ghp_abcdefghijkl":            "[redacted]",
+		"sk-abcdefghijklmnop":         "[redacted]",
+		"-----BEGIN PRIVATE KEY-----": "[redacted]",
+		"ssh-ed25519\tAAAA":           "[redacted]",
+		"unchanged\x1b\ttext":         "unchanged\ttext",
+	} {
+		if got := output.Redact(input); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 type shortLog struct{ err error }
 
 func (l shortLog) Write([]byte) (int, error) { return 0, l.err }

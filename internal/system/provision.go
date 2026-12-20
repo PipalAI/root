@@ -54,17 +54,86 @@ func PackageStatus(s Facts, pkg string) (bool, error) {
 	if r.Code == 1 && diagnostic == "no packages found matching "+pkg {
 		return false, nil
 	}
-	fields := strings.Split(strings.TrimSuffix(r.Out, "\n"), "\t")
-	base, _, _ := strings.Cut(pkg, ":")
-	if r.Code != 0 || len(fields) != 3 ||
-		(fields[0] != pkg && fields[0] != base) || len(fields[1]) != 3 {
+	if r.Code != 0 {
 		return false, errors.New("cannot establish installed state for " + pkg)
 	}
-	state, problem := fields[1][1], fields[1][2]
-	if state == 'i' && problem == ' ' && fields[2] != "" {
-		return true, nil
+	return installed(pkg, r.Out)
+}
+
+// MissingPackages returns missing packages in declaration order, even when dpkg sorts the rows.
+func MissingPackages(s Facts, names []string) ([]string, error) {
+	rows, err := packageRows(s, names)
+	if err != nil {
+		return nil, err
 	}
-	if problem == ' ' && (state == 'n' || state == 'c') {
+	var missing []string
+	for _, name := range names {
+		var present bool
+		if rows == nil {
+			present, err = PackageStatus(s, name)
+		} else if line, found := rows[name]; found {
+			present, err = installed(name, line)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !present {
+			missing = append(missing, name)
+		}
+	}
+	return missing, nil
+}
+
+// A nil map selects individual lookups. dpkg coalesces duplicates and omits
+// architecture qualifiers from the Package field.
+func packageRows(s Facts, names []string) (map[string]string, error) {
+	if len(names) < 2 {
+		return nil, nil
+	}
+	rows := make(map[string]string, len(names))
+	for _, name := range names {
+		if _, duplicate := rows[name]; duplicate || strings.Contains(name, ":") {
+			return nil, nil
+		}
+		rows[name] = "" // A missing row must fail validation unless dpkg reports it absent.
+	}
+	r := s.Query(append([]string{"dpkg-query", "-W", "-f", PackageFormat}, names...)...)
+	unknown := errors.New("cannot establish installed state for requested packages")
+	if r.Code == 1 && strings.TrimSpace(r.Err) != "" {
+		for line := range strings.Lines(r.Err) {
+			line = strings.TrimPrefix(strings.TrimSpace(line), "dpkg-query: ")
+			name, ok := strings.CutPrefix(line, "no packages found matching ")
+			if _, requested := rows[name]; !ok || !requested {
+				return nil, unknown
+			}
+			delete(rows, name)
+		}
+	} else if r.Code != 0 {
+		return nil, unknown
+	}
+	for line := range strings.Lines(r.Out) {
+		name, _, _ := strings.Cut(line, "\t")
+		if prev, requested := rows[name]; !requested || prev != "" {
+			return nil, unknown
+		}
+		rows[name] = line
+	}
+	return rows, nil
+}
+
+func installed(pkg, line string) (bool, error) {
+	name, rest, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+	status, version, ok := strings.Cut(rest, "\t")
+	base, _, _ := strings.Cut(pkg, ":")
+	if !ok || name != pkg && name != base || len(status) != 3 || strings.Contains(version, "\t") {
+		return false, errors.New("cannot establish installed state for " + pkg)
+	}
+	switch status[1:] {
+	case "i ":
+		if version != "" {
+			return true, nil
+		}
+	case "n ", "c ":
 		return false, nil
 	}
 	return false, errors.New("incomplete dpkg state for " + pkg)
