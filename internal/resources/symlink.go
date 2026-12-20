@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 
+	"github.com/PipalAI/root/internal/paths"
 	"github.com/PipalAI/root/internal/system"
 )
 
@@ -24,7 +25,11 @@ func (l Symlink) ID() string { return "core/symlink:" + l.Path }
 // Inspect distinguishes an absent path, a matching link and a preserved foreign entry.
 func (l Symlink) Inspect(s system.Facts) (bool, string, error) {
 	dir := filepath.Dir(l.Path)
-	if err := system.TrustedDirectory(s, dir, false); err != nil {
+	check := system.TrustedDirectory
+	if l.Path == paths.FDLink {
+		check = system.TrustedSearchPath
+	}
+	if err := check(s, dir, false); err != nil {
 		return false, "", fmt.Errorf("verify the trusted directory %s", dir)
 	}
 	f, err := s.Lstat(l.Path)

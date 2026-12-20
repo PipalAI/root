@@ -91,6 +91,10 @@ func TestLinkIsExclusiveAndRecognizesMatchingTarget(t *testing.T) {
 	if missing, _, err := l.Inspect(f); err != nil || missing {
 		t.Fatal("expected correct destination to satisfy the resource")
 	}
+	f.Dir(filepath.Dir(l.Path), 0, 0700)
+	if _, _, err := l.Inspect(f); err == nil {
+		t.Fatal("accepted an inaccessible launcher directory")
+	}
 }
 
 func TestLinkPreservesForeignEntries(t *testing.T) {

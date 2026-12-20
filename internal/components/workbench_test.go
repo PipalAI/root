@@ -275,6 +275,24 @@ func TestWorkbenchRefusesPartialTool(t *testing.T) {
 			f.File(dir+"/mise", "", 1000, 0755)
 			f.Link(launcher, dir+"/mise")
 		}},
+		{"root-only executable", "", func(f *systemtest.Fake) {
+			f.File(dir+"/mise", "", 0, 0700)
+			f.Link(launcher, dir+"/mise")
+		}},
+		{"inaccessible release", "", func(f *systemtest.Fake) {
+			f.Dir(dir, 0, 0750)
+			f.File(dir+"/mise", "", 0, 0755)
+			f.Link(launcher, dir+"/mise")
+		}},
+		{"extra executable link", "", func(f *systemtest.Fake) {
+			f.File(dir+"/mise", "", 0, 0755).Links = 2
+			f.Link(launcher, dir+"/mise")
+		}},
+		{"extra launcher link", "", func(f *systemtest.Fake) {
+			f.File(dir+"/mise", "", 0, 0755)
+			f.Link(launcher, dir+"/mise")
+			f.Nodes[launcher].Links = 2
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := systemtest.Workbench()

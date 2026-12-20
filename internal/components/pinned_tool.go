@@ -183,18 +183,9 @@ func managedLauncherTarget(f system.Facts, launcher string) (string, error) {
 	if target != toolRoot && !strings.HasPrefix(target, toolRoot+"/") {
 		return "", nil
 	}
-	if info.UID != 0 || !managedExecutable(f, target) {
+	if info.UID != 0 || info.GID != 0 || info.Links != 1 || !system.ManagedExecutable(f, target) {
 		return "", fmt.Errorf("incomplete or unsafe managed launcher %s pointing to %s",
 			launcher, target)
 	}
 	return target, nil
-}
-
-func managedExecutable(f system.Facts, target string) bool {
-	if err := system.TrustedDirectory(f, filepath.Dir(target), false); err != nil {
-		return false
-	}
-	info, err := f.Lstat(target)
-	return err == nil && info.Mode.IsRegular() && info.UID == 0 &&
-		info.Mode.Perm()&0022 == 0 && info.Mode.Perm()&0111 != 0
 }

@@ -37,7 +37,7 @@ func InspectUpgrade(f Facts, t Tool) (ToolUpgrade, error) {
 	for name, path := range a.Launchers {
 		u.Launcher, member = launcherRoot+"/"+name, path
 	}
-	if err := TrustedDirectory(f, launcherRoot, false); err != nil {
+	if err := TrustedSearchPath(f, launcherRoot, false); err != nil {
 		return u, err
 	}
 	link, err := f.Lstat(u.Launcher)
@@ -54,11 +54,7 @@ func InspectUpgrade(f Facts, t Tool) (ToolUpgrade, error) {
 		path != strings.ReplaceAll(member, t.Version, old) {
 		return u, fmt.Errorf("unrecognized launcher target for %s", u.Launcher)
 	}
-	if err := TrustedDirectory(f, filepath.Dir(u.From), false); err != nil {
-		return u, err
-	}
-	file, err := f.Lstat(u.From)
-	if err != nil || !file.RootOwnedFile() || file.Mode != 0755 {
+	if !ManagedExecutable(f, u.From) {
 		return u, fmt.Errorf("unsafe or missing executable for %s", u.Launcher)
 	}
 	if slices.Compare(before, after) > 0 {
@@ -72,6 +68,15 @@ func InspectUpgrade(f Facts, t Tool) (ToolUpgrade, error) {
 		}
 	}
 	return u, nil
+}
+
+// ManagedExecutable verifies a published tool and the developer's path to it.
+func ManagedExecutable(f Facts, target string) bool {
+	if err := TrustedSearchPath(f, filepath.Dir(target), false); err != nil {
+		return false
+	}
+	file, err := f.Lstat(target)
+	return err == nil && file.RootOwnedFile() && file.Mode == 0755
 }
 
 // Recheck binds the write to the reviewed pair of releases and the same architecture.

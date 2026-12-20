@@ -47,6 +47,13 @@ func TestUpgradeRequiresPublishedLayout(t *testing.T) {
 	if err != nil || u.From != from || u.To != "/opt/pipal-root/example-1.10.0/bin/example" {
 		t.Fatal(u, err)
 	}
+	for _, dir := range []string{"/usr/local/bin", "/opt/pipal-root/example-1.9.0"} {
+		f.Dir(dir, 0, 0700)
+		if _, err := system.InspectUpgrade(f, tool); err == nil {
+			t.Errorf("accepted developer-inaccessible %s", dir)
+		}
+		f.Dir(dir, 0, 0755)
+	}
 	f.UID = 1000
 	if !errors.Is(f.UpgradeTool(t.Context(), u), fs.ErrPermission) {
 		t.Fatal("unprivileged switch")

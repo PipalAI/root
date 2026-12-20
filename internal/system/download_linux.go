@@ -29,10 +29,10 @@ func (s realSystem) InstallTool(ctx context.Context, t Tool) error {
 	if s.Euid() != 0 {
 		return fs.ErrPermission
 	}
-	if err := TrustedDirectory(s, launcherRoot, false); err != nil {
+	if err := TrustedSearchPath(s, launcherRoot, false); err != nil {
 		return err
 	}
-	if err := TrustedDirectory(s, toolRoot, true); err != nil {
+	if err := TrustedSearchPath(s, toolRoot, true); err != nil {
 		return err
 	}
 	return installTool(ctx, t, asset, toolRoot, launcherRoot, toolClient())
