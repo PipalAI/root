@@ -49,8 +49,17 @@ func styled(enabled bool, role, text string) string {
 
 // Row highlights just the state, keeping columns aligned and report details plain.
 func (w Writer) Row(state, detail string) error {
+	return w.row(state, Redact(detail))
+}
+
+// ScriptRow prints a validated compiled ID and the script's individually filtered fields.
+func (w Writer) ScriptRow(state, id, message string) error {
+	return w.row(state, id+"  "+message)
+}
+
+func (w Writer) row(state, detail string) error {
 	label := styled(w.color, state, fmt.Sprintf("%-7s", state))
-	_, err := fmt.Fprintf(w.out, "  %s  %s\n", label, Redact(detail))
+	_, err := fmt.Fprintf(w.out, "  %s  %s\n", label, detail)
 	return err
 }
 

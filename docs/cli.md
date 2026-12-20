@@ -76,7 +76,7 @@ Every report has `schema` (currently 1), `command`, `exit_code`, `complete` and 
 | `plan`, `status` | `resources` in inspection order with `component`, `id`, `state` and `message`. State is `present`, `pending`, `waiting`, `attention` or `error`. An error ends the list at the failing resource |
 | `operations` | `operations` sorted by ID, empty on stock builds. An exact selector returns a one-element list. [Operation fields](#operations) |
 
-Only `status COMPONENT/NAME --json` includes a top-level `selector`. A complete report for one script has exactly one resource with that ID. Both `complete` and `exit_code` refer to that script alone. For a machine-wide status report, check that `selector` is absent.
+Only `status COMPONENT/NAME --json` includes a top-level `selector`. A complete report for one script has exactly one resource with that ID. Both `complete` and `exit_code` refer to that script alone. For a machine-wide status report, check that `selector` is absent. Use the exact compiled IDs in the JSON catalog and resource rows. Root filters free-form summaries and guard messages separately so redaction cannot hide a script's check result or last attempt.
 
 A complete `plan --json` with pending work includes `plan_id` when run as root with a trusted executable and configuration. Developer reports, untrusted inputs, incomplete reports and converged plans omit it.
 

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/PipalAI/root/internal/output"
 	"github.com/PipalAI/root/internal/paths"
 	"github.com/PipalAI/root/internal/system"
 )
@@ -275,6 +276,9 @@ func validScriptBody(body string) bool {
 }
 
 func (s Script) describe(f system.Facts) (Inspection, error) {
+	// Filter free text before appending the generated file, probe and attempt fields.
+	// A key or header in the summary could otherwise mask the rest of the line.
+	s.Summary = output.Redact(s.Summary)
 	result, err := s.evaluate(nil, f, nil)
 	result.ScriptKind, result.As = s.Kind, s.As
 	if err == nil && s.command == "status" && s.Kind == "operation" {
@@ -313,7 +317,7 @@ func (s Script) evaluate(
 			if s.command == "run" && err == nil {
 				err = errors.New(reason)
 			}
-			return Inspection{Message: reason, Waiting: g.waiting, Skipped: err == nil && !g.waiting}, err
+			return Inspection{Message: output.Redact(reason), Waiting: g.waiting, Skipped: err == nil && !g.waiting}, err
 		}
 	}
 	files, err := s.prepareFiles(f, publish)

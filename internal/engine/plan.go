@@ -50,6 +50,9 @@ func Inspect(
 			history++
 			result.Message = "history only  " + result.Message
 		}
+		if result.ScriptKind != "" {
+			return w.ScriptRow(state, id, indent(result.Message))
+		}
 		return w.Row(state, detail(id, result.Message))
 	})
 	if err != nil {
@@ -120,6 +123,9 @@ func InspectRows(
 
 // Indent continuation lines under the resource ID.
 func detail(id, message string) string {
-	message = strings.ReplaceAll(strings.TrimRight(message, "\n"), "\n", "\n           ")
-	return strings.TrimRight(id+"  "+message, " ")
+	return strings.TrimRight(id+"  "+indent(message), " ")
+}
+
+func indent(message string) string {
+	return strings.ReplaceAll(strings.TrimRight(message, "\n"), "\n", "\n           ")
 }

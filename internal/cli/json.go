@@ -37,9 +37,13 @@ type resourceRow struct {
 }
 
 func (r *jsonReport) row(component, id, state string, result resources.Inspection) error {
+	// Bound scripts have validated IDs and filter their free text before adding evidence.
+	if result.ScriptKind == "" {
+		id, result.Message = output.Redact(id), output.Redact(result.Message)
+	}
 	r.Resources = append(r.Resources, resourceRow{
-		Component: output.Redact(component), ID: output.Redact(id), State: state,
-		Message: output.Redact(result.Message), Skipped: result.Skipped, Waiting: result.Waiting,
+		Component: output.Redact(component), ID: id, State: state,
+		Message: result.Message, Skipped: result.Skipped, Waiting: result.Waiting,
 		Preserved: result.Preserved, Replaces: result.Replaces, ScriptStatus: result.ScriptStatus,
 	})
 	return nil

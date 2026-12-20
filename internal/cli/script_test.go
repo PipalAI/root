@@ -738,6 +738,43 @@ func TestLoggedSetupProbes(t *testing.T) {
 	t.Fatal("apply log missing")
 }
 
+func TestScriptEvidenceIsSeparateFromRedactedText(t *testing.T) {
+	for _, name := range []string{"ssh-backup", "sk-configuration-sync"} {
+		f := systemtest.Workbench()
+		s := job("operation")
+		s.Name, s.Check = name, s.Body
+		s.Summary = "Check ssh-agent status token=private-fixture"
+		factory := component(s)
+		id := "demo/" + name
+		f.File(paths.Scripts+"/"+id, s.Body, 0, 0755)
+		f.File(paths.Scripts+"/"+id+".check", s.Check, 0, 0755)
+		f.File(paths.StateDir+"/last-demo."+name, "2026-12-01T00:00:00Z 7\n", 0, 0644)
+		f.Script(root.Result{Code: 1}, paths.Scripts+"/"+id+".check")
+		out, _ := scriptCLI(t, f, factory, 10, "status", id, "--compact", "--exit-code")
+		one := inspectJSON(t, f, []string{"status", id, "--exit-code"}, 10, true, factory)
+		catalog, _ := scriptCLI(t, f, factory, 0, "operations", id, "--json")
+		if one.Selector != id || len(one.Resources) != 1 || one.Resources[0].ID != id ||
+			!strings.Contains(catalog, `"id":"`+id+`"`) || !strings.Contains(out, "attention  "+id+"  ") ||
+			strings.Contains(out+catalog, "private-fixture") {
+			t.Fatal("missing script ID or unsafe output", name)
+		}
+		for _, text := range []string{out, one.Resources[0].Message} {
+			if !strings.Contains(text, "check=unhealthy") || !strings.Contains(text, "exit=7") {
+				t.Fatal("missing live or recorded evidence", name)
+			}
+		}
+		guarded := component(root.Unless(s, func(root.Facts) (string, error) {
+			return "Authorization: private-fixture\n" + systemtest.TestKey(), nil
+		}))
+		out, _ = scriptCLI(t, f, guarded, 10, "status", id, "--compact", "--exit-code")
+		one = inspectJSON(t, f, []string{"status", id, "--exit-code"}, 10, true, guarded)
+		if strings.Contains(out, "private-fixture") || strings.Contains(out, systemtest.TestKey()) ||
+			!strings.Contains(out, "exit=7") || !strings.Contains(one.Resources[0].Message, "exit=7") {
+			t.Fatal("guard text exposed or attempt missing", name)
+		}
+	}
+}
+
 func TestCompactStatusKeepsAttemptsAndHealth(t *testing.T) {
 	f := systemtest.Workbench()
 	s := job("operation")

@@ -88,7 +88,7 @@ func dispatch(
 	if o.json && !showHelp {
 		report = &jsonReport{Schema: 1, Command: o.command}
 		if o.singleScriptStatus() {
-			report.Selector = output.Redact(o.operand)
+			report.Selector = o.operand // Matched a validated compiled script in compose.
 		}
 	}
 	code := apperr.OK

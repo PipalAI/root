@@ -43,7 +43,7 @@ func (c composition) operations(o options) []operation {
 	for i, id := range ids {
 		s := c.scripts[id]
 		ops[i] = operation{
-			ID: output.Redact(id), Summary: note(s.Summary), As: s.As, Timeout: s.Timeout.String(),
+			ID: id, Summary: note(s.Summary), As: s.As, Timeout: s.Timeout.String(),
 			HasCheck: s.Check != "", RequiresRoot: true, RecordsAttempt: true,
 		}
 		if o.json || o.operand != "" {
