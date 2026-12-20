@@ -254,6 +254,45 @@ func TestPackageReportUsesTheWholeQuery(t *testing.T) {
 	}
 }
 
+func TestDeveloperTestExpressions(t *testing.T) {
+	f := systemtest.Workbench()
+	u := f.Accounts["dev"]
+	h, child := u.Home, u.Home+"/child"
+	ro := system.NewReadOnly(f)
+	for _, argv := range [][]string{
+		{"test", "-d", h, "-a", "-x", h, "-a", "!", "-L", child},
+		{"test", "-d", h, "-a", "-O", h, "-a", "-x", h, "-a", "-w", h},
+		{"test", "-f", child, "-a", "-O", child, "-a", "-r", child, "-a", "-s", child},
+	} {
+		f.File(child, "fixture", u.UID, 0600)
+		if r := ro.DevQuery(u, argv...); r.Code != 0 {
+			t.Fatal(argv, r)
+		}
+		for i := range argv {
+			bad := slices.Clone(argv)
+			bad[i] = "/outside"
+			if r := ro.DevQuery(u, bad...); r.Code != -1 {
+				t.Fatal("accepted altered expression", bad, r)
+			}
+		}
+		if len(argv) == 10 {
+			for _, p := range []string{h, child + "/nested", child + "/../file", child + "/"} {
+				argv[9] = p
+				if r := ro.DevQuery(u, argv...); r.Code != -1 {
+					t.Fatal("accepted non-child", argv)
+				}
+			}
+		}
+	}
+	if len(f.Calls) != 3 {
+		t.Fatal("rejected vector reached host", f.Calls)
+	}
+	f.Account("dev", u.UID+1, h, "/bin/bash")
+	if r := ro.DevQuery(u, "test", "-d", h, "-a", "-x", h, "-a", "!", "-L", child); r.Code != -1 {
+		t.Fatal("used stale developer identity", r)
+	}
+}
+
 func TestReadOnlyBoundary(t *testing.T) {
 	f := systemtest.Ubuntu()
 	ro := system.NewReadOnly(f)

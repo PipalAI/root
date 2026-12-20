@@ -113,42 +113,56 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 		return homeState{}, errors.New("cannot establish a safe developer home")
 	}
 	target := user.Home
+	linked, err := r.test(f, user, target, "-L")
+	if err != nil {
+		return homeState{}, err
+	}
 	for part := range strings.SplitSeq(r.path, "/") {
-		if linked, err := r.testAny(f, user, target, "-L"); err != nil {
-			return homeState{}, err
-		} else if linked {
+		if linked {
 			return r.unsafeParent()
 		}
-		dir, err := r.testAny(f, user, target, "-d")
-		if err != nil {
-			return homeState{}, err
+		child := filepath.Join(target, part)
+		// GNU test evaluates every operand. Only follow a parent already checked for links.
+		step := f.DevQuery(user, "test", "-d", target, "-a", "-x", target, "-a", "!", "-L", child)
+		if step.Err != "" || step.Code != 0 && step.Code != 1 {
+			return homeState{}, r.pathError()
 		}
-		if !dir {
-			occupied, err := r.testAny(f, user, target, "-e")
+		if step.Code == 1 {
+			// Distinguish a missing or unusable parent from a linked child.
+			dir, err := r.test(f, user, target, "-d")
 			if err != nil {
 				return homeState{}, err
 			}
-			if occupied || target == user.Home {
-				return r.unsafeParent()
+			if !dir {
+				occupied, err := r.test(f, user, target, "-e")
+				if err != nil {
+					return homeState{}, err
+				}
+				if occupied || target == user.Home {
+					return r.unsafeParent()
+				}
+				return r.create()
 			}
-			return r.create()
+			if ok, err := r.test(f, user, target, "-x"); err != nil || !ok {
+				return homeState{}, r.pathError()
+			}
+			linked = true
 		}
-		if ok, err := r.testAny(f, user, target, "-x"); err != nil || !ok {
-			return homeState{}, r.pathError()
-		}
-		target = filepath.Join(target, part)
+		target = child
 	}
 	if r.kind == homePATH {
 		return r.inspectPATH(f, user, target)
 	}
-	exists, err := r.testAny(f, user, target, "-L", "-e")
-	if err != nil {
-		return homeState{}, err
+	if !linked {
+		exists, err := r.test(f, user, target, "-e")
+		if err != nil {
+			return homeState{}, err
+		}
+		if !exists {
+			return r.create()
+		}
 	}
-	if exists {
-		return homeState{message: "~/" + r.path + " is present; left unchanged."}, nil
-	}
-	return r.create()
+	return homeState{message: "~/" + r.path + " is present; left unchanged."}, nil
 }
 
 func (r homeItem) create() (homeState, error) {
@@ -163,17 +177,12 @@ func (r homeItem) unsafeParent() (homeState, error) {
 		" left unchanged because a parent is not a real directory."}, nil
 }
 
-func (r homeItem) testAny(f system.Facts, user system.User, target string, flags ...string) (bool, error) {
-	for _, flag := range flags {
-		result := f.DevQuery(user, "test", flag, target)
-		if result.Code == 0 {
-			return true, nil
-		}
-		if result.Code != 1 || result.Err != "" {
-			return false, r.pathError()
-		}
+func (r homeItem) test(f system.Facts, user system.User, target, flag string) (bool, error) {
+	result := f.DevQuery(user, "test", flag, target)
+	if result.Err != "" || result.Code != 0 && result.Code != 1 {
+		return false, r.pathError()
 	}
-	return false, nil
+	return result.Code == 0, nil
 }
 
 func (r homeItem) pathError() error {

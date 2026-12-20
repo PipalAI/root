@@ -92,6 +92,8 @@ Stock apply and upgrade verify and unpack pinned Workbench tools without executi
 
 ## Writes in the developer's home
 
+Root checks each path as the developer. It tests the home for a symlink first. Each subsequent GNU `test` checks that the parent is a searchable directory and that its direct child is not a link. The command policy admits only that exact expression and two fixed same-path access checks for the GitHub App recipe. Each invocation rechecks the account, including during apply.
+
 Root never writes into the developer's home directly. It runs fixed GNU coreutils commands as the developer through `/usr/sbin/runuser -u dev -- /usr/bin/gnuenv -i`, with a fixed environment and programs such as `/usr/bin/gnumkdir`. Allowed are `test` with one flag, `cat --`, `mkdir -p --`, `chmod` to `0600`, `0644`, `0700` or `0755`, and `dd of=PATH conv=excl status=none` with content on standard input. The `.bashrc` edit also uses `mkdir -m 0700`, `rmdir` and `mv -T` on a private `~/.pipal-root-<run id>` stage. Every path must lie inside the home, and the account is looked up again before each command.
 
 The kernel then applies the developer's own permissions. A link the developer controls cannot redirect a write to a root-owned path, `conv=excl` refuses to overwrite, and new files belong to the developer from the start. When the developer runs `plan` or `status`, the same `test` and `cat` commands run under their own UID.

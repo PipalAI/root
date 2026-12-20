@@ -121,14 +121,24 @@ func homePath(u User, path string) bool {
 
 // AllowsDeveloperQuery checks the read vector and the path in the developer's home.
 func AllowsDeveloperQuery(u User, argv []string) bool {
-	if len(argv) != 3 || !homePath(u, argv[2]) {
+	if len(argv) < 3 || !homePath(u, argv[2]) {
 		return false
 	}
+	path := argv[2]
 	switch argv[0] {
 	case "cat":
-		return argv[1] == "--"
+		return len(argv) == 3 && argv[1] == "--"
 	case "test":
-		return slices.Contains([]string{"-e", "-L", "-f", "-d", "-r", "-w", "-x", "-s", "-O"}, argv[1])
+		switch len(argv) {
+		case 3:
+			return slices.Contains([]string{"-e", "-L", "-f", "-d", "-r", "-w", "-x", "-s", "-O"}, argv[1])
+		case 10:
+			return slices.Equal(argv[1:9], []string{"-d", path, "-a", "-x", path, "-a", "!", "-L"}) &&
+				homePath(u, argv[9]) && filepath.Dir(argv[9]) == path
+		case 12:
+			return slices.Equal(argv[1:], []string{"-d", path, "-a", "-O", path, "-a", "-x", path, "-a", "-w", path}) ||
+				slices.Equal(argv[1:], []string{"-f", path, "-a", "-O", path, "-a", "-r", path, "-a", "-s", path})
+		}
 	}
 	return false
 }

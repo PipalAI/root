@@ -183,6 +183,33 @@ func TestWorkbenchPlansHomeAfterAccountCreation(t *testing.T) {
 	}
 }
 
+func TestHomeTraversal(t *testing.T) {
+	f := systemtest.Workbench()
+	f.Dir("/home/dev/parent", 1000, 0700)
+	item := DeveloperItem("item", "dev", "parent/child", nil)
+	pending, _, err := item.Inspect(system.ReportFacts(f))
+	if !pending || err != nil {
+		t.Fatal(pending, err)
+	}
+	queries := 0
+	for _, call := range f.Calls {
+		if call.Method == "DevQuery" {
+			queries++
+		}
+	}
+	if queries != 4 { // Home link, two parent steps, leaf existence.
+		t.Fatal("unexpected developer queries", f.Calls)
+	}
+	f.Dir("/home/dev/parent", 1000, 0600)
+	if err := item.Apply(t.Context(), f); err == nil {
+		t.Fatal("applied through an unsearchable directory")
+	}
+	f.Link("/home/dev/parent", "parent")
+	if err := item.Apply(t.Context(), f); err != nil || len(f.Mutations()) != 0 {
+		t.Fatal("followed a looping link", err, f.Mutations())
+	}
+}
+
 func TestWorkbenchPreservesForeignPaths(t *testing.T) {
 	f := systemtest.Workbench()
 	f.File("/usr/local/bin/mise", "foreign tool", 0, 0755)

@@ -18,16 +18,34 @@ func (f *Fake) DevQuery(u system.User, a ...string) system.Result {
 		!system.AllowsDeveloperQuery(u, a) {
 		return unknown
 	}
-	path := a[2]
-	p, err := f.resolve(path, a[1] != "-L")
-	if errors.Is(err, fs.ErrNotExist) && a[0] == "test" {
+	// The admitted expressions are conjunctions with at most one final negated test.
+	for len(a) > 3 {
+		if a[1] == "!" {
+			r := f.devQuery(u, "-L", a[3])
+			if r.Code >= 0 {
+				r.Code = 1 - r.Code
+			}
+			return r
+		}
+		if r := f.devQuery(u, a[1], a[2]); r.Code != 0 {
+			return r
+		}
+		a = a[3:]
+	}
+	return f.devQuery(u, a[1], a[2])
+}
+
+func (f *Fake) devQuery(u system.User, flag, path string) system.Result {
+	unknown := system.Result{Code: -1, Err: "developer path is unsafe or unavailable"}
+	p, err := f.resolve(path, flag != "-L")
+	if errors.Is(err, fs.ErrNotExist) && flag != "--" {
 		return system.Result{Code: 1}
 	}
 	if err != nil {
 		return unknown
 	}
 	n := f.Nodes[p]
-	if a[0] == "cat" {
+	if flag == "--" {
 		if !n.Mode.IsRegular() || n.UID == u.UID && n.Mode.Perm()&0400 == 0 ||
 			n.UID != u.UID && n.Mode.Perm()&0004 == 0 {
 			return unknown
@@ -35,7 +53,7 @@ func (f *Fake) DevQuery(u system.User, a ...string) system.Result {
 		return system.Result{Out: n.Data}
 	}
 	ok := false
-	switch a[1] {
+	switch flag {
 	case "-e":
 		ok = true
 	case "-L":

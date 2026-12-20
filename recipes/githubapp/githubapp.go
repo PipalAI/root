@@ -118,14 +118,13 @@ func ready(f root.Facts, dev string) (string, error) {
 			}
 		}
 		// A failed lookup below a non-directory or unsearchable parent can look like absence.
-		flags := []string{"-d", "-O", "-x", "-w"}
+		kind, access, last := "-d", "-x", "-w"
 		if path == file {
-			flags = []string{"-f", "-O", "-r", "-s"}
+			kind, access, last = "-f", "-r", "-s"
 		}
-		for _, flag := range flags {
-			if r := f.DevQuery(u, "test", flag, path); r.Code != 0 || r.Err != "" {
-				return "", unsafe
-			}
+		r := f.DevQuery(u, "test", kind, path, "-a", "-O", path, "-a", access, path, "-a", last, path)
+		if r.Code != 0 || r.Err != "" {
+			return "", unsafe
 		}
 	}
 	return "", nil

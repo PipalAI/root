@@ -232,6 +232,20 @@ func TestCredentialReadiness(t *testing.T) {
 	if wait, err := ready(f, "dev"); wait == "" || err != nil {
 		t.Fatal("safe empty directory must wait", wait, err)
 	}
+	f.File(key, "fixture", 1000, 0600)
+	f.Calls = nil
+	if wait, err := ready(f, "dev"); err != nil || wait != "" {
+		t.Fatal(wait, err)
+	}
+	var queries int
+	for _, call := range f.Calls {
+		if call.Method == "DevQuery" {
+			queries++
+		}
+	}
+	if queries != 8 { // Three link checks, two existence checks and three access checks.
+		t.Fatal(f.Calls)
+	}
 	f.Errors["DevQuery dev"] = errors.New("inspection failed")
 	if _, err := ready(f, "dev"); err == nil {
 		t.Fatal("ignored failed developer query")

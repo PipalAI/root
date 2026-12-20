@@ -35,12 +35,12 @@ func (r homeItem) inspectPATH(f system.Facts, user system.User, target string) (
 	if !filepath.IsAbs(user.Shell) || filepath.Base(user.Shell) != "bash" {
 		return manualPATH("the developer login shell is not Bash")
 	}
-	if linked, err := r.testAny(f, user, target, "-L"); err != nil {
+	if linked, err := r.test(f, user, target, "-L"); err != nil {
 		return homeState{}, err
 	} else if linked {
 		return manualPATH("it is a symbolic link")
 	}
-	exists, err := r.testAny(f, user, target, "-e")
+	exists, err := r.test(f, user, target, "-e")
 	if err != nil {
 		return homeState{}, err
 	}
@@ -49,12 +49,12 @@ func (r homeItem) inspectPATH(f system.Facts, user system.User, target string) (
 			"prepend the block and set its mode to 0600.\n" + pathBlock
 		return homeState{action: homeFile, content: pathBlock, message: message}, nil
 	}
-	if regular, err := r.testAny(f, user, target, "-f"); err != nil {
+	if regular, err := r.test(f, user, target, "-f"); err != nil {
 		return homeState{}, err
 	} else if !regular {
 		return manualPATH("it is not a regular file")
 	}
-	if owned, err := r.testAny(f, user, target, "-O"); err != nil {
+	if owned, err := r.test(f, user, target, "-O"); err != nil {
 		return homeState{}, err
 	} else if !owned {
 		return manualPATH("the developer does not own it")
