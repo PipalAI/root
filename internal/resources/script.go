@@ -68,13 +68,14 @@ func BindScript(
 		}
 		r = *p
 	}
-	s, ok := r.(Script)
+	declaration, ok := r.(Script)
 	if !ok {
 		return nil, nil
 	}
-	if problem := s.declarationProblem(component); problem != "" {
-		return nil, fmt.Errorf("invalid script %q: %s", component+"/"+s.Name, problem)
+	if problem := declaration.declarationProblem(component); problem != "" {
+		return nil, fmt.Errorf("invalid script %q: %s", component+"/"+declaration.Name, problem)
 	}
+	s := declaration // Only scripts need a bound copy.
 	s.Name = component + "/" + s.Name
 	s.scriptBinding = &scriptBinding{
 		ctx: ctx, command: command, createDeveloper: createDeveloper, guards: guards,
@@ -83,11 +84,11 @@ func BindScript(
 	if s.Kind == "check" {
 		path += ".check"
 	}
-	s.files = []RootFile{{Path: path, Content: s.Body, Mode: 0755, Replace: true}}
-	if s.Check != "" {
-		s.files = append(s.files, RootFile{
-			Path: path + ".check", Content: s.Check, Mode: 0755, Replace: true,
-		})
+	body := RootFile{Path: path, Content: s.Body, Mode: 0755, Replace: true}
+	if s.Check == "" {
+		s.files = []RootFile{body}
+	} else {
+		s.files = []RootFile{body, {Path: path + ".check", Content: s.Check, Mode: 0755, Replace: true}}
 	}
 	return &s, nil
 }

@@ -47,8 +47,9 @@ func compose(
 	o options, declared composition,
 ) (composition, error) {
 	result := composition{
-		components: components.All(cfg),
-		scripts:    make(map[string]*resources.Script),
+		components: slices.Grow(components.All(cfg), len(extra)),
+		extraNames: make([]string, 0, len(extra)),
+		scripts:    make(map[string]*resources.Script, len(declared.scripts)),
 	}
 	hasComponent := func(name string) bool {
 		return slices.ContainsFunc(result.components, func(c resources.Component) bool {
@@ -68,14 +69,20 @@ func compose(
 				return composition{}, usage(fmt.Sprintf("Component %q requires %q to be listed before it.", c.Name, required))
 			}
 		}
-		c.Resources = slices.Clone(c.Resources)
-		ids := map[string]bool{}
-		for i, r := range c.Resources {
+		declarations := c.Resources
+		c.Resources = make([]resources.Resource, len(declarations))
+		ids := make(map[string]bool, len(c.Resources))
+		for i, r := range declarations {
 			script, err := resources.BindScript(r, c.Name, ctx, o.command, cfg.CreateDeveloper)
 			if err != nil {
 				return composition{}, usage(err.Error())
 			}
-			id := c.Name + "/" + r.ID()
+			if script != nil {
+				c.Resources[i] = script
+			} else {
+				c.Resources[i] = resources.WithID(r, c.Name+"/"+r.ID())
+			}
+			id := c.Resources[i].ID()
 			if ids[id] && (script != nil || result.scripts[id] != nil) {
 				return composition{}, usage("Duplicate script ID: " + id)
 			}
@@ -84,9 +91,6 @@ func compose(
 					return composition{}, usage("Script differs from its compile-time declaration: " + id)
 				}
 				result.scripts[id] = script
-				c.Resources[i] = script
-			} else {
-				c.Resources[i] = resources.WithID(r, id)
 			}
 			ids[id] = true
 		}

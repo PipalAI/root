@@ -167,7 +167,13 @@ func TestScriptRegistration(t *testing.T) {
 	}
 	s := job("operation")
 	f := systemtest.New()
-	scriptCLI(t, f, component(s, s), 2, "version")
+	file := resources.WithID(root.OwnedFile("/etc/demo", "", 0644), s.Name)
+	for _, pair := range [][]root.Resource{{s, s}, {s, file}, {file, &s}} {
+		_, diag := scriptCLI(t, f, component(pair...), 2, "version")
+		if !strings.Contains(diag, "Duplicate script ID: demo/job") || len(f.Calls) != 0 {
+			t.Fatal(diag, f.Calls)
+		}
+	}
 	scriptCLI(t, f, func(root.Config) root.Component {
 		return root.Component{Name: "bad/name", Resources: []root.Resource{s}}
 	}, 2, "run", "demo/job")
