@@ -106,14 +106,19 @@ func (a Account) inspectAccount(s system.Facts) (system.User, bool, error) {
 		return u, false, fmt.Errorf(
 			"developer account %s is missing. Create it or enable machine.create_developer", name)
 	}
+	err = a.CheckNewHome(s)
+	return u, err == nil, err
+}
+
+// CheckNewHome checks the destination before creating a missing developer.
+func (a Account) CheckNewHome(s system.Facts) error {
 	if err := system.TrustedDirectory(s, paths.HomeBase, false); err != nil {
-		return u, false, errors.New("verify that /home is a trusted, root-owned directory")
+		return errors.New("verify that /home is a trusted, root-owned directory")
 	}
 	if _, err := s.Lstat(a.home()); !errors.Is(err, fs.ErrNotExist) {
-		return u, false, errors.New(
-			"the proposed home is occupied or unreadable. Choose an unused account and home")
+		return errors.New("the proposed home is occupied or unreadable. Choose an unused account and home")
 	}
-	return u, true, nil
+	return nil
 }
 
 func manualSSH(name string) string {

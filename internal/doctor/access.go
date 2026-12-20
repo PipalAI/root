@@ -20,6 +20,9 @@ func access(s system.Facts, cfg config.Config) (Finding, Finding) {
 	u, err := s.LookupUser(cfg.Developer)
 	if errors.Is(err, fs.ErrNotExist) {
 		if cfg.CreateDeveloper {
+			if err := (resources.Account{Config: cfg}).CheckNewHome(s); err != nil {
+				return Finding{developerAccount, fail, "Cannot create the account (" + err.Error() + ")."}, noSudo
+			}
 			return Finding{developerAccount, pass, "Account is absent. Apply can create it."}, noSudo
 		}
 		return Finding{developerAccount, fail,
@@ -51,16 +54,15 @@ func developerLogin(s system.Facts, u system.User) Finding {
 	if !system.ValidTarget(u.Home) {
 		return Finding{developerAccount, fail, "Review the developer's configured home directory."}
 	}
-	home := s.DevQuery(u, "test", "-d", u.Home)
+	home := s.DevQuery(u, "test", "-d", u.Home, "-a", "-O", u.Home, "-a", "-x", u.Home, "-a", "-w", u.Home)
 	switch home.Code {
 	case 0:
 		return Finding{
-			developerAccount, pass, "Developer has a login shell and can inspect the home directory.",
+			developerAccount, pass, "Developer has a login shell and owns a writable, accessible home directory.",
 		}
 	case 1:
 		return Finding{developerAccount, fail,
-			"Developer's home directory is missing or inaccessible. Review its path " +
-				"and permissions."}
+			"Review the developer's home directory, ownership and permissions."}
 	default:
 		return Finding{developerAccount, unknown,
 			"Cannot inspect the home as the developer. Rerun doctor as root or as the " +

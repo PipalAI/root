@@ -96,6 +96,34 @@ func TestUnsupportedPlatformStopsBeforeHostChecks(t *testing.T) {
 	}
 }
 
+func TestDeveloperHomeReadiness(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*systemtest.Fake)
+		want   string
+	}{
+		{"wrong owner", func(f *systemtest.Fake) { f.Dir("/home/dev", 0, 0755) }, "permissions"},
+		{"read-only", func(f *systemtest.Fake) { f.Dir("/home/dev", 1000, 0500) }, "permissions"},
+		{"no traversal", func(f *systemtest.Fake) { f.Dir("/home/dev", 1000, 0600) }, "permissions"},
+		{"occupied", func(f *systemtest.Fake) { delete(f.Accounts, "dev") }, "occupied"},
+		{"unsafe parent", func(f *systemtest.Fake) {
+			delete(f.Accounts, "dev")
+			f.Dir("/home", 0, 0777)
+		}, "trusted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := systemtest.Ubuntu()
+			f.File(paths.Config, systemtest.Minimal+"create_developer=true\n", 0, 0644)
+			tc.change(f)
+			d, err := runDoctor(t, f, "")
+			if err != nil || d.ExitCode != apperr.Failure {
+				t.Fatalf("got exit %d, error %v", d.ExitCode, err)
+			}
+			finding(t, d, "Developer account", "fail", tc.want)
+		})
+	}
+}
+
 func TestActionableHostFindings(t *testing.T) {
 	f := systemtest.Ubuntu()
 	f.Script(system.Result{Out: "degraded\n", Code: 1}, "systemctl", "is-system-running")

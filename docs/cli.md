@@ -111,7 +111,7 @@ The starter sets `create_developer = true` only when the account does not exist,
 | Platform | Ubuntu 26.04 and architecture. Arm64 is a warning |
 | Systemd | PID 1 is systemd and `systemctl is-system-running` reports `running` |
 | Configuration | The file parses and is root-owned along its path. Untrusted is a warning |
-| Developer account | Exists with UID 1000 or higher, a login shell and a reachable home, or can be created |
+| Developer account | Existing developer has UID 1000 or higher, a login shell and a home they own, can enter and can write. A missing developer needs account creation enabled, a trusted `/home` and an unused home path |
 | Developer sudo | `sudo -n -l -U NAME` reports no sudo. Needs root |
 | Root SSH | Effective `PermitRootLogin` and `PasswordAuthentication` for root. Needs root |
 | Disk | Fails below 1 GiB available on `/` or `/var`. Warns at 85% space or inode use |
