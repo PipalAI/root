@@ -162,14 +162,13 @@ func (f *Fake) resolve(path string, follow bool) (string, error) {
 
 func (f *Fake) resolveAs(path string, follow bool, user *system.User) (string, error) {
 	current := "/"
-	parts := strings.Split(path, "/")
 	links := 0
-	for len(parts) > 0 {
+	for more := true; more; {
 		if user != nil && f.Nodes[current].permissions(*user)&1 == 0 {
 			return "", fs.ErrPermission
 		}
-		part := parts[0]
-		parts = parts[1:]
+		var part string
+		part, path, more = strings.Cut(path, "/")
 		switch part {
 		case "", ".":
 			continue
@@ -177,12 +176,13 @@ func (f *Fake) resolveAs(path string, follow bool, user *system.User) (string, e
 			current = filepath.Dir(current)
 			continue
 		}
-		current = filepath.Join(current, part)
+		// The prefix is already clean and part is a single ordinary name.
+		current = strings.TrimSuffix(current, "/") + "/" + part
 		n := f.Nodes[current]
 		if n == nil {
 			return "", fs.ErrNotExist
 		}
-		if n.Mode&fs.ModeSymlink != 0 && (follow || len(parts) > 0) {
+		if n.Mode&fs.ModeSymlink != 0 && (follow || more) {
 			links++
 			if links > 40 {
 				return "", errors.New("symlink loop")
@@ -192,8 +192,12 @@ func (f *Fake) resolveAs(path string, follow bool, user *system.User) (string, e
 			} else {
 				current = filepath.Dir(current)
 			}
-			parts = append(strings.Split(n.Target, "/"), parts...)
-		} else if len(parts) > 0 && !n.Mode.IsDir() {
+			target := n.Target
+			if more {
+				target += "/" + path
+			}
+			path, more = target, true
+		} else if more && !n.Mode.IsDir() {
 			return "", errors.New("expected directory")
 		}
 	}

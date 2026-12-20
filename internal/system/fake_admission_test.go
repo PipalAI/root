@@ -89,6 +89,13 @@ func TestFakeSymlinkChecksDestinationAndTarget(t *testing.T) {
 	f := systemtest.New()
 	original := f.File("/bin/existing", "keep", 0, 0755)
 	f.Link("/alias", "/bin")
+	f.Link("/tools/rel", "../alias")
+	if got, err := f.Resolve("/tools/rel/existing"); got != "/bin/existing" || err != nil {
+		t.Error("lost the path after a relative link", got, err)
+	}
+	if _, err := f.Resolve("/tools/rel/existing/"); err == nil {
+		t.Error("accepted a regular file with a trailing slash")
+	}
 	if err := f.SymlinkAtomic("/bin/existing", "/tool", true); !errors.Is(err, fs.ErrPermission) || f.Nodes["/bin/existing"] != original {
 		t.Error("permitted link replacement", err)
 	}
