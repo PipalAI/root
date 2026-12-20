@@ -157,6 +157,43 @@ func TestActionableHostFindings(t *testing.T) {
 	}
 }
 
+func TestPackageFindingsShareOneQueryAndFailIndependently(t *testing.T) {
+	const server, updates = "openssh-server", "unattended-upgrades"
+	for _, tc := range []struct {
+		absent, broken, ssh, security, detail string
+		queries                               int
+	}{
+		{"", "", "pass", "unknown", "allowed origins", 1},
+		{server, "", "skip", "unknown", "allowed origins", 1},
+		{updates, "", "pass", "warn", "absent", 1},
+		{server, updates, "skip", "unknown", "Cannot inspect", 3},
+		{updates, server, "pass", "warn", "absent", 3},
+	} {
+		f := systemtest.Ubuntu()
+		if tc.absent != "" {
+			f.Package(tc.absent, "")
+		}
+		if tc.broken != "" {
+			f.Script(system.Result{Out: "malformed\n"}, "dpkg-query", "-W", "-f", system.PackageFormat, tc.broken)
+		}
+		d, err := runDoctor(t, f, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		finding(t, d, "Root SSH", tc.ssh, "")
+		finding(t, d, "Security updates", tc.security, tc.detail)
+		var queries int
+		for _, c := range f.Calls {
+			if c.Method == "Query" && c.Args[0] == "dpkg-query" {
+				queries++
+			}
+		}
+		if queries != tc.queries {
+			t.Errorf("absent %q, broken %q: got %d package queries, want %d", tc.absent, tc.broken, queries, tc.queries)
+		}
+	}
+}
+
 func TestNonRootDoctorOmitsPrivilegedQueries(t *testing.T) {
 	f := systemtest.Ubuntu()
 	f.UID = 1000
@@ -167,7 +204,7 @@ func TestNonRootDoctorOmitsPrivilegedQueries(t *testing.T) {
 	finding(t, d, "Root SSH", "unknown", "as root")
 	finding(t, d, "Developer sudo", "unknown", "as root")
 	for _, c := range f.Calls {
-		if c.Method == "Query" && (slices.Contains(c.Args, "sshd") || slices.Contains(c.Args, "sudo")) {
+		if c.Method == "Query" && (slices.Contains(c.Args, "sshd") || slices.Contains(c.Args, "sudo") || slices.Contains(c.Args, "openssh-server")) {
 			t.Fatal("ran a privileged inspection without root")
 		}
 	}

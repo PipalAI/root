@@ -95,13 +95,12 @@ func sudoAccess(s system.Facts, name string) Finding {
 	}
 }
 
-func ssh(s system.Facts) Finding {
+func ssh(s system.Facts, serverAbsent bool) Finding {
 	const title = "Root SSH"
 	if s.Euid() != 0 {
 		return Finding{title, unknown, "Run doctor as root to inspect sshd settings for root."}
 	}
-	present, err := system.PackageStatus(s, "openssh-server")
-	if err == nil && !present {
+	if serverAbsent {
 		return Finding{title, skip, "OpenSSH server package is absent."}
 	}
 	settings := resources.RootSSHSettings(s)

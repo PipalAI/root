@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/PipalAI/root/internal/apperr"
@@ -52,14 +53,15 @@ func Run(ctx context.Context, s system.Facts, configPath string, experimental bo
 		return Diagnosis{}, err
 	}
 	developer, sudo := access(s, cfg)
+	login, updates := packageFindings(s)
 	base := Finding{"Platform", pass, "Ubuntu 26.04 " + host.Arch + "."}
 	if host.Arch == "arm64" {
 		base.Status = warn
 		base.Message += " Experimental support enabled."
 	}
 	d := Diagnosis{Findings: []Finding{
-		base, systemd(s, host.PIDOne), configStatus, developer, sudo, ssh(s),
-		disk(s), memory(s), dpkg(s), unattended(s), reboot(s),
+		base, systemd(s, host.PIDOne), configStatus, developer, sudo, login,
+		disk(s), memory(s), dpkg(s), updates, reboot(s),
 	}}
 	for _, f := range d.Findings {
 		if f.Status == fail {
@@ -68,6 +70,22 @@ func Run(ctx context.Context, s system.Facts, configPath string, experimental bo
 		}
 	}
 	return d, ctx.Err()
+}
+
+func packageFindings(s system.Facts) (Finding, Finding) {
+	const server, updates = "openssh-server", "unattended-upgrades"
+	var serverAbsent bool
+	if s.Euid() == 0 {
+		missing, err := system.MissingPackages(s, []string{server, updates})
+		if err == nil {
+			return ssh(s, slices.Contains(missing, server)), unattended(s, !slices.Contains(missing, updates), nil)
+		}
+		// Retry independently so one incomplete package cannot obscure the other finding.
+		present, err := system.PackageStatus(s, server)
+		serverAbsent = err == nil && !present
+	}
+	present, err := system.PackageStatus(s, updates)
+	return ssh(s, serverAbsent), unattended(s, present, err)
 }
 
 const (
