@@ -120,6 +120,13 @@ func TestFakeDeveloperLinkChecks(t *testing.T) {
 			t.Errorf("test %s: %+v", flag, r)
 		}
 	}
+	f.Dir("/closed", 0, 0700)
+	f.File("/closed/data", "data", u.UID, 0600)
+	f.Link(link, "/closed/data")
+	if f.DevQuery(u, "test", "-L", link).Code != 0 || f.DevQuery(u, "test", "-f", link).Code != 1 ||
+		f.DevQuery(u, "cat", "--", link).Code == 0 {
+		t.Fatal("developer must see the link without being able to reach its target")
+	}
 }
 
 func TestFakeChecksDeveloperHomeAdmission(t *testing.T) {

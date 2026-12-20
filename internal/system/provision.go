@@ -28,6 +28,15 @@ func CheckWrite(s Facts, path string, missingParents bool) error {
 // TrustedDirectory checks canonical absolute directory components. Missing trailing
 // components may be created below the last verified root-only parent.
 func TrustedDirectory(s Facts, path string, allowMissing bool) error {
+	return trustedDirectory(s, path, allowMissing, false)
+}
+
+// TrustedSearchPath additionally requires traversal for users outside the owning group.
+func TrustedSearchPath(s Facts, path string, allowMissing bool) error {
+	return trustedDirectory(s, path, allowMissing, true)
+}
+
+func trustedDirectory(s Facts, path string, allowMissing, search bool) error {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return fs.ErrInvalid
 	}
@@ -39,7 +48,7 @@ func TrustedDirectory(s Facts, path string, allowMissing bool) error {
 		if err != nil {
 			return err
 		}
-		if !f.Mode.IsDir() || f.UID != 0 || f.Mode.Perm()&0022 != 0 {
+		if !f.Mode.IsDir() || f.UID != 0 || f.Mode.Perm()&0022 != 0 || search && f.Mode&0001 == 0 {
 			return fmt.Errorf("unsafe directory %s", p)
 		}
 	}

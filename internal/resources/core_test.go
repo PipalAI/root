@@ -25,6 +25,11 @@ func TestAccountConflictsAndOptIn(t *testing.T) {
 		{"system account", false, func(f *systemtest.Fake) { f.Account("dev", 501, "/home/dev", "/bin/bash") }},
 		{"missing opt-in", false, func(f *systemtest.Fake) { delete(f.Accounts, "dev"); delete(f.Nodes, "/home/dev") }},
 		{"occupied home", true, func(f *systemtest.Fake) { delete(f.Accounts, "dev") }},
+		{"inaccessible home base", true, func(f *systemtest.Fake) {
+			delete(f.Accounts, "dev")
+			delete(f.Nodes, "/home/dev")
+			f.Dir("/home", 0, 0750)
+		}},
 		{"unknown account", true, func(f *systemtest.Fake) { f.Errors["LookupUser dev"] = fs.ErrPermission }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

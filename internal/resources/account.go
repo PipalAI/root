@@ -112,8 +112,8 @@ func (a Account) inspectAccount(s system.Facts) (system.User, bool, error) {
 
 // CheckNewHome checks the destination before creating a missing developer.
 func (a Account) CheckNewHome(s system.Facts) error {
-	if err := system.TrustedDirectory(s, paths.HomeBase, false); err != nil {
-		return errors.New("verify that /home is a trusted, root-owned directory")
+	if err := system.TrustedSearchPath(s, paths.HomeBase, false); err != nil {
+		return errors.New("verify that /home is a trusted, root-owned directory the new developer can enter")
 	}
 	if _, err := s.Lstat(a.home()); !errors.Is(err, fs.ErrNotExist) {
 		return errors.New("the proposed home is occupied or unreadable. Choose an unused account and home")

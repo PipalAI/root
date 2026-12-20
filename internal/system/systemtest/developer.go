@@ -35,23 +35,28 @@ func (f *Fake) DevQuery(u system.User, a ...string) system.Result {
 	return f.devQuery(u, a[1], a[2])
 }
 
-func (f *Fake) devQuery(u system.User, flag, path string) system.Result {
-	unknown := system.Result{Code: -1, Err: "developer path is unsafe or unavailable"}
-	p, err := f.resolve(path, flag != "-L")
-	if errors.Is(err, fs.ErrNotExist) && flag != "--" {
-		return system.Result{Code: 1}
-	}
-	if err != nil {
-		return unknown
-	}
-	n := f.Nodes[p]
-	// Match test's effective permissions for the developer and primary group.
+// Match test's effective permissions for the developer and primary group.
+func (n *Node) permissions(u system.User) fs.FileMode {
 	perm := n.Mode.Perm()
 	if n.UID == u.UID {
 		perm >>= 6
 	} else if n.GID == u.GID {
 		perm >>= 3
 	}
+	return perm & 7
+}
+
+func (f *Fake) devQuery(u system.User, flag, path string) system.Result {
+	unknown := system.Result{Code: -1, Err: "developer path is unsafe or unavailable"}
+	p, err := f.resolveAs(path, flag != "-L", &u)
+	if flag != "--" && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission)) {
+		return system.Result{Code: 1}
+	}
+	if err != nil {
+		return unknown
+	}
+	n := f.Nodes[p]
+	perm := n.permissions(u)
 	if flag == "--" {
 		if !n.Mode.IsRegular() || perm&4 == 0 {
 			return unknown

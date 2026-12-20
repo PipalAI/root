@@ -134,11 +134,14 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 				return homeState{}, err
 			}
 			if !dir {
+				if target == user.Home {
+					return homeState{}, errors.New("the developer home is missing or inaccessible")
+				}
 				occupied, err := r.test(f, user, target, "-e")
 				if err != nil {
 					return homeState{}, err
 				}
-				if occupied || target == user.Home {
+				if occupied {
 					return r.unsafeParent()
 				}
 				return r.create(f, user, target)

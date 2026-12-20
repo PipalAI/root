@@ -29,7 +29,7 @@ Each launcher links into `/opt/pipal-root/<name>-<version>/`: to `mise`, `tree-s
 
 Download over HTTPS into root-only staging under `/opt/pipal-root`, with one timeout and one size cap. Verify the hash before unpacking. Use `gzip -d` or `tar -xzf ARCHIVE --no-same-owner --no-same-permissions` as appropriate. Rename into `/opt/pipal-root/<name>-<version>/` and create the launcher link. A root-owned launcher pointing to a trusted executable in a managed directory is already present. Preserve foreign launchers and refuse unexpected or partial layouts. If publication left a version directory without its launcher, inspect and remove only the named incomplete tool directory yourself, then rerun apply. Stock apply installs pinned Workbench tools without executing them.
 
-For a new home entry, plan checks that the developer can write to its nearest existing parent. Replacing `~/.bashrc` also requires a writable home. Preserved entries need no write access. Apply rechecks before writing.
+For a new account, `/` and `/home` must grant search permission to users outside the owning group. An existing developer's missing or inaccessible home stops inspection. For a new entry, plan checks that the developer can write to its nearest existing parent. Replacing `~/.bashrc` also requires a writable home. Preserved entries need no write access. Apply rechecks before writing.
 
 Create only absent `~/projects`, `~/.local/bin`, and `~/.config` and seed the developer's `~/.config/mise/config.toml` with Node `26.15.0`. The developer runs `mise install`. When Codex is enabled, seed an absent `~/.codex/AGENTS.md` with exactly:
 

@@ -157,10 +157,17 @@ func (f *Fake) makeDirs(path string, uid int, mode fs.FileMode) {
 }
 
 func (f *Fake) resolve(path string, follow bool) (string, error) {
+	return f.resolveAs(path, follow, nil)
+}
+
+func (f *Fake) resolveAs(path string, follow bool, user *system.User) (string, error) {
 	current := "/"
 	parts := strings.Split(path, "/")
 	links := 0
 	for len(parts) > 0 {
+		if user != nil && f.Nodes[current].permissions(*user)&1 == 0 {
+			return "", fs.ErrPermission
+		}
 		part := parts[0]
 		parts = parts[1:]
 		switch part {

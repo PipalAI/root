@@ -153,6 +153,40 @@ func TestPlatformAndInputFailuresBeforeWrites(t *testing.T) {
 	}
 }
 
+func TestDeveloperCanReachHome(t *testing.T) {
+	for _, mode := range []fs.FileMode{0700, 0750, 0711, 0755} {
+		f := testsupport.FreshCloud()
+		f.File(paths.Config, systemtest.Minimal+"create_developer=true\n", 0, 0644)
+		f.Dir("/home", 0, mode)
+		wantDoctor, wantPlan := 0, 10
+		if mode&0001 == 0 {
+			wantDoctor, wantPlan = 1, 1
+		}
+		d, _, _ := run(f, "doctor")
+		p, _, _ := run(f, "plan", "--exit-code")
+		if d != wantDoctor || p != wantPlan || len(f.Mutations()) != 0 {
+			t.Errorf("new account under /home mode %04o: doctor %d, plan %d", mode, d, p)
+		}
+	}
+	for _, missing := range []bool{true, false} {
+		f := systemtest.Workbench()
+		if code, _, diag := run(f, "apply", "--yes"); code != 0 {
+			t.Fatal(diag)
+		}
+		if missing {
+			delete(f.Nodes, "/home/dev")
+		} else {
+			f.Dir("/home", 0, 0750)
+		}
+		f.Calls = nil
+		for _, cmd := range []string{"plan", "status"} {
+			if code, _, diag := run(f, cmd, "--exit-code"); code != 1 || !strings.Contains(diag, "home") || len(f.Mutations()) != 0 {
+				t.Errorf("%s with missing=%t: exit %d, %s", cmd, missing, code, diag)
+			}
+		}
+	}
+}
+
 func TestUnwritableHomeStopsBeforeInstallingTools(t *testing.T) {
 	for _, args := range [][]string{{"plan", "--exit-code"}, {"apply", "--yes"}} {
 		f := systemtest.Workbench()
