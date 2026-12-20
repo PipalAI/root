@@ -11,13 +11,23 @@ Point your coding agent at this repository and tell it what you want to do on yo
 
 Root is one static Go binary. Your projects and tools live on the server. A terminal session in herdr-core (`hc`) survives an SSH disconnect, so you can close your laptop and pick up the same shell later. A reboot ends that shell.
 
-[Website](https://root.pipalai.org/) · [Agent guide](https://root.pipalai.org/docs/agents/) · [Install from source](#quick-start) · [CLI reference](docs/cli.md) · [Test results](docs/results/README.md)
+[Try it locally](#try-a-coding-box-locally) · [Website](https://root.pipalai.org/) · [Agent guide](https://root.pipalai.org/docs/agents/) · [Install from source](#quick-start) · [CLI reference](docs/cli.md) · [Test results](docs/results/README.md)
+
+## Try a coding box locally
+
+From this checkout with Go 1.27 or newer, run a first setup on an in-memory Ubuntu server. You need no VPS, SSH key or administrator access.
+
+```sh
+go -C examples/personal test -mod=readonly -count=1 -v -run '^TestCodingBox$' .
+```
+
+The [example configuration](examples/personal/coding-box.toml) selects a new `dev` account, Codex and a Bash PATH block. The plan shows tools, project directories and files, including the Node configuration. The test applies a reviewed plan ID to the fixture and checks that the next plan and status are clean. All package, account and file changes are simulated. To use these choices on a real host, [prepare a private copy](examples/personal/README.md#copy-and-test-locally) and review that host's own plan.
 
 ## Ask an agent
 
 Start with Codex or Claude Code on your computer. You can ask for a proposal before you rent a server.
 
-> Use https://github.com/PipalAI/root to prepare an Ubuntu development server for Node.js. I want a new developer account, Git and a terminal I can reconnect to. Build and test it locally. Show me the proposal and wait for my approval before connecting to the server.
+> Use https://github.com/PipalAI/root to prepare a coding box with Codex, Git, Node.js and a terminal I can reconnect to. Start from the personal starter's coding-box.toml with a new dev account. Build and test it locally. Show me the proposed access and shell changes, then wait for approval before connecting.
 
 1. **Prepare locally.** The agent follows [AGENTS.md](AGENTS.md), reuses your private machine repository or copies the [personal starter](examples/personal/README.md), and builds your chosen configuration with Go 1.27 or newer. It can do this without server access.
 2. **Approve installation.** Choose a fresh Ubuntu Server 26.04 LTS machine on amd64 with systemd. Keep console or rescue access and verify the SSH host key independently. With your approval and root SSH access by key, the agent installs the verified binary and configuration, then reads the live plan.

@@ -10,7 +10,7 @@ Do the terminal work and verify the result. Ask in chat only for a missing decis
 ## First setup
 
 1. For a single development box, start with `dev`. Choose `server` for the bound build with a persistent user manager. These are alternatives. Prepare only the requested machine. Read the actual [config.toml](config.toml). If the owner wants a new account, set `create_developer = true` under `[machine]` and explain which SSH keys it would copy. Keep unrelated switches off.
-2. [Test and build locally](README.md#copy-and-test-locally). Report the chosen build, configuration, verification and any access changes. A proposal stops here. Do not ask for keys or a terminal transcript.
+2. [Test and build locally](README.md#copy-and-test-locally). The [coding box example](coding-box.toml) opts into Codex, the Bash PATH block and account creation. Its simulated plan illustrates these choices. Check the owner's actual configuration separately and report the chosen build, verification and access changes. A proposal stops here. Do not ask for keys or a terminal transcript.
 3. For an authorized [first installation](README.md#first-installation), verify the target, recovery access and login first. Stop on an occupied path or unexpected account. Keep the administration session open. Installation leaves the live plan for separate review.
 4. Use the checks below. Keep the original plan ID yourself. After an approved apply, verify a fresh developer SSH login and the requested tools. Report personal sign-ins separately.
 

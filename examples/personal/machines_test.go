@@ -110,40 +110,70 @@ func TestInspectMachines(t *testing.T) {
 	}
 }
 
-func TestOperationHistory(t *testing.T) {
-	f := testsupport.Workbench()
-	run := func(want int, args ...string) string {
-		t.Helper()
-		f.Calls = nil
-		var out bytes.Buffer
-		if got := testsupport.Run(args, f, nil, &out, &out, workspace.Component); got != want {
-			t.Fatalf("%v exit %d, want %d\n%s", args, got, want, &out)
-		}
-		if (args[0] == "plan" || args[0] == "status") && len(f.Mutations()) > 0 {
-			t.Fatalf("%v wrote to host: %v", args, f.Mutations())
-		}
-		return out.String()
+func runDev(t *testing.T, f *testsupport.Fake, want int, args ...string) string {
+	t.Helper()
+	f.Calls = nil
+	var out bytes.Buffer
+	if got := testsupport.Run(args, f, nil, &out, &out, workspace.Component); got != want {
+		t.Fatalf("%v exit %d, want %d\n%s", args, got, want, &out)
 	}
+	if (args[0] == "plan" || args[0] == "status") && len(f.Mutations()) > 0 {
+		t.Fatalf("%v wrote to host: %v", args, f.Mutations())
+	}
+	return out.String()
+}
+
+func applyReviewed(t *testing.T, f *testsupport.Fake) {
+	t.Helper()
 	var plan struct {
 		Complete bool
 		ID       string `json:"plan_id"`
 	}
-	out := run(10, "plan", "--exit-code", "--json")
+	out := runDev(t, f, 10, "plan", "--exit-code", "--json")
 	if json.Unmarshal([]byte(out), &plan) != nil || !plan.Complete || len(plan.ID) != 64 {
 		t.Fatal(out)
 	}
-	run(0, "apply", "--yes", "--expect-plan", plan.ID)
+	runDev(t, f, 0, "apply", "--yes", "--expect-plan", plan.ID)
+}
+
+//go:embed coding-box.toml
+var codingBox string
+
+func TestCodingBox(t *testing.T) {
+	f := testsupport.FreshCloud()
+	f.File("/etc/pipal-root/config.toml", codingBox, 0, 0644)
+	plan := runDev(t, f, 10, "plan", "--compact", "--exit-code")
+	for _, id := range []string{"account/user-account:dev", "workbench/tool:codex", "workbench/tool:herdr-core",
+		"workbench/home:.bashrc", "workbench/home:.codex/AGENTS.md", "workbench/home:.config/mise/config.toml", operation} {
+		if !strings.Contains(plan, "pending  "+id+"  ") {
+			t.Fatalf("missing %s in example plan\n%s", id, plan)
+		}
+	}
+	if strings.Contains(plan, "baseline/") || strings.Contains(plan, "docker/") {
+		t.Fatal("coding box changes the host baseline or Docker")
+	}
+	t.Log("Simulated first plan for coding-box.toml on Ubuntu 26.04 amd64\n" + plan)
+	applyReviewed(t, f)
+	for _, cmd := range []string{"plan", "status"} {
+		t.Logf("After simulated apply, %s returned 0. %s", cmd,
+			runDev(t, f, 0, cmd, "--compact", "--exit-code"))
+	}
+}
+
+func TestOperationHistory(t *testing.T) {
+	f := testsupport.Workbench()
+	applyReviewed(t, f)
 	if files := testsupport.InstalledFiles(f); len(files) != 1 || !strings.HasPrefix(files[0], "/var/lib/pipal-root/scripts/"+operation+" 0:0 0755 ") {
 		t.Fatal(files)
 	}
-	if out := run(0, "status", "--exit-code"); !strings.Contains(out, "last=never") {
+	if out := runDev(t, f, 0, "status", "--exit-code"); !strings.Contains(out, "last=never") {
 		t.Fatal(out)
 	}
 	f.Script(root.Result{Code: 1}, "/var/lib/pipal-root/scripts/"+operation)
-	run(1, "run", operation)
+	runDev(t, f, 1, "run", operation)
 	f.UID = f.Accounts["dev"].UID
-	run(0, "plan", "--exit-code")
-	if out := run(10, "status", operation, "--exit-code"); !strings.Contains(out, "attention  "+operation+"  history only") || !strings.Contains(out, "exit=1") {
+	runDev(t, f, 0, "plan", "--exit-code")
+	if out := runDev(t, f, 10, "status", operation, "--exit-code"); !strings.Contains(out, "attention  "+operation+"  history only") || !strings.Contains(out, "exit=1") {
 		t.Fatal(out)
 	}
 }

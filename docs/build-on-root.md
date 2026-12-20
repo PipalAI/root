@@ -142,6 +142,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `DeveloperFile(dev, relative, content)` | Local ID `dev-file:<relative>`. |
 | `PinnedTool(tool)` | Local ID `tool:<tool.Name>`. Uses pinned downloads. If the asset for the selected architecture has no launchers, inspection fails with an error naming the tool and architecture. |
 | `testsupport.InstalledFiles(host)` | After a successful fake apply, compare the ordered paths, owners, modes and content hashes with a reviewed fixture. Use synthetic inputs and reset `host.Calls` first. |
+| `testsupport.FreshCloud()` | Start with a simulated root-only Ubuntu host, a synthetic SSH key and no Root configuration. The [coding box test](../examples/personal/machines_test.go) exercises creation of `dev` and verifies the next plan and status. |
 | `testsupport.New()`, `testsupport.Ubuntu()`, `testsupport.Workbench()`, `testsupport.Run(...)`, `testsupport.RunForMachine(...)` | Construct a fake host and run the CLI with or without a machine claim. |
 
 Declare each fixed destination once, even across components and guards. Root checks declared root files, links, tool launchers for both architectures, script bodies and probes. A custom resource can expose `FilePaths() []string` for fixed destinations. The check cannot infer dynamic writes or developer home paths. Pass the apply context through custom resources. Hiding an owned file inside an opaque resource prevents the engine from approving replacement. Use the built-in guards or validated files for those updates.

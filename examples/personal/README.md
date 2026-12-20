@@ -23,15 +23,19 @@ mkdir -m 0700 ../personal &&
 
 Review the private [config.toml](config.toml) before testing. For a new account, set `create_developer = true` under `[machine]`. This lets apply create the developer and copy eligible plain public keys from root. It leaves existing accounts alone. Omitted switches stay off. See Root's `docs/cli.md` for the options.
 
+For a fresh Codex box, [coding-box.toml](coding-box.toml) selects a new `dev` account, the Codex CLI and the Bash PATH block for mise shims and `~/.local/bin`. SSH policy, firewall, tuning, Tailscale and Docker stay off. In a new copy with an untouched starter configuration, use `cp coding-box.toml config.toml` if those choices match the request. In an existing repository, merge only the requested settings.
+
+Run `go test -mod=readonly -count=1 -v -run '^TestCodingBox$' .` here to see the example plan and clean recheck on a simulated Ubuntu server. The rehearsal always uses `coding-box.toml` and the `dev` build. The checks below validate your own `config.toml`.
+
 From the copy, check the configuration and builds and discover operations without connecting to either machine.
 
 ```sh
 export GOWORK=off
 go vet -mod=readonly ./...
 go test -mod=readonly -count=1 ./...
-go run ./machines/dev version
-go run ./machines/server version
-go run ./machines/server operations workspace/space --json
+go run -mod=readonly ./machines/dev version
+go run -mod=readonly ./machines/server version
+go run -mod=readonly ./machines/server operations workspace/space --json
 ```
 
 The [tests](machines_test.go) call `root.ValidateConfig` with your TOML and each build's ordered components. Separate in-memory fixtures exercise both builds, refusals for missing or mismatched claims, applying a reviewed plan, inspecting one failed operation and a checkout waiting for credentials. The tests cannot establish live account access or run the shell bodies.

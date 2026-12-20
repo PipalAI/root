@@ -3,13 +3,11 @@ package cli_test
 import (
 	_ "embed"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/PipalAI/root/internal/paths"
-	"github.com/PipalAI/root/internal/system"
-	"github.com/PipalAI/root/internal/system/systemtest"
+	"github.com/PipalAI/root/testsupport"
 )
 
 var (
@@ -26,60 +24,7 @@ var (
 )
 
 func TestFreshCloudTranscript(t *testing.T) {
-	f := systemtest.Workbench()
-	f.VendorHost()
-	for _, pkg := range []string{"jq", "ripgrep", "fd-find", "fzf", "neovim", "gcc", "g++", "make"} {
-		f.Package(pkg, "")
-	}
-	delete(f.Nodes, paths.FDFind)
-	delete(f.Nodes, paths.FDLink)
-	delete(f.Nodes, paths.Config)
-	delete(f.Nodes, "/etc/pipal-root")
-	delete(f.Accounts, "dev")
-	delete(f.Env, "SUDO_USER")
-	for path := range f.Nodes {
-		if path == "/home/dev" || strings.HasPrefix(path, "/home/dev/") {
-			delete(f.Nodes, path)
-		}
-	}
-	f.Dir("/root/.ssh", 0, 0700)
-	f.File("/root/.ssh/authorized_keys", systemtest.TestKey()+" fixture\n", 0, 0600)
-	f.Dir("/etc/ssh/sshd_config.d", 0, 0755)
-	f.Package("ufw", "1")
-	f.File("/etc/ufw/ufw.conf", "ENABLED=no\n", 0, 0644)
-	f.File("/etc/default/ufw", "DEFAULT_INPUT_POLICY=\"DROP\"\n", 0, 0644)
-	f.Env["SSH_CONNECTION"] = "203.0.113.1 50000 203.0.113.10 22"
-	const swapHeader = "Filename Type Size Used Priority\n"
-	f.File("/proc/swaps", swapHeader, 0, 0444)
-	f.Dir("/etc/sysctl.d", 0, 0755)
-	f.Free["/"] = 80 << 30
-
-	// Reflect the external commands' effects in the fake's live facts.
-	ssh := []string{"sshd", "-T", "-C", "user=root"}
-	f.Script(system.Result{Out: "pubkeyauthentication yes\n"}, append(slices.Clone(ssh),
-		"-o", "PermitRootLogin=prohibit-password", "-o", "PasswordAuthentication=no",
-		"-o", "KbdInteractiveAuthentication=no", "-o", "X11Forwarding=no")...)
-	install := f.OnExecute
-	f.OnExecute = func(argv []string) (system.Result, error) {
-		switch {
-		case slices.Equal(argv, []string{"useradd", "--create-home", "--home-dir", "/home/dev",
-			"--shell", "/bin/bash", "--user-group", "--groups", "", "--", "dev"}):
-			f.Account("dev", 1000, "/home/dev", "/bin/bash")
-		case slices.Equal(argv, []string{"systemctl", "try-reload-or-restart", "ssh.service"}):
-			f.Script(system.Result{Out: "port 22\npermitrootlogin prohibit-password\npasswordauthentication no\nkbdinteractiveauthentication no\n" +
-				"authorizedkeysfile .ssh/authorized_keys\npubkeyauthentication yes\nauthenticationmethods any\nx11forwarding no\n"}, ssh...)
-		case slices.Equal(argv, []string{"/usr/sbin/ufw", "--force", "enable"}):
-			f.Nodes["/etc/ufw/ufw.conf"].Data = "ENABLED=yes\n"
-		case slices.Equal(argv, []string{"/usr/sbin/mkswap", "--file", "--size", "4G", "/swapfile"}):
-			f.File("/swapfile", "", 0, 0600)
-		case slices.Equal(argv, []string{"systemctl", "enable", "--now", "swapfile.swap"}):
-			f.Nodes["/proc/swaps"].Data = swapHeader + "/swapfile file 4194300 0 -2\n"
-		}
-		if len(argv) > 8 && argv[0] == "apt-get" && argv[1] == "install" && slices.Contains(argv[8:], "fd-find") {
-			f.File(paths.FDFind, "", 0, 0755)
-		}
-		return install(argv)
-	}
+	f := testsupport.FreshCloud()
 
 	// Keep the entire log path except for the random run ID.
 	logID := regexp.MustCompile(`(?m)^(Command log: /var/lib/pipal-root/logs/apply-[0-9]{8}T[0-9]{6}Z-)[A-Z2-7]{26}\.log$`)
