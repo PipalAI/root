@@ -139,14 +139,16 @@ This walkthrough installs the stock build from source. Start in a trusted checko
 Follow the steps apply prints for your configuration. If apply added the PATH block, start a new Bash login so it takes effect.
 
 ```sh
-mise install                 # install Node from ~/.config/mise/config.toml
+mise install                 # install runtimes from your mise configuration
+mise exec -- node --version  # check the starter Node runtime even without the PATH block
 nvim                         # first launch downloads the LazyVim plugins
 git config --global --edit   # set your Git identity
-codex login                  # only when Codex is enabled
-dockerd-rootless-setuptool.sh install   # only when rootless Docker is enabled
+codex --version              # check the launcher when Codex is enabled
+codex login                  # sign in yourself if needed
+dockerd-rootless-setuptool.sh install   # only after Docker preparation, if still needed
 ```
 
-[What to expect on first login](docs/operations.md#first-login-as-the-developer)
+Run `hc` in `~/projects` to open a terminal or return to a running one. [First login checks](docs/operations.md#first-login-as-the-developer) · [Reconnect to a coding session](docs/operations.md#reconnect-to-a-coding-session)
 
 ## Upgrade a Workbench tool
 

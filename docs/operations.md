@@ -31,15 +31,26 @@ As root, run `pipal-root doctor` and resolve any `fail` finding. Run `init`, rea
 
 ## First login as the developer
 
-Log in again after apply so Bash reads the PATH block. Then:
+Start a fresh developer login after apply. If you opted into the Bash PATH block, this loads it. Run the first checks in your home directory.
 
-1. `mise install` installs Node 26.15.0, as `~/.config/mise/config.toml` selects. The PATH block puts mise's shims, `~/.local/share/mise/shims`, first.
+1. `mise install` installs Node 26.15.0, as `~/.config/mise/config.toml` selects. Check the version with `mise exec -- node --version`. This works even with the PATH block off. With it on, a new Bash login also finds `node` directly. If Root preserved an existing mise configuration, check which runtimes it selects first.
 2. `nvim` opens the LazyVim starter. The first launch downloads plugins and builds parsers, which needs network access. Let it finish before you quit. If a parser reports `Could not rename temp`, start `nvim` again; the provider run completed the parser checks on its second attempt. `:checkhealth lazy` reports LuaRocks as missing; no seeded plugin needs it.
 3. `git config --global --edit` sets the name and email for your commits.
-4. `codex login` signs in when `agents.codex = true`. Pipal Root never signs in for you.
-5. Run `dockerd-rootless-setuptool.sh install` when `docker.rootless = true` to finish Docker setup as the developer.
+4. With `agents.codex = true`, check `command -v codex` and `codex --version` before signing in yourself with `codex login`. Keep login links and codes out of chat.
+5. If Root prepared Docker and rootless setup is still needed, run `dockerd-rootless-setuptool.sh install` as the developer. A preserved vendor configuration needs its own review.
 
 `gh`, `tree-sitter`, `hc` (herdr-core) and `codex` are in `/usr/local/bin`. On the provider server the pinned tools used about 750 MB in `/opt/pipal-root`, mostly Codex (467 MB) and mise (197 MB). Claude Code is a separate [vendor setup](https://code.claude.com/docs/en/setup).
+
+### Reconnect to a coding session
+
+After checking `hc --version`, run the following in an interactive developer login to open a shell named `work` in the projects directory. Use an unused name. If the terminal already exists, skip the first command.
+
+```sh
+cd ~/projects && hc run --bg --name work
+hc attach work
+```
+
+Open a trusted repository in that shell and start your coding agent there. Press Ctrl+backslash to detach. On the next SSH login, use `hc attach work` to resume. `hc ls` lists the running terminals and can start the per-user service. A reboot ends the running shell.
 
 ## Daily workflow
 

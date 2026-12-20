@@ -95,10 +95,11 @@ func runConfiguredCommand(
 		if err := engine.Apply(ctx, s, selected.components, w, authorize); err != nil {
 			return 0, err
 		}
+		verifyLogin := cfg.CreateDeveloper || cfg.SSH || cfg.Firewall
 		if !o.compact {
-			return 0, w.Text(nextSteps(cfg))
+			return 0, w.Text(nextSteps(cfg, verifyLogin))
 		}
-		if cfg.SSH {
+		if verifyLogin {
 			return 0, w.Text(sshReminder)
 		}
 		return 0, nil
@@ -136,25 +137,26 @@ func runConfiguredCommand(
 
 const sshReminder = "Test a new SSH login from a second terminal before you close this session."
 
-func nextSteps(cfg config.Config) string {
+func nextSteps(cfg config.Config, verifyLogin bool) string {
 	steps := "Next steps for " + cfg.Developer + " in the developer session" +
-		"\n  Install configured runtimes with mise install." +
+		"\n  Run mise install. For the starter, check Node with mise exec -- node --version." +
 		"\n  Launch nvim once and let it finish installing plugins and parsers before you quit." +
-		"\n  Set your Git identity with git config --global --edit."
+		"\n  Set your Git identity with git config --global --edit." +
+		"\n  Run hc in ~/projects to start or reattach to a terminal."
 	if cfg.Codex {
-		steps += "\n  Sign in with codex login."
+		steps += "\n  Check codex --version before signing in with codex login."
 	}
 	if cfg.DockerRootless {
-		steps += "\n  If rootless Docker is not already configured, run dockerd-rootless-setuptool.sh install."
+		steps += "\n  If Docker preparation succeeded and rootless setup is still needed, run dockerd-rootless-setuptool.sh install."
 	}
-	if cfg.SSH || cfg.Tailscale {
+	if verifyLogin || cfg.Tailscale {
 		steps += "\nNext steps in the root session"
 	}
-	if cfg.SSH {
+	if verifyLogin {
 		steps += "\n  " + sshReminder
 	}
 	if cfg.Tailscale {
-		steps += "\n  Connect this machine with tailscale up " +
+		steps += "\n  If Tailscale is installed and you want to join, run tailscale up " +
 			"--accept-dns=false --accept-routes=false --ssh=false."
 	}
 	return steps

@@ -12,6 +12,7 @@ import (
 	"github.com/PipalAI/root/internal/paths"
 	"github.com/PipalAI/root/internal/system"
 	"github.com/PipalAI/root/internal/system/systemtest"
+	"github.com/PipalAI/root/testsupport"
 )
 
 const baselineSwitches = "ssh=true\nfirewall=true\ntuning=true\n"
@@ -287,12 +288,12 @@ func TestApplyAndStatelessRepeat(t *testing.T) {
 				}
 				continue
 			}
-			for _, next := range []string{"mise install", "nvim", "git config --global --edit"} {
+			for _, next := range []string{"mise install", "mise exec -- node --version", "nvim", "git config --global --edit", "hc in ~/projects"} {
 				if !strings.Contains(report, next) {
 					t.Error(next, report)
 				}
 			}
-			if strings.Contains(report, "codex login") != withSwitches {
+			if strings.Contains(report, "codex login") != withSwitches || strings.Contains(report, "codex --version") != withSwitches {
 				t.Fatal(report)
 			}
 			for _, c := range f.Mutations() {
@@ -369,9 +370,9 @@ func TestVendorNextSteps(t *testing.T) {
 	f.VendorHost()
 	f.File(paths.Config, strings.Replace(vendorConfig, "[baseline]\n", "[baseline]\nssh=true\n", 1), 0, 0644)
 	code, out, msg := run(f, "apply", "--yes")
-	if code != 0 || msg != "" || !strings.Contains(out, "  If rootless Docker is not already configured, run dockerd-rootless-setuptool.sh install.\nNext steps in the root session\n"+
+	if code != 0 || msg != "" || !strings.Contains(out, "  If Docker preparation succeeded and rootless setup is still needed, run dockerd-rootless-setuptool.sh install.\nNext steps in the root session\n"+
 		"  Test a new SSH login from a second terminal before you close this session.\n"+
-		"  Connect this machine with tailscale up --accept-dns=false --accept-routes=false --ssh=false.") {
+		"  If Tailscale is installed and you want to join, run tailscale up --accept-dns=false --accept-routes=false --ssh=false.") {
 		t.Fatal(code, out, msg)
 	}
 	for _, c := range f.Mutations() {
@@ -385,14 +386,33 @@ func TestVendorNextSteps(t *testing.T) {
 }
 
 func TestApplyWithoutDockerKeepsSSHReminder(t *testing.T) {
-	for _, args := range [][]string{{"apply", "--yes"}, {"apply", "--yes", "--compact"}} {
-		f := systemtest.Workbench()
-		f.File(paths.Config, systemtest.Minimal+"[baseline]\nssh=true\n[docker]\nrootless=false\n", 0, 0644)
-		code, out, msg := run(f, args...)
-		if code != 0 || msg != "" || strings.Contains(out, "dockerd-rootless-setuptool.sh") ||
-			!strings.HasSuffix(out, "Test a new SSH login from a second terminal before you close this session.\n") {
-			t.Fatalf("%v: exit %d\n%s%s", args, code, out, msg)
+	for _, option := range []string{"[baseline]\nssh", "[baseline]\nfirewall", "create_developer"} {
+		for _, args := range [][]string{{"apply", "--yes"}, {"apply", "--yes", "--compact"}} {
+			f := testsupport.FreshCloud()
+			if option != "create_developer" {
+				f.Account("dev", 1000, "/home/dev", "/bin/bash")
+			}
+			f.File(paths.Config, systemtest.Minimal+option+"=true\n[docker]\nrootless=false\n", 0, 0644)
+			code, out, msg := run(f, args...)
+			if code != 0 || msg != "" || strings.Contains(out, "dockerd-rootless-setuptool.sh") ||
+				!strings.HasSuffix(out, "Test a new SSH login from a second terminal before you close this session.\n") {
+				t.Errorf("%s %v: exit %d\n%s%s", option, args, code, out, msg)
+			}
 		}
+	}
+}
+
+func TestSkippedVendorSetupKeepsAdviceConditional(t *testing.T) {
+	f := systemtest.Workbench()
+	f.VendorHost()
+	f.File(paths.Config, vendorConfig, 0, 0644)
+	for _, name := range []string{"docker", "tailscale"} {
+		f.File("/etc/apt/sources.list.d/"+name+".list", "deb x\n", 0, 0644)
+	}
+	code, out, msg := run(f, "apply", "--yes")
+	if code != 0 || msg != "" || !strings.Contains(out, "If Docker preparation succeeded") ||
+		!strings.Contains(out, "If Tailscale is installed") || strings.Contains(out, "Test a new SSH login") {
+		t.Fatal(code, out, msg)
 	}
 }
 

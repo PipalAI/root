@@ -51,7 +51,7 @@ Use `--compact` to focus on remaining work. Omit it for the full report, includi
 - `doctor --compact` hides passing findings and the list of extra components. The summary still counts every check.
 - `plan --compact` and `apply --compact` omit component headings and `present` rows. A new script gets a short description when every file for that script is absent. Partial installations and replacements keep their file details.
 - `status --compact` shows `pending`, `waiting` and `attention` rows with their check results and operation history. A failed attempt stays visible even when the script also needs repair.
-- `apply --compact` writes a dot before each change under its component name. Each setup action gets its own `Applying ID` line. Apply keeps the confirmation and command log path. It omits next steps except for the login reminder when SSH configuration is enabled.
+- `apply --compact` writes a dot before each change under its component name. Each setup action gets its own `Applying ID` line. Apply keeps the confirmation and command log path. It keeps the login reminder when account creation, SSH configuration or the firewall is enabled. Other first-login steps appear only in the full report.
 
 Waiting rows remain visible in all three compact resource reports. The option leaves inspections, exit codes, command logging and script streams unchanged.
 
