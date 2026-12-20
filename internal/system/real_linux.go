@@ -3,6 +3,7 @@
 package system
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -43,11 +44,14 @@ func (realSystem) ReadFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fs.ErrInvalid
 	}
-	data, err := io.ReadAll(io.LimitReader(f, InspectionLimit+1))
-	if len(data) > InspectionLimit {
+	// Size is a hint. Leave room for the EOF read and bound growing or virtual files.
+	size := min(max(info.Size(), 0), InspectionLimit)
+	data := bytes.NewBuffer(make([]byte, 0, int(size)+bytes.MinRead))
+	_, err = data.ReadFrom(io.LimitReader(f, InspectionLimit+1))
+	if data.Len() > InspectionLimit {
 		return nil, ErrInspectionLimit
 	}
-	return data, err
+	return data.Bytes(), err
 }
 
 func (realSystem) Stat(path string) (File, error)       { return fileInfo(os.Stat(path)) }

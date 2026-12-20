@@ -8,12 +8,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -162,6 +164,17 @@ func commandResult(
 type limitedBuffer struct {
 	buf       strings.Builder
 	truncated bool
+}
+
+var pipeBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
+
+// Reuse os/exec's copy space across short queries. Hide ReadFrom to avoid recursion.
+func (b *limitedBuffer) ReadFrom(r io.Reader) (int64, error) {
+	buf := pipeBuffers.Get().(*[32 << 10]byte)
+	n, err := io.CopyBuffer(struct{ io.Writer }{b}, r, buf[:])
+	clear(buf[:])
+	pipeBuffers.Put(buf)
+	return n, err
 }
 
 // Write consumes the whole chunk and marks overflow so the child can finish writing.

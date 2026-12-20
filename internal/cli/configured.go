@@ -109,6 +109,11 @@ func runConfiguredCommand(
 		}
 		var pending []engine.PendingRow
 		if report != nil {
+			count := 0
+			for _, c := range selected.components {
+				count += len(c.Resources)
+			}
+			report.Resources = make([]resourceRow, 0, count)
 			pending, err = engine.InspectRows(facts, selected.components, nil, report.row)
 			if err == nil && review && trusted && len(pending) > 0 {
 				report.PlanID, err = planID(s, o.machine, cfg, pending)

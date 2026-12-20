@@ -7,11 +7,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"slices"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -72,10 +74,36 @@ func TestCommandBoundaries(t *testing.T) {
 		t.Fatal(r)
 	}
 	var b limitedBuffer
-	data := bytes.Repeat([]byte{'x'}, (8<<20)+1)
-	n, err := b.Write(data)
-	if err != nil || n != len(data) || !b.truncated || b.buf.Len() != 8<<20 {
+	data := bytes.Repeat([]byte{'x'}, InspectionLimit)
+	n, err := b.ReadFrom(struct{ io.Reader }{bytes.NewReader(data)})
+	if err != nil || n != InspectionLimit || b.truncated || b.buf.Len() != InspectionLimit {
 		t.Fatal(n, err)
+	}
+	n, err = b.ReadFrom(struct{ io.Reader }{io.MultiReader(bytes.NewReader(data), iotest.ErrReader(fs.ErrClosed))})
+	if !errors.Is(err, fs.ErrClosed) || n != InspectionLimit || !b.truncated || b.buf.Len() != InspectionLimit {
+		t.Fatal(n, err)
+	}
+}
+
+func TestReadFileBounds(t *testing.T) {
+	s, dir := realSystem{}, t.TempDir()
+	if _, err := s.ReadFile(dir); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatal("directory", err)
+	}
+	path := dir + "/file"
+	data := bytes.Repeat([]byte{'x'}, InspectionLimit+1)
+	for _, size := range []int{0, 17, 4096, InspectionLimit, InspectionLimit + 1} {
+		if err := os.WriteFile(path, data[:size], 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.ReadFile(path)
+		if size > InspectionLimit {
+			if !errors.Is(err, ErrInspectionLimit) || got != nil {
+				t.Fatal(size, len(got), err)
+			}
+		} else if err != nil || !bytes.Equal(got, data[:size]) {
+			t.Fatal(size, len(got), err)
+		}
 	}
 }
 
