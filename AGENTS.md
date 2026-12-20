@@ -9,15 +9,13 @@ Use only read-only product commands on the development host and real servers whi
 - **Prepare a new machine.** Work on the owner's computer. Reuse their machine repository if one exists. Otherwise [copy the personal starter](examples/personal/README.md#copy-and-test-locally) into a new sibling directory and read its `AGENTS.md`. Do the local configuration, tests and build yourself. Summarize the proposed account, tools, access changes and remaining decisions in chat. Preparation needs no SSH or credentials. Keep all machine details outside this checkout.
 - **Inspect an installed machine.** Use its operator instructions or the [pipal-root skill](.agents/skills/pipal-root/SKILL.md). Identify the target and login, then check the installed binary's `version`. Use only the relevant read-only reports. Discover with `operations` or `run --help`. Even an operation described as read-only records an attempt when run.
 - **Install or change a machine.** Follow the owner's separate [operator instructions](examples/personal/AGENTS.md) in their private workspace. Check the authorized scope and session. A request for a proposal ends before installation. Never infer permission to apply from approval to install.
-- **Change Root itself.** Read the engineering guides below. For a routine server question consult just the operator instructions and any relevant [CLI](docs/cli.md) or [operations](docs/operations.md) section.
+- **Change Root itself.** Check `git status -sb` for concurrent work. Use the [code tour and focused checks](docs/code-tour.md#focused-checks) to find the relevant packages. For a routine server question consult just the operator instructions and any relevant [CLI](docs/cli.md) or [operations](docs/operations.md) section.
 
 ## Engineering guides
 
-1. [docs/architecture.md](docs/architecture.md): the engineering contract. Principles, layout, the system boundary, the privilege model, resources and apply.
-2. [docs/cli.md](docs/cli.md): commands, options, exit codes, output and configuration.
-3. [docs/security.md](docs/security.md): the safety rules. They are not negotiable.
-4. [docs/roadmap.md](docs/roadmap.md) and [docs/testing.md](docs/testing.md): scope and acceptance checks.
-5. [docs/decisions.md](docs/decisions.md): what was decided and why. Add a row when you deviate.
+Follow the [architecture](docs/architecture.md), [CLI and configuration contract](docs/cli.md) and [security rules](docs/security.md). Check the [roadmap](docs/roadmap.md) for scope and the [decision log](docs/decisions.md) for rationale. Add a row when you deviate.
+
+Run `bash tests/check.sh` for the [offline checks](CONTRIBUTING.md#run-the-checks), including the separate example modules. See [test layers and dependent builds](docs/testing.md) for coverage.
 
 ## Working in this repository
 

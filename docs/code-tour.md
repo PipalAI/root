@@ -9,3 +9,17 @@ Start with one row in a first plan. The core component proposes linking `/usr/lo
 5. **The CLI connects the pieces.** Start at the [stock executable](../cmd/pipal-root/main.go), follow [`root.Main`](../root.go) to [the CLI](../internal/cli/), and trace `plan`. The command reads the configuration, composes the components and passes a read-only view to the engine. Compare the link in [the first plan](../internal/cli/testdata/fresh-cloud-plan.txt) with [the plan after apply](../internal/cli/testdata/fresh-cloud-clean-plan.txt).
 
 For a custom binary, read [the webapp example](../examples/webapp/) alongside [Build on Root](build-on-root.md). An extension supplies another component to the same CLI and engine.
+
+## Focused checks
+
+Run these from the repository root while editing. With dependencies cached, `export GOWORK=off GOPROXY=off GOTOOLCHAIN=local` keeps Go checks offline and independent of a surrounding workspace.
+
+| Change | Start here | Check |
+| --- | --- | --- |
+| Script status and JSON | [Command selection](../internal/cli/configured.go), [report fields](../internal/cli/json.go) | `go test -count=1 ./internal/cli ./internal/output` |
+| Plan and apply | [Engine](../internal/engine/), [resources](../internal/resources/) | `go test -count=1 ./internal/engine ./internal/resources` |
+| Workbench and host queries | [Components](../internal/components/), [system boundary](../internal/system/) | `go test -count=1 ./internal/components ./internal/system` |
+| Recipe scripts on Linux | [User manager](../recipes/usermanager/) | `go test -count=1 ./recipes/usermanager`, `bash recipes/usermanager/scripts_test.sh` and `python3 -IB recipes/usermanager/scripts_test.py` |
+| Personal starter | [Example module](../examples/personal/) | `go -C examples/personal test -count=1 ./...` |
+
+For read-only reports, clear the [fake host](../internal/system/systemtest/fake.go)'s `Calls` after setup, compare which queries the command issued and check that `Mutations()` is empty. Run the [full checks](../CONTRIBUTING.md#run-the-checks) before review.
