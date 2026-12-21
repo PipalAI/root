@@ -25,6 +25,8 @@ type options struct {
 	experimental bool
 	preview      bool
 	exitCode     bool
+	filesOnly    bool
+	updates      bool
 	latest       bool
 	yes          bool
 }
@@ -61,6 +63,7 @@ func parse(args []string, name *string) (options, error) {
 		"-i": &o.interactive, "--interactive": &o.interactive,
 		"--json": &o.json, "--compact": &o.compact, "--exit-code": &o.exitCode,
 		"--print": &o.preview, "--latest": &o.latest, "--yes": &o.yes,
+		"--files-only": &o.filesOnly, "--updates": &o.updates,
 		"--allow-experimental-platform": &o.experimental,
 	}
 	values := map[string]*string{
@@ -125,6 +128,12 @@ func (o options) validate() error {
 		return usage("upgrade requires one Workbench tool name. See " + paths.Command + " upgrade --help.")
 	case o.latest && o.command != "upgrade":
 		return usage("--latest belongs to upgrade.")
+	case o.updates && o.command != "doctor":
+		return usage("--updates belongs to doctor.")
+	case o.filesOnly && o.command != "apply":
+		return usage("--files-only belongs to apply.")
+	case o.filesOnly && o.yes && o.expectPlan == "" && !o.help:
+		return usage("Use --expect-plan ID from plan --json with apply --files-only --yes.")
 	case o.command == "run" && o.operand == "" && !o.help:
 		return usage("run requires COMPONENT/NAME. See " + paths.Command + " run --help.")
 	case o.command == "secret" && o.operand == "" && !o.help:
@@ -155,13 +164,16 @@ var commandHelp = map[string]string{
 		"Use --json to include the target platform and supported status selectors.",
 	"init": " [--developer NAME] [--print]\n\nCreate " + paths.Config +
 		". Use --print for a read-only preview.",
-	"doctor": " [--config PATH] [--compact | --json]\n\nInspect the host. Use --compact to hide passing findings.",
+	"doctor": " [--config PATH] [--updates] [--compact | --json]\n\nInspect the host. Use --compact to hide passing findings.\n" +
+		"Use --updates to count pending packages from local APT lists without refreshing them.",
 	"plan": " [--config PATH] [--exit-code] [--compact | --json]\n\n" +
 		"Inspect configured resources. With --exit-code, pending changes return 10.\n" +
 		"Use --compact to hide present resources except SSH key warnings.",
-	"apply": " [--config PATH] [--yes [--expect-plan ID]] [--compact]\n\n" +
+	"apply": " [--config PATH] [--files-only] [--yes [--expect-plan ID]] [--compact]\n\n" +
 		"Review and apply the plan as root. Use --yes for a noninteractive run.\n" +
 		"Use --expect-plan with the ID from a reviewed root plan --json to refuse changed work.\n" +
+		"Use --files-only to publish managed scripts and plain owned files. Setup actions are blocked.\n" +
+		"With --files-only, --yes requires --expect-plan ID. Other pending work blocks the whole plan.\n" +
 		"Use --compact to hide present resources and group progress by component.",
 	"upgrade": " TOOL [--latest] [--config PATH] [--yes]\n\n" +
 		"Preview the compiled pin or use --latest to look up the publisher's stable release.\n" +

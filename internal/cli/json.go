@@ -12,17 +12,19 @@ import (
 
 // Only report fields go on the wire. Resource declarations can contain file and script bodies.
 type jsonReport struct {
-	Schema          int              `json:"schema"`
-	Command         string           `json:"command"`
-	Selector        string           `json:"selector,omitempty"`
-	ExitCode        int              `json:"exit_code"`
-	Complete        bool             `json:"complete"`
-	PlanID          string           `json:"plan_id,omitempty"`
-	ExtraComponents []string         `json:"extra_components"`
-	Findings        []doctor.Finding `json:"findings,omitzero"`
-	Summary         *statusSummary   `json:"summary,omitempty"`
-	Resources       []resourceRow    `json:"resources,omitzero"`
-	Operations      []operation      `json:"operations,omitzero"`
+	Schema            int                 `json:"schema"`
+	Command           string              `json:"command"`
+	Selector          string              `json:"selector,omitempty"`
+	ExitCode          int                 `json:"exit_code"`
+	Complete          bool                `json:"complete"`
+	PlanID            string              `json:"plan_id,omitempty"`
+	FilesOnlyEligible bool                `json:"files_only_eligible,omitempty"`
+	ExtraComponents   []string            `json:"extra_components"`
+	Findings          []doctor.Finding    `json:"findings,omitzero"`
+	Measurements      doctor.Measurements `json:"measurements,omitzero"`
+	Summary           *statusSummary      `json:"summary,omitempty"`
+	Resources         []resourceRow       `json:"resources,omitzero"`
+	Operations        []operation         `json:"operations,omitzero"`
 	*versionInfo
 }
 
@@ -72,16 +74,17 @@ func summarizeStatus(rows []resourceRow) *statusSummary {
 }
 
 type resourceRow struct {
-	Component        string `json:"component"`
-	ID               string `json:"id"`
-	State            string `json:"state"`
-	Message          string `json:"message"`
-	Waiting          bool   `json:"waiting,omitempty"`
-	Skipped          bool   `json:"skipped,omitempty"`
-	Preserved        bool   `json:"preserved,omitempty"`
-	Replaces         bool   `json:"replaces,omitempty"`
-	KeyWarning       string `json:"key_warning,omitempty"`
-	InstalledVersion string `json:"installed_version,omitempty"`
+	Component          string `json:"component"`
+	ID                 string `json:"id"`
+	State              string `json:"state"`
+	Message            string `json:"message"`
+	Waiting            bool   `json:"waiting,omitempty"`
+	Skipped            bool   `json:"skipped,omitempty"`
+	Preserved          bool   `json:"preserved,omitempty"`
+	Replaces           bool   `json:"replaces,omitempty"`
+	KeyWarning         string `json:"key_warning,omitempty"`
+	InstalledVersion   string `json:"installed_version,omitempty"`
+	FirewallConfigured bool   `json:"firewall_configured,omitempty"`
 	resources.ScriptStatus
 	*resources.PlanDetails
 }
@@ -95,7 +98,8 @@ func (r *jsonReport) row(component, id, state string, result resources.Inspectio
 		Component: output.Redact(component), ID: id, State: state,
 		Message: result.Message, Skipped: result.Skipped, Waiting: result.Waiting,
 		KeyWarning: result.KeyWarning, InstalledVersion: output.Redact(result.InstalledVersion),
-		Preserved: result.Preserved, Replaces: result.Replaces, ScriptStatus: result.ScriptStatus,
+		FirewallConfigured: result.FirewallConfigured,
+		Preserved:          result.Preserved, Replaces: result.Replaces, ScriptStatus: result.ScriptStatus,
 	}
 	if r.Command == "plan" && state == "pending" {
 		row.PlanDetails = result.PlanDetails()

@@ -152,13 +152,13 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 			}
 		}
 		// GNU test evaluates every operand. Only follow a parent already checked for links.
-		step := f.DevQuery(user, "test", "-d", target, "-a", "-x", target, "-a", "!", "-L", child)
-		if step.Err != "" || step.Code != 0 && step.Code != 1 {
-			return homeState{}, r.pathError()
+		step, err := r.test(f, user, "-d", target, "-a", "-x", target, "-a", "!", "-L", child)
+		if err != nil {
+			return homeState{}, err
 		}
-		if step.Code == 1 {
+		if !step {
 			// Distinguish a missing or unusable parent from a linked child.
-			dir, err := r.test(f, user, target, "-d")
+			dir, err := r.test(f, user, "-d", target)
 			if err != nil {
 				return homeState{}, err
 			}
@@ -166,16 +166,9 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 				if target == user.Home {
 					return homeState{}, errors.New("the developer home is missing or inaccessible")
 				}
-				occupied, err := r.test(f, user, target, "-e")
-				if err != nil {
-					return homeState{}, err
-				}
-				if occupied {
-					return r.unsafeParent()
-				}
-				return r.create(f, user, target)
+				return r.creation(f, user, target, true)
 			}
-			if ok, err := r.test(f, user, target, "-x"); err != nil || !ok {
+			if ok, err := r.test(f, user, "-x", target); err != nil || !ok {
 				return homeState{}, r.pathError()
 			}
 			linked = true
@@ -185,34 +178,56 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 	if r.kind == homePATH {
 		return r.inspectPATH(f, user, target, linked)
 	}
-	if !linked {
-		exists, err := r.test(f, user, target, "-e")
-		if err != nil {
-			return homeState{}, err
-		}
-		if !exists {
-			return r.create(f, user, target)
-		}
+	if linked {
+		return r.present(), nil
 	}
-	return r.present(), nil
+	return r.creation(f, user, target, false)
 }
 
 func (r homeItem) present() homeState {
 	return homeState{message: "~/" + r.path + " is present; left unchanged."}
 }
 
-func (r homeItem) create(f system.Facts, user system.User, target string) (homeState, error) {
-	return r.planWrite(f, user, target, homeState{action: r.kind, content: r.seed, message: r.createMessage() + "."})
+// The previous path step ruled out a link at target. A report can establish
+// absence and parent access in one call. Apply keeps its individual checks.
+func (r homeItem) creation(f system.Facts, user system.User, target string, parent bool) (homeState, error) {
+	next := homeState{action: r.kind, content: r.seed, message: r.createMessage() + "."}
+	if system.IsReport(f) {
+		dir := filepath.Dir(target)
+		if ok, err := r.test(f, user, "-w", dir, "-a", "-x", dir, "-a", "!", "-e", target); err != nil {
+			return homeState{}, err
+		} else if ok {
+			return next, nil
+		}
+	}
+	occupied, err := r.test(f, user, "-e", target)
+	if err != nil {
+		return homeState{}, err
+	}
+	if !occupied {
+		if system.IsReport(f) {
+			return homeState{}, r.parentError()
+		}
+		return r.planWrite(f, user, target, next)
+	}
+	if parent {
+		return r.unsafeParent()
+	}
+	return r.present(), nil
 }
 
 // target is the first missing entry or the file to replace.
 func (r homeItem) planWrite(f system.Facts, user system.User, target string, next homeState) (homeState, error) {
-	if writable, err := r.test(f, user, filepath.Dir(target), "-w"); err != nil {
+	if writable, err := r.test(f, user, "-w", filepath.Dir(target)); err != nil {
 		return homeState{}, err
 	} else if !writable {
-		return homeState{}, fmt.Errorf("the parent directory for ~/%s must be writable by the developer", r.path)
+		return homeState{}, r.parentError()
 	}
 	return next, nil
+}
+
+func (r homeItem) parentError() error {
+	return fmt.Errorf("the parent directory for ~/%s must be writable and searchable by the developer", r.path)
 }
 
 func (r homeItem) unsafeParent() (homeState, error) {
@@ -223,9 +238,9 @@ func (r homeItem) unsafeParent() (homeState, error) {
 		" left unchanged because a parent is not a real directory."}, nil
 }
 
-func (r homeItem) test(f system.Facts, user system.User, target, flag string) (bool, error) {
-	result := f.DevQuery(user, "test", flag, target)
-	if result.Err != "" || result.Code != 0 && result.Code != 1 {
+func (r homeItem) test(f system.Facts, user system.User, args ...string) (bool, error) {
+	result := f.DevQuery(user, append([]string{"test"}, args...)...)
+	if result.Err != "" || result.Out != "" || result.Code != 0 && result.Code != 1 {
 		return false, r.pathError()
 	}
 	return result.Code == 0, nil

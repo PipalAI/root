@@ -4,6 +4,7 @@ A feature is documented as working only when a test or a recorded run shows it. 
 
 | What was shown | Where it ran | Date | Record |
 | --- | --- | --- | --- |
+| File-only approval and interruption, SSH allowances, live firewall policies, diagnostics and source-line accounting | Ubuntu 26.04.1 amd64 and arm64, Debian 13.8 arm64 test profile | 2026-12-21 | [Guarded apply and diagnostics](2026-12-21-guarded-apply.md) |
 | Measured CLI cost, compared a local package and symlink check, tested structured change reports and exercised SSH, firewall and tuning on a Debian profile | Ubuntu 26.04 amd64 and experimental arm64, Debian 13 arm64 test build | 2026-12-21 | [Independent checks and limits](2026-12-21-review.md) |
 | First implementation, now superseded. Each architecture passed 7/7 host, installer and CLI scenarios, 27/27 provisioning scenarios and 2/2 unsupported-release refusals. The stock-image runs included a second developer login and a reboot. | Local Ubuntu 26.04 guests, amd64 and experimental arm64, with Ubuntu 24.04 guests for refusals | 2026-12-09 | [Final totals](first-implementation.md#final-acceptance-totals-and-cleanup) |
 | Core and Workbench passed 10/10 scenarios on each architecture. These covered read-only commands, account and tool setup, SSH login, preservation, repeat apply and refusals. | Local Ubuntu 26.04 guests and a 24.04 refusal guest on each architecture. Native arm64 used OrbStack. On amd64, cases 01–08 used full QEMU VMs and 09–10 used OrbStack. | 2026-12-09 | [Guest matrix](integration.md#guest-matrix) |

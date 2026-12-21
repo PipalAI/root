@@ -1,6 +1,8 @@
 package doctor
 
 import (
+	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,20 +11,28 @@ import (
 	"github.com/PipalAI/root/internal/system"
 )
 
-func packageFindings(s system.Facts) (Finding, Finding) {
-	const server, updates = distro.SSHServerPackage, distro.UpdatesPackage
-	var serverAbsent bool
-	if s.Euid() == 0 {
-		missing, err := system.MissingPackages(s, []string{server, updates})
-		if err == nil {
-			return ssh(s, slices.Contains(missing, server)), unattended(s, !slices.Contains(missing, updates), nil)
+func (m *Measurements) packageFindings(s system.Facts) (Finding, Finding, Finding) {
+	names := []string{distro.FirewallPackage, distro.UpdatesPackage}
+	root := s.Euid() == 0
+	if root {
+		names = append(names, distro.SSHServerPackage)
+	}
+	missing, err := system.MissingPackages(s, names)
+	status := func(name string) (bool, error) {
+		if err != nil {
+			// Retry independently so one incomplete package cannot obscure the other findings.
+			return system.PackageStatus(s, name)
 		}
-		// Retry independently so one incomplete package cannot obscure the other finding.
-		present, err := system.PackageStatus(s, server)
+		return !slices.Contains(missing, name), nil
+	}
+	var serverAbsent bool
+	if root {
+		present, err := status(distro.SSHServerPackage)
 		serverAbsent = err == nil && !present
 	}
-	present, err := system.PackageStatus(s, updates)
-	return ssh(s, serverAbsent), unattended(s, present, err)
+	ufw, ufwErr := status(distro.FirewallPackage)
+	updates, updatesErr := status(distro.UpdatesPackage)
+	return ssh(s, serverAbsent), m.firewall(s, ufw, ufwErr), unattended(s, updates, updatesErr)
 }
 
 func packageAudit(s system.Facts) Finding {
@@ -35,6 +45,47 @@ func packageAudit(s system.Facts) Finding {
 		return Finding{title, fail, "Package database needs attention. Inspect dpkg --audit before using apt."}
 	}
 	return Finding{title, pass, "dpkg --audit reports no problems."}
+}
+
+const aptVersion = `[0-9][a-zA-Z0-9.+:~-]*`
+
+var aptRow = regexp.MustCompile(`^([a-z0-9][a-z0-9.+-]*)/([a-zA-Z0-9.+_~:/,-]+) ` +
+	aptVersion + ` ([a-z0-9-]+) \[(installed(?:,automatic)?|upgradable from: ` + aptVersion + `)\]\n$`)
+
+func (metrics *Measurements) pendingUpdates(s system.Facts) Finding {
+	const title = "Pending updates"
+	unavailable := Finding{title, unknown, "Cannot count pending packages. Check the local APT lists."}
+	r := s.Query(system.AptPending()...)
+	if r.Code != 0 || r.Err != "" {
+		return unavailable
+	}
+	seen := make(map[[2]string]bool)
+	count, indexed := 0, false
+	for line := range strings.Lines(r.Out) {
+		m := aptRow.FindStringSubmatch(line)
+		if m == nil || m[2] == "now" {
+			return unavailable
+		}
+		key := [2]string{m[1], m[3]}
+		if seen[key] {
+			return unavailable
+		}
+		seen[key] = true
+		indexed = indexed || m[1] == "apt"
+		if strings.HasPrefix(m[4], "upgradable from: ") {
+			count++
+		} else if m[1] != "apt" {
+			return unavailable
+		}
+	}
+	if !indexed {
+		return unavailable
+	}
+	metrics.PendingUpdates = &count
+	if count == 0 {
+		return Finding{title, pass, "No pending package updates in local APT lists."}
+	}
+	return Finding{title, warn, fmt.Sprintf("%d pending in local APT lists (all origins). Review apt list --upgradable.", count)}
 }
 
 const updatesTitle = "Security updates"

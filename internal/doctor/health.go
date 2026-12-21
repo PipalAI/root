@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -63,6 +64,59 @@ func memory(s system.Facts) Finding {
 		return Finding{title, pass, message}
 	}
 	return Finding{title, unknown, unavailable}
+}
+
+// Linux reports stall percentages over 10, 60 and 300 seconds, then cumulative microseconds.
+const psiAverage = `([0-9]{1,3}\.[0-9]{2})`
+const psiRow = ` avg10=` + psiAverage + ` avg60=` + psiAverage + ` avg300=` + psiAverage + ` total=([0-9]+)\n`
+
+var memoryPSI = regexp.MustCompile(`^some` + psiRow + `full` + psiRow + `$`)
+
+func (metrics *Measurements) memoryPressure(s system.Facts) Finding {
+	const title = "Memory pressure"
+	unavailable := Finding{title, unknown, "Cannot measure memory stalls. Check /proc/pressure/memory."}
+	data, err := s.ReadFile("/proc/pressure/memory")
+	m := memoryPSI.FindStringSubmatch(string(data))
+	if err != nil || m == nil {
+		return unavailable
+	}
+	someTotal, errSome := strconv.ParseUint(m[4], 10, 64)
+	fullTotal, errFull := strconv.ParseUint(m[8], 10, 64)
+	if errSome != nil || errFull != nil || fullTotal > someTotal {
+		return unavailable
+	}
+	var some, full [3]float64
+	for i := range some {
+		some[i], _ = strconv.ParseFloat(m[i+1], 64)
+		full[i], _ = strconv.ParseFloat(m[i+5], 64)
+		if some[i] > 100 || full[i] > some[i] {
+			return unavailable
+		}
+	}
+	metrics.MemorySomeAvg60, metrics.MemoryFullAvg60 = &some[1], &full[1]
+	message := fmt.Sprintf("60s stall averages %.2f%% some, %.2f%% full.", some[1], full[1])
+	if some[1] >= 10 || full[1] >= 1 {
+		return Finding{title, warn, message + " Review memory use and concurrent builds."}
+	}
+	return Finding{title, pass, message}
+}
+
+func (m *Measurements) failedUnits(s system.Facts, pidOne string) Finding {
+	const title = "Failed units"
+	if pidOne != "systemd" {
+		return Finding{title, unknown, "Cannot confirm systemd is PID 1."}
+	}
+	r := s.Query(system.FailedUnits()...)
+	value, complete := strings.CutSuffix(r.Out, "\n")
+	n, err := strconv.ParseUint(value, 10, 32)
+	if r.Code != 0 || r.Err != "" || !complete || err != nil {
+		return Finding{title, unknown, "Cannot count failed units. Inspect systemctl --failed."}
+	}
+	m.FailedUnits = &n
+	if n != 0 {
+		return Finding{title, warn, fmt.Sprintf("%d failed. Inspect systemctl --failed.", n)}
+	}
+	return Finding{title, pass, "No failed systemd units."}
 }
 
 func reboot(s system.Facts) Finding {

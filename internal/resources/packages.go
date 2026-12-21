@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,22 @@ type Packages struct {
 
 // ID returns the stock package resource ID.
 func (Packages) ID() string { return "core/apt-packages:tools" }
+
+// ReportPackages combines explicit package lists. Never look through a guard.
+func ReportPackages(f system.Facts, components []Component) system.Facts {
+	var groups [][]string
+	for _, c := range components {
+		for _, r := range c.Resources {
+			for id, ok := r.(identified); ok; id, ok = r.(identified) {
+				r = id.Resource
+			}
+			if p, ok := r.(Packages); ok && !slices.ContainsFunc(p.Names, func(n string) bool { return strings.Contains(n, ":") }) {
+				groups = append(groups, p.Names)
+			}
+		}
+	}
+	return system.WithReportPackages(f, groups)
+}
 
 // Inspect reports missing packages and stops on an ambiguous dpkg state.
 func (p Packages) Inspect(s system.Facts) (bool, string, error) {

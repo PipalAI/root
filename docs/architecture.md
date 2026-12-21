@@ -78,7 +78,8 @@ The packages below make up the stock binary, its test support and the release bu
 | `internal/engine` | Plan, status, apply and run | `plan.go` reports inspection results. `apply.go` applies confirmed work. `run.go` executes named operations. Both mutations use `acquireLock` and `openLog` |
 | `internal/components` | Built-in registry and workbench resources | `registry.go` orders the components. `core.go`, `baseline.go`, `docker.go` and `workbench.go` compose them. `pins.go` holds `workbenchTools`, `pinned_tool.go` inspects launchers, `home.go` manages home items and the embedded `lazyvim/` seed, and `bashrc.go` handles the PATH edit |
 | `internal/resources` | Resource interfaces, inspection and publication | `resource.go` defines `Resource`, `Component`, `Inspection`, `Describe`, `WithID`, `Unless` and `Vectors`. `rootfile.go` publishes files. `script.go` binds scripts, checks their health and reads their last attempts. `packages.go` implements `Packages`. `account.go`, `keys.go` and `symlink.go` handle accounts, initial keys and links |
-| `internal/doctor` | Read-only health report | `doctor.go` assembles the findings from `access.go`, `health.go` and the package checks in `apt.go` |
+| `internal/doctor` | Read-only health report | `doctor.go` combines access, health, package and firewall findings with machine-readable measurements |
+| `internal/ufw` | UFW configuration | `config.go` shares trusted settings between doctor and baseline. Only activation needs the saved-rule and template checks |
 | `internal/config` | Strict TOML schema 1 | `config.go`: `Config`, `Parse`, `Starter`, `DeveloperName`; `schema.go`: `Validate`, `Problems` |
 | `internal/trust` | Ownership and mode checks on a resolved path | `trust.go`: `Check`, `Running` |
 | `internal/platform` | Platform policy | `platform.go` reads identifiers, checks the supported release and architectures and requires systemd before changes |
@@ -102,16 +103,17 @@ Internal imports from `go list -f '{{.ImportPath}}: {{join .Imports " "}}' ./...
 cmd/pipal-root ─► root ─► cli, components, config, distro, paths, resources, system
 cli        ─► apperr components config distro doctor engine output paths platform resources
               system trust version
-doctor     ─► apperr config distro paths platform resources system trust
+doctor     ─► apperr config distro paths platform resources system trust ufw
 engine     ─► apperr output paths resources system
-components ─► config distro paths resources system
+components ─► config distro paths resources system ufw
+ufw        ─► distro system
 resources  ─► config output paths system
 platform   ─► apperr distro paths system
 trust      ─► system
 output     ─► system
 config     ─► version, github.com/BurntSushi/toml
 system     ─► distro, paths (Linux only)
-systemtest ─► paths system        testsupport ─► root cli systemtest
+systemtest ─► distro paths system   testsupport ─► root cli components paths systemtest
 paths      ─► distro
 packaging  ─► version             apperr, distro, version ─► standard library only
 ```
@@ -171,7 +173,7 @@ The read-only wrapper rejects unlisted `Query` and `DevQuery` vectors with code 
 
 | Registry | Function | Admits |
 | --- | --- | --- |
-| Queries | `allowedQuery` | `dpkg --print-architecture`, `dpkg --audit`, `apt-config dump`, `systemctl is-system-running`, `sshd -T -C user=root`, `dpkg-query -W -f PackageFormat NAME...`, `sudo -n -l -U NAME` |
+| Queries | `allowedQuery` | `dpkg --print-architecture`, `dpkg --audit`, `apt-config dump`, the fixed `AptPending`, `FailedUnits` and `FilterChains` vectors, `/usr/sbin/iptables-nft-save` and `/usr/sbin/ip6tables-nft-save` without arguments, `systemctl is-system-running`, `sshd -T -C user=root`, `dpkg-query -W -f PackageFormat NAME...`, `sudo -n -l -U NAME` |
 | Executes | `allowedExecute` | the one `useradd` vector; `apt-get --error-on=any update`; `apt-get install -o DPkg::Lock::Timeout=300 --assume-yes --no-install-recommends --no-remove -- PKG...` |
 | Developer reads | `AllowsDeveloperQuery` | `test -e/-L/-f/-d/-r/-w/-x/-s/-O PATH`, fixed parent and access expressions, `stat --printf=. PATH` and `cat -- PATH` inside the home |
 | Developer writes | `AllowsDeveloperWrite` | `mkdir -p --`, `dd of=PATH conv=excl status=none` (only `dd` takes stdin), `chmod 0600/0644/0700/0755 --`, `mkdir -m 0700 --` to reserve `~/.ssh` or a private PATH stage, and `rmdir --` and `mv -T --` for the PATH edit |
@@ -191,7 +193,7 @@ Outside `internal/system`, `TestOnlySystemAccessesHost` parses the module-root G
 
 ## Facts
 
-Within one `plan` or `status`, `ReportFacts` reuses identical dpkg architecture and package queries. It can reuse a negative home symlink check for the same account when the parent chain stays trusted and searchable. The cache excludes entries inside the developer's home. Identity checks, guards and probes still run. Apply uses live queries throughout. Interactive refresh starts a fresh report.
+Within one `plan` or `status`, `ReportFacts` reuses identical dpkg architecture and package queries. For the selected components, Root also combines unguarded, unqualified package lists into a single query and reuses the validated results by name. If the combined response fails validation, each resource makes its normal request. A guard always runs before its resource is inspected. Root can reuse a negative home symlink check for the same account when the parent chain stays trusted and searchable. The cache excludes entries inside the developer's home. Identity checks, guards and probes still run. Apply uses live queries throughout. Interactive refresh starts a fresh report.
 
 `MissingPackages` queries each distinct name once in a single batch per resource. It restores declaration order, including repetitions. If any name has an architecture qualifier it uses individual queries because dpkg can omit the architecture in its output. Each requested name needs one unambiguous result. On exit 1, only an explicit missing-package diagnostic accounts for an absent row.
 
@@ -199,12 +201,12 @@ Within one `plan` or `status`, `ReportFacts` reuses identical dpkg architecture 
 | --- | --- | --- |
 | Platform | `/etc/os-release`, `dpkg --print-architecture`, `/proc/1/comm` | `cli`, `doctor`, `pinnedTool`, `InstallTool` |
 | Accounts | `getent -- passwd` | `Account`, `homeItem`, `init`, `doctor`, `DevQuery` identity check |
-| Packages | `dpkg-query` via `MissingPackages` and `PackageStatus` | `Packages`, doctor SSH and update findings |
+| Packages | `dpkg-query` via `MissingPackages` and `PackageStatus` | `Packages`, one shared doctor query for UFW, SSH and automatic updates, with individual fallback on errors |
 | Root SSH policy | `sshd -T -C user=root` via `RootSSHSettings`, root only | `Account` key seeding, doctor |
 | Root keys | `/root/.ssh/authorized_keys` and `authorized_keys2` | `rootKeys` |
 | Developer home | `DevQuery` `test` and `cat` | `Account`, `homeItem`, doctor |
 | Trust | `Resolve`, `Lstat` chain, `Executable` | `trust`, `TrustedDirectory` |
-| Host health | `DiskStats`, `/proc/meminfo`, `dpkg --audit`, `apt-config dump`, `systemctl is-system-running`, `sudo -n -l -U`, `/run/reboot-required` | `doctor`. The swap resource also reads free space on `/` |
+| Host health | `DiskStats`, `/proc/meminfo`, memory PSI, the failed unit count, UFW settings and INPUT policies, opt-in local APT candidates, `dpkg --audit`, `apt-config dump`, `systemctl is-system-running`, `sudo -n -l -U`, `/run/reboot-required` | `doctor`. The swap resource also reads free space on `/` |
 | Environment | `TERM`, `NO_COLOR`, `SUDO_USER`, terminal state, clock | `output`, `init`, `confirm`, log name |
 
 ## Resources
@@ -232,7 +234,7 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 | Type | File | ID | `Inspect` reads | `Apply` does | Refuses or asks for a manual step |
 | --- | --- | --- | --- | --- | --- |
 | `Account` | `internal/resources/account.go` | `account/user-account:<dev>` | `getent`; `/home` trust; proposed home; developer `test -s` on the key file; `rootKeys` | `useradd`, reread the account, then `CreateAuthorizedKeys` if keys qualify | Error: UID below 1000, lookup failure, absent without `create_developer`, occupied home. Manual: missing, empty or unreadable key file; ineligible root keys |
-| `Packages` | `internal/resources/packages.go` | `core/apt-packages:tools` | One `dpkg-query` for the core list | `apt-get update`, recheck, install only the still-missing names | Error: incomplete dpkg state. An apt failure stops apply with up to four redacted diagnostic lines |
+| `Packages` | `internal/resources/packages.go` | `core/apt-packages:tools` | One `dpkg-query` for the core list, shared with eligible lists in reports | `apt-get update`, recheck, install only the still-missing names | Error: incomplete dpkg state. An apt failure stops apply with up to four redacted diagnostic lines |
 | `Packages` under `Unless` | `internal/resources/packages.go` | `baseline/apt-packages:tailscale`, `docker/apt-packages` | The vendor's source guard, then `dpkg-query` for its list | Refresh apt lists and install still-missing packages | `RootFile.SkipIfOccupied` gives the whole vendor group a reason to skip a conflicting source. [Vendor source rules](baseline.md#shared-rules) |
 | `Symlink` | `internal/resources/symlink.go` | `core/symlink:/usr/local/bin/fd` | Trusted parent, `Lstat`, `Readlink` | Check that `/usr/bin/fdfind` exists, `SymlinkAtomic` | Any other entry is present and left alone |
 | `RootFile` | `internal/resources/rootfile.go` | `root-file:<path>` | Trusted existing parent, `Lstat`, eligible content | Exclusive creation, root:root `0644` by default | An occupied destination stays in place. Used by built-ins and extensions |
@@ -281,7 +283,7 @@ Plain text, JSON and the interactive status browser share `engine.InspectRows`. 
 1. Check `/var/lib/pipal-root/logs` and its parents with `TrustedDirectory`, allowing missing parts. Create `/var/lib/pipal-root` (0755) if absent.
 2. `AcquireLock("/var/lib/pipal-root/lock")`. A held lock returns `apperr.Locked` (exit 4) at once. There is no wait.
 3. Inspect each resource on read-only facts. `resources.Describe` follows `WithID`, `Unless` and `WaitFor` wrappers. Each pending inspection keeps the planned action for each file and the direct package names alongside the description. A bound script's body and companion check share one row and have independent file actions. An inspection error stops apply.
-4. Pass the pending rows to the confirmation callback, even for an empty plan. For `apply --yes --expect-plan ID`, compare the [reviewed plan](cli.md#apply) using the same inspection. Linux streams the running image through SHA-256 without loading it into memory. Interactive confirmation only prompts for pending work. Revalidate the claim, executable trust and parsed configuration. A mismatch, decline or failure stops here.
+4. Pass the pending rows to the confirmation callback, even for an empty plan. For `apply --yes --expect-plan ID`, compare the [reviewed plan](cli.md#apply) using the same inspection. Linux streams the running image through SHA-256 without loading it into memory. For `--files-only`, reject the whole plan unless every pending resource is an eligible owned file or bound script. No setup action is bound in that mode. Interactive confirmation only prompts for pending work. Revalidate the claim, executable trust and parsed configuration. A mismatch, decline or failure stops here.
 5. Create the logs directory (0755) and `NewLog` at `logs/apply-<UTC yyyymmddThhmmssZ>-<RunID>.log`. Print its path. A converged run still opens a log.
 6. Attach the log with `WithCommandLog` and `WithQueryContext`.
 7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. A blocked `WaitFor` item prints `waiting` even in compact mode. Stop if a file action changes or the direct package request grows. Print `Applying ID` and check for cancellation before calling `Apply`. `ApplyPlanned` passes the review through the resource context to the file writer and package installer. The installer repeats its check after refreshing apt lists. A custom wrapper that exposes only the package description must preserve the exact request. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
@@ -309,7 +311,7 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 | `version` | Print the release, configuration schema and compiled extras. JSON adds the target platform and available status selectors |
 | `init --print` | Generate the starter using read-only facts. Print the exact bytes or exit 2 if the output filter would alter them |
 | `init` | `RequireMutation`; existing config: report and stop; require root; `starter` picks `--developer`, `SUDO_USER`, the caller, or the only login account with UID 1000–59999, else `dev`; `create_developer` is true only when the account is absent; `TrustedDirectory` on `/etc/pipal-root`; `MkdirAll` 0755; `WriteFileAtomic` 0644 without replace |
-| `doctor` | `doctor.Run` on read-only facts; 11 findings; list extras |
+| `doctor` | `doctor.Run` on read-only facts. Fourteen standard findings, one more with `--updates`, plus any extra component names |
 | `plan`, `status` | `loadConfig` on read-only facts, compose with extras, install invocation policy, then `engine.InspectRows` directly for JSON or through `engine.Inspect` for text. Status also reports health and attempts. With an exact component name or script ID, validate the full catalog and keep its query policy for guards, then inspect only the selection |
 | `apply` | `loadConfig` with trust checks; compose; `SetCommands`; `engine.Apply` with `confirm`; next steps |
 | `upgrade TOOL` | `WorkbenchTool` selects an enabled stock tool. Only `--latest` requests release metadata. `WorkbenchUpgrade` builds a one-tool plan. Preview uses `engine.Inspect`. With `--yes`, `engine.Apply` revalidates the configuration under the lock and applies only that tool |
@@ -317,7 +319,7 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 | `operations [COMPONENT/NAME]` | List or select operations from the validated zero-configuration catalog. No host queries or script calls |
 | `run COMPONENT/NAME` | Resolve the compiled operation, load trusted configuration, bind its action, then call `engine.Run`. It takes the shared lock, checks the prior attempt, revalidates the configuration and opens the run log before dispatch |
 
-`confirm` returns at once with `--yes`. Otherwise stdin and stdout must both be terminals; it prints `Apply these changes? [y/N]` and accepts `y` or `yes`. Confirmation reads only through the answer's newline. A setup action inherits the remaining input. A cancelled context ends the wait.
+`--yes` bypasses `confirm`. Otherwise stdin and stdout must both be terminals. The prompt is `Apply files only? [y/N]` in restricted mode and `Apply these changes? [y/N]` in ordinary mode. Both accept `y` or `yes`. Confirmation reads only through the answer's newline. A setup action inherits the remaining input. A cancelled context ends the wait.
 
 For [JSON reports](cli.md#json-reports), the CLI selects public report fields and filters dynamic text before encoding. It never serializes complete declarations, file contents, probe streams or raw errors. `complete` records whether inspection finished, independently of individual findings and operation results. Diagnostic text stays on stderr. A complete status report includes counts over the selected rows. The interactive browser reuses those rows and counts for navigation. Refresh rechecks the machine claim and reloads the original selection. Opening an operation only shows its guide.
 

@@ -27,7 +27,7 @@ func (f *Fake) DevQuery(u system.User, a ...string) system.Result {
 	// The admitted expressions are conjunctions with at most one final negated test.
 	for len(a) > 3 {
 		if a[1] == "!" {
-			r := f.devQuery(u, "-L", a[3])
+			r := f.devQuery(u, a[2], a[3])
 			if r.Code >= 0 {
 				r.Code = 1 - r.Code
 			}

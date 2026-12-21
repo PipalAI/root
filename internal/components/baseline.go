@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/PipalAI/root/internal/distro"
 	"github.com/PipalAI/root/internal/resources"
 	"github.com/PipalAI/root/internal/system"
+	"github.com/PipalAI/root/internal/ufw"
 )
 
 var tailscaleAptSource = resources.RootFile{
@@ -28,8 +31,8 @@ func baseline(cfg config.Config) resources.Component {
 		c.Query = func(a []string) bool { return slices.Equal(a, sshProjection) }
 	}
 	if cfg.Firewall {
-		ufw := resources.WithID(resources.Packages{Names: []string{distro.FirewallPackage}}, "baseline/apt-packages:ufw")
-		c.Resources = append(c.Resources, ufw, &baselineFirewall{})
+		packages := resources.Packages{Names: []string{distro.FirewallPackage}, BeforeInstall: ufw.CheckAbsent}
+		c.Resources = append(c.Resources, resources.WithID(packages, "baseline/apt-packages:ufw"), &baselineFirewall{})
 	}
 	if cfg.Tuning {
 		c.Resources = append(c.Resources, baselineSwap{}, resources.WithID(sysctlFile, "baseline/sysctl"))
@@ -160,25 +163,54 @@ func decimalPort(s string) string {
 	return ""
 }
 
-func sshPorts(f system.Facts) []string {
-	var ports []string
-	add := func(s string) {
-		if port := decimalPort(s); port != "" && !slices.Contains(ports, port) {
-			ports = append(ports, port)
-		}
+func sshPorts(f system.Facts) ([]string, string) {
+	const check = "Cannot verify SSH ports. Review sshd -T -C user=root."
+	r := f.Query("sshd", "-T", "-C", "user=root")
+	if r.Code != 0 {
+		return nil, check
 	}
-	if r := f.Query("sshd", "-T", "-C", "user=root"); r.Code == 0 {
-		for line := range strings.SplitSeq(r.Out, "\n") {
-			if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "port" {
-				add(fields[1])
+	ports, listeners := map[string]bool{}, map[string]bool{}
+	for line := range strings.SplitSeq(r.Out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != "port" && fields[0] != "listenaddress" {
+			continue
+		}
+		if len(fields) != 2 {
+			return nil, check
+		}
+		if fields[0] == "port" {
+			ports[decimalPort(fields[1])] = true
+			continue
+		}
+		addr, err := netip.ParseAddrPort(fields[1])
+		if err != nil {
+			return nil, check
+		}
+		listeners[strconv.Itoa(int(addr.Port()))] = true
+	}
+	if len(ports) == 0 || ports[""] {
+		return nil, check
+	}
+	if len(listeners) != 0 && !maps.Equal(ports, listeners) {
+		return nil, "SSH ports and ListenAddress differ. Review the SSH listeners."
+	}
+	review := slices.Sorted(maps.Keys(ports))
+	if conn, set := f.Getenv("SSH_CONNECTION"); set {
+		const invalid = "Check the SSH_CONNECTION addresses and ports."
+		fields := strings.Fields(conn)
+		if len(fields) != 4 || decimalPort(fields[1]) == "" || decimalPort(fields[3]) == "" {
+			return nil, invalid
+		}
+		for _, address := range []string{fields[0], fields[2]} {
+			if _, err := netip.ParseAddr(address); err != nil {
+				return nil, invalid
 			}
 		}
+		if port := decimalPort(fields[3]); !ports[port] {
+			review = append(review, port)
+		}
 	}
-	conn, _ := f.Getenv("SSH_CONNECTION")
-	if fields := strings.Fields(conn); len(fields) >= 4 {
-		add(fields[3])
-	}
-	return ports
+	return review, ""
 }
 
 func hasLine(text, line string) bool { return strings.Contains("\n"+text+"\n", "\n"+line+"\n") }
@@ -188,45 +220,95 @@ type baselineFirewall struct{ ports []string }
 // ID identifies the UFW baseline.
 func (baselineFirewall) ID() string { return "baseline/firewall" }
 
-// Inspect plans the allow rules before enabling a firewall with an eligible policy.
+// Inspect may plan a fresh install. Activation always needs readable installed defaults.
 func (r *baselineFirewall) Inspect(f system.Facts) (bool, string, error) {
-	state, stateErr := f.ReadFile("/etc/ufw/ufw.conf")
-	policy, policyErr := f.ReadFile("/etc/default/ufw")
-	switch {
-	case stateErr != nil && !errors.Is(stateErr, fs.ErrNotExist),
-		policyErr != nil && !errors.Is(policyErr, fs.ErrNotExist):
-		return false, "Cannot read UFW configuration.", errors.Join(stateErr, policyErr)
-	case stateErr == nil && hasLine(string(state), "ENABLED=yes"):
-		return false, "UFW is already enabled, rules left unchanged.", nil
-	case policyErr == nil && !hasLine(string(policy), `DEFAULT_INPUT_POLICY="DROP"`):
-		return false, "UFW incoming policy is not DROP. Firewall left unchanged.", nil
-	}
-	ports := sshPorts(f)
-	if r.ports == nil {
-		r.ports = ports
-	} else if !slices.Equal(r.ports, ports) {
-		return false, "", errors.New("SSH ports changed. Run plan again")
-	}
-	if len(ports) > 0 {
-		return true, "Allow SSH on TCP ports " + strings.Join(ports, ", ") +
-			", then enable UFW with incoming connections denied.", nil
-	}
-	return false, "No SSH port found. Firewall left unchanged.", nil
+	row, err := r.InspectDetails(f)
+	return row.Pending, row.Message, err
 }
 
-// Apply allows only the reviewed SSH ports before enabling UFW.
-func (r *baselineFirewall) Apply(ctx context.Context, s system.System) error {
-	if pending, _, err := r.Inspect(s); err != nil || !pending {
-		return err
+// InspectDetails makes blocked prerequisites visible even in a compact report.
+func (r *baselineFirewall) InspectDetails(f system.Facts) (resources.Inspection, error) {
+	return r.inspect(f, -1)
+}
+
+// During activation, applied counts the allow commands that must already be saved.
+func (r *baselineFirewall) inspect(f system.Facts, applied int) (resources.Inspection, error) {
+	installed, err := system.PackageStatus(f, distro.FirewallPackage)
+	if err != nil {
+		return resources.Inspection{Message: "Cannot determine UFW package state."}, err
 	}
-	for _, port := range r.ports {
-		rule := port + "/tcp"
+	if !installed {
+		if err := ufw.CheckAbsent(f); err != nil {
+			return resources.Inspection{Message: "Firewall left unchanged."}, err
+		}
+		if applied >= 0 {
+			return resources.Inspection{}, errors.New("UFW is still absent. Check the installation and run plan again")
+		}
+	} else {
+		cfg, err := ufw.Inspect(f)
+		switch {
+		case err != nil:
+			return r.blocked(err.Error())
+		case cfg.Warning != "":
+			return r.blocked(cfg.Warning)
+		case cfg.Enabled:
+			return resources.Inspection{FirewallConfigured: true, Message: "UFW is configured as enabled. Rules left unchanged. Verify live filtering separately."}, nil
+		}
+	}
+	ports, reason := sshPorts(f)
+	if reason != "" {
+		return r.blocked(reason)
+	}
+	if r.ports != nil && !slices.Equal(r.ports, ports) {
+		return resources.Inspection{}, errors.New("SSH ports changed. Run plan again")
+	}
+	if installed {
+		if reason := ufw.RuleConflict(f, ports, max(applied, 0)); reason != "" {
+			return r.blocked(reason)
+		}
+	}
+	r.ports = ports
+	return resources.Inspection{Pending: true, Message: "Allow SSH on TCP ports " + strings.Join(ports, ", ") +
+		", then enable UFW with incoming traffic denied by default. Existing rules still apply. " +
+		"Keep this session open and test a new SSH login."}, nil
+}
+
+// A lost prerequisite after review must not look like a completed change.
+func (r *baselineFirewall) blocked(reason string) (resources.Inspection, error) {
+	if r.ports != nil {
+		return resources.Inspection{}, errors.New(reason + " Check UFW and SSH access, then run plan again")
+	}
+	return resources.Inspection{Waiting: true, Message: reason + " Firewall left unchanged."}, nil
+}
+
+// Apply rechecks the reviewed ports before each rule and again before activation.
+func (r *baselineFirewall) Apply(ctx context.Context, s system.System) error {
+	if len(r.ports) == 0 {
+		return errors.New("no reviewed SSH ports. Run plan first")
+	}
+	for i := 0; ; i++ {
+		row, err := r.inspect(s, i)
+		if err != nil || !row.Pending {
+			if err == nil && i > 0 {
+				return errors.New("UFW was enabled during rule changes. Verify SSH access and live rules before closing this session")
+			}
+			return err
+		}
+		if i == len(r.ports) {
+			if err := resources.Command(ctx, s, time.Minute, "ufw --force enable", ufwEnable); err != nil {
+				return err
+			}
+			if cfg, err := ufw.Inspect(s); err != nil || !cfg.Enabled || cfg.Warning != "" {
+				return errors.New("cannot confirm UFW activation. Keep this session open and check UFW and SSH access")
+			}
+			return nil
+		}
+		rule := r.ports[i] + "/tcp"
 		argv := []string{distro.UFW, "allow", rule}
 		if err := resources.Command(ctx, s, time.Minute, "ufw allow "+rule, argv); err != nil {
 			return err
 		}
 	}
-	return resources.Command(ctx, s, time.Minute, "ufw --force enable", ufwEnable)
 }
 
 var makeSwap = []string{"/usr/sbin/mkswap", "--file", "--size", "4G", "/swapfile"}

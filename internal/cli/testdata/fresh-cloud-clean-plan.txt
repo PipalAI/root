@@ -19,7 +19,7 @@ workbench
 baseline
   present  baseline/ssh  /etc/ssh/sshd_config.d/10-pipal-root.conf is present.
   present  baseline/apt-packages:ufw  All requested packages are installed.
-  present  baseline/firewall  UFW is already enabled, rules left unchanged.
+  present  baseline/firewall  UFW is configured as enabled. Rules left unchanged. Verify live filtering separately.
   present  baseline/swap  Swap is already active.
   present  baseline/sysctl  /etc/sysctl.d/60-pipal-root.conf is present.
 docker

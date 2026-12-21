@@ -157,12 +157,13 @@ func dispatch(
 }
 
 func runDoctor(ctx context.Context, s system.Facts, o options, w output.Writer, report *jsonReport) (int, error) {
-	d, err := doctor.Run(ctx, s, o.config, o.experimental)
+	d, err := doctor.Run(ctx, s, o.config, o.experimental, o.updates)
 	if err != nil {
 		return 0, err
 	}
 	if report != nil {
 		report.Findings = d.Findings
+		report.Measurements = d.Measurements
 		for i, f := range report.Findings {
 			report.Findings[i].Message = output.Redact(f.Message)
 		}

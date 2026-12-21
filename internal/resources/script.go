@@ -349,6 +349,7 @@ func (s Script) evaluate(
 	if s.scriptBinding == nil {
 		return Inspection{}, fs.ErrInvalid
 	}
+	filesOnly := ctx != nil && s.command == "apply" && s.action == nil
 	if ctx == nil {
 		ctx = s.ctx
 	}
@@ -383,6 +384,9 @@ func (s Script) evaluate(
 		}
 		result.Check = health
 		result.Message += "  check=" + health
+		if filesOnly && setup && files.checkReady && health != "healthy" {
+			return result, errors.New("--files-only blocked a failed or unavailable setup check. Files already written remain. Review plan and status")
+		}
 		if publish != nil && health == "unavailable" {
 			return result, errors.New("setup check unavailable")
 		}
@@ -394,8 +398,10 @@ func (s Script) evaluate(
 			pending = errors.Is(err, fs.ErrNotExist)
 		}
 	}
+	// Keep the review text identical across modes. The plan ID covers this message.
+	const setupHint = "  standard apply may run setup if the check is unmet"
 	if pending && !status && setup {
-		result.Message += "  run setup if the check is unmet"
+		result.Message += setupHint
 	}
 	result.Pending = pending && !files.blocked
 	result.files = files.pending
@@ -405,7 +411,7 @@ func (s Script) evaluate(
 	if !status && len(files.pending) == len(s.files) && result.CreateOnly {
 		result.Brief = fmt.Sprintf("Install %s (%s)  %s", s.Kind, s.As, s.Summary)
 		if setup {
-			result.Brief += "  run setup if the check is unmet"
+			result.Brief += setupHint
 		}
 	}
 	s.applyPending = result.Pending

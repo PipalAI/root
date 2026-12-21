@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/PipalAI/root/internal/apperr"
 	"github.com/PipalAI/root/internal/components"
@@ -86,13 +87,26 @@ func runConfiguredCommand(
 					return errors.New("plan changed. Review plan --json again before applying")
 				}
 			}
-			if err := confirm(ctx, facts, streams.In, streams.Out, w, o.yes || len(pending) == 0); err != nil {
-				return err
+			if o.filesOnly && len(pending) > 0 {
+				if err := checkFilesOnly(pending); err != nil {
+					return err
+				}
+				if err := w.Text("File-only apply blocks setup. Changes can take effect immediately. Files already written remain if a check fails."); err != nil {
+					return err
+				}
+			}
+			if !o.yes && len(pending) != 0 {
+				if err := confirm(ctx, facts, streams.In, streams.Out, w, o.filesOnly); err != nil {
+					return err
+				}
 			}
 			return revalidate()
 		}
 		if err := engine.Apply(ctx, s, selected.components, w, authorize); err != nil {
 			return 0, err
+		}
+		if o.filesOnly {
+			return 0, w.Text("File-only apply complete. Verify with plan and status.")
 		}
 		verifyLogin := cfg.CreateDeveloper || cfg.SSH || cfg.Firewall
 		if !o.compact {
@@ -103,6 +117,12 @@ func runConfiguredCommand(
 		}
 		return 0, nil
 	default: // plan, status
+		if ctx.Err() == nil {
+			facts = resources.ReportPackages(facts, selected.inspection)
+		}
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		var pending []engine.PendingRow
 		if report != nil {
 			count := 0
@@ -116,6 +136,7 @@ func runConfiguredCommand(
 				if ctx.Err() != nil {
 					report.PlanID, err = "", ctx.Err()
 				}
+				report.FilesOnlyEligible = err == nil && checkFilesOnly(pending) == nil
 			}
 		} else {
 			pending, err = engine.Inspect(ctx, facts, selected.inspection, w)
@@ -125,6 +146,15 @@ func runConfiguredCommand(
 		}
 		return 0, err
 	}
+}
+
+func checkFilesOnly(pending []engine.PendingRow) error {
+	for _, row := range pending {
+		if !row.FilesOnly(row.Resource) {
+			return fmt.Errorf("--files-only refused %s. Review the full plan before applying", row.ID())
+		}
+	}
+	return nil
 }
 
 const sshReminder = "Test a new SSH login from a second terminal before you close this session."

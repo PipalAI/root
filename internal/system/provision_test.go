@@ -82,6 +82,35 @@ func TestPackageCommandAdmission(t *testing.T) {
 	}
 }
 
+func TestDoctorQueryAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		query func() []string
+		want  []string
+	}{
+		{FailedUnits, []string{"systemctl", "show", "--property=NFailedUnits", "--value", "--no-pager"}},
+		{FilterChains, []string{"/usr/sbin/nft", "--json", "list", "chains"}},
+		{func() []string { return []string{"/usr/sbin/iptables-nft-save"} }, []string{"/usr/sbin/iptables-nft-save"}},
+		{func() []string { return []string{"/usr/sbin/ip6tables-nft-save"} }, []string{"/usr/sbin/ip6tables-nft-save"}},
+		{AptPending, []string{"apt", "list", "-qq", "-o", "Debug::NoLocking=true",
+			"-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=",
+			"-o", "APT::Cmd::Disable-Script-Warning=true", "?or(?upgradable,?exact-name(apt))"}},
+	} {
+		if !slices.Equal(tc.query(), tc.want) || !allowedQuery(tc.want) || allowedExecute(tc.want) || packageQuery(tc.want) {
+			t.Fatalf("expected a live query only: %q", tc.want)
+		}
+		for i := range tc.want {
+			changed := tc.query()
+			changed[i] = "other"
+			if allowedQuery(changed) || allowedQuery(slices.Delete(tc.query(), i, i+1)) {
+				t.Fatalf("accepted altered or missing argument %d in %q", i, tc.want)
+			}
+		}
+		if allowedQuery(append(tc.query(), "--extra")) || !allowedQuery(tc.want) {
+			t.Fatalf("query admission changed: %q", tc.want)
+		}
+	}
+}
+
 func TestDeveloperCommandPolicy(t *testing.T) {
 	u := User{Name: "dev", UID: 1000, Home: "/home/dev"}
 	for _, a := range [][]string{

@@ -41,7 +41,7 @@ baseline
   pending  baseline/ssh  Create /etc/ssh/sshd_config.d/10-pipal-root.conf (root:root 0644). Root will log in by key only. Password logins and X11 forwarding will be turned off. Keep this session open and test a new login from a second terminal.
              Undo: rm /etc/ssh/sshd_config.d/10-pipal-root.conf && systemctl try-reload-or-restart ssh
   present  baseline/apt-packages:ufw  All requested packages are installed.
-  pending  baseline/firewall  Allow SSH on TCP ports 22, then enable UFW with incoming connections denied.
+  pending  baseline/firewall  Allow SSH on TCP ports 22, then enable UFW with incoming traffic denied by default. Existing rules still apply. Keep this session open and test a new SSH login.
   pending  baseline/swap  Create a 4 GiB /swapfile. Create /etc/systemd/system/swapfile.swap (root:root 0644), then run systemctl enable --now swapfile.swap.
   pending  baseline/sysctl  Create /etc/sysctl.d/60-pipal-root.conf (root:root 0644), then run /usr/sbin/sysctl -e -p /etc/sysctl.d/60-pipal-root.conf.
 docker

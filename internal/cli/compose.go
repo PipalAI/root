@@ -162,7 +162,7 @@ func (c composition) bindScripts(
 	for id, script := range c.scripts {
 		component, _, _ := strings.Cut(id, "/")
 		allowProbe := trusted && o.command != "run" && (o.operand == "" || id == o.operand || component == o.operand)
-		allowAction := (o.command == "apply" && script.Kind == "setup") ||
+		allowAction := (o.command == "apply" && !o.filesOnly && script.Kind == "setup") ||
 			(o.command == "run" && id == o.operand)
 		script.BindCalls(binder, developer, streams, allowAction, allowProbe)
 	}

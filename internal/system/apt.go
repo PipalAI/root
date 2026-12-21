@@ -17,6 +17,14 @@ func PackageAudit() []string      { return []string{"dpkg", "--audit"} }
 func AptConfig() []string         { return []string{"apt-config", "dump"} }
 func AptUpdate() []string         { return []string{"apt-get", "--error-on=any", "update"} }
 
+// AptPending lists upgrade candidates and apt itself, so missing indexes cannot
+// look like a clean report. Keep both caches in memory and take no locks.
+func AptPending() []string {
+	return []string{"apt", "list", "-qq", "-o", "Debug::NoLocking=true",
+		"-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=",
+		"-o", "APT::Cmd::Disable-Script-Warning=true", "?or(?upgradable,?exact-name(apt))"}
+}
+
 // PackageLookup builds the exact status query used by the host and fake.
 func PackageLookup(names ...string) []string {
 	return append([]string{"dpkg-query", "-W", "-f", PackageFormat}, names...)
@@ -55,9 +63,35 @@ func Architecture(s Facts) (string, bool) {
 	return strings.TrimRight(r.Out, "\n"), r.Code == 0
 }
 
+// WithReportPackages shares one validated lookup across unguarded declarations.
+// Keep speculative failures out of the cache so each resource can report its own error.
+func WithReportPackages(s Facts, groups [][]string) Facts {
+	ro, _ := s.(readOnly)
+	if ro.observations == nil || len(groups) < 2 {
+		return s
+	}
+	names := slices.Concat(groups...)
+	missing, err := MissingPackages(NewReadOnly(ro.Facts), names)
+	if err != nil {
+		return s
+	}
+	ro.packages = make(map[string]bool, len(names))
+	for _, name := range names {
+		ro.packages[name] = true
+	}
+	for _, name := range missing {
+		ro.packages[name] = false
+	}
+	return ro
+}
+
 // PackageStatus reports whether pkg is installed.
 // It returns an error for an ambiguous response or an incomplete package state.
 func PackageStatus(s Facts, pkg string) (bool, error) {
+	ro, _ := s.(readOnly)
+	if present, known := ro.packages[pkg]; known {
+		return present, nil
+	}
 	r := s.Query(PackageLookup(pkg)...)
 	diagnostic := strings.TrimPrefix(strings.TrimSpace(r.Err), "dpkg-query: ")
 	if r.Code == 1 && r.Out == "" && diagnostic == "no packages found matching "+pkg {
@@ -93,22 +127,30 @@ func MissingPackages(s Facts, names []string) ([]string, error) {
 	return missing, nil
 }
 
-// A nil map selects individual lookups. dpkg omits architecture qualifiers
-// from the Package field. Query each unqualified name once per request.
+// A nil map selects PackageStatus for single names, fully cached groups or
+// architecture qualifiers (dpkg omits those from the Package field).
 func packageRows(s Facts, names []string) (map[string]string, error) {
 	if len(names) < 2 {
 		return nil, nil
 	}
+	ro, _ := s.(readOnly)
+	covered := ro.packages != nil
 	rows := make(map[string]string, len(names))
 	argv := slices.Grow(PackageLookup(), len(names))
 	for _, name := range names {
 		if strings.Contains(name, ":") {
 			return nil, nil
 		}
+		if _, known := ro.packages[name]; !known {
+			covered = false
+		}
 		if _, duplicate := rows[name]; !duplicate {
 			argv = append(argv, name)
 			rows[name] = "" // A missing row must fail validation unless dpkg reports it absent.
 		}
+	}
+	if covered {
+		return nil, nil
 	}
 	r := s.Query(argv...)
 	unknown := errors.New("cannot establish installed state for requested packages")

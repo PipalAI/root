@@ -19,10 +19,22 @@ import (
 
 // Diagnosis is the ordered report returned by Run.
 type Diagnosis struct {
+	Measurements
 	// Findings are in display order, with the platform check first.
 	Findings []Finding
 	// ExitCode is the command result for this report.
 	ExitCode int
+}
+
+// Measurements distinguishes a measured zero from an unavailable or omitted check.
+type Measurements struct {
+	MemorySomeAvg60 *float64 `json:"memory_some_avg60,omitempty"`
+	MemoryFullAvg60 *float64 `json:"memory_full_avg60,omitempty"`
+	FailedUnits     *uint64  `json:"failed_units,omitempty"`
+	PendingUpdates  *int     `json:"pending_updates,omitempty"`
+	UFWEnabled      *bool    `json:"ufw_enabled,omitempty"`
+	IPv4Input       string   `json:"ipv4_input_policy,omitempty"`
+	IPv6Input       string   `json:"ipv6_input_policy,omitempty"`
 }
 
 // Finding reports the outcome of a single host check.
@@ -37,7 +49,8 @@ type Finding struct {
 
 // Run inspects the host and reports any failed checks in the diagnosis.
 // An empty config path selects the optional default. An explicit path must be readable.
-func Run(ctx context.Context, s system.Facts, configPath string, experimental bool) (Diagnosis, error) {
+// checkUpdates adds a count from the local APT lists without refreshing them.
+func Run(ctx context.Context, s system.Facts, configPath string, experimental, checkUpdates bool) (Diagnosis, error) {
 	host := platform.Inspect(s)
 	if err := ctx.Err(); err != nil {
 		return Diagnosis{}, err
@@ -51,16 +64,20 @@ func Run(ctx context.Context, s system.Facts, configPath string, experimental bo
 		return Diagnosis{}, err
 	}
 	developer, sudo := access(s, cfg)
-	login, updates := packageFindings(s)
+	var d Diagnosis
+	login, firewallStatus, updates := d.packageFindings(s)
 	base := Finding{"Platform", pass, platform.Target + " " + host.Arch + "."}
 	if host.Arch == platform.ExperimentalArch {
 		base.Status = warn
 		base.Message += " Experimental support enabled."
 	}
-	d := Diagnosis{Findings: []Finding{
-		base, systemd(s, host.PIDOne), configStatus, developer, sudo, login,
-		disk(s), memory(s), packageAudit(s), updates, reboot(s),
-	}}
+	d.Findings = []Finding{
+		base, systemd(s, host.PIDOne), configStatus, developer, sudo, login, firewallStatus,
+		disk(s), memory(s), d.memoryPressure(s), d.failedUnits(s, host.PIDOne), packageAudit(s), updates, reboot(s),
+	}
+	if checkUpdates {
+		d.Findings = append(d.Findings, d.pendingUpdates(s))
+	}
 	for _, f := range d.Findings {
 		if f.Status == fail {
 			d.ExitCode = apperr.Failure

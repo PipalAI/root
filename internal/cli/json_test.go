@@ -15,21 +15,24 @@ import (
 	"github.com/PipalAI/root"
 	"github.com/PipalAI/root/internal/cli"
 	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/system"
 	"github.com/PipalAI/root/internal/system/systemtest"
 	"github.com/PipalAI/root/internal/version"
 )
 
 type reportContract struct {
-	Schema    int
-	Command   string
-	Selector  string
-	ExitCode  int `json:"exit_code"`
-	Complete  bool
-	PlanID    string   `json:"plan_id"`
-	Extra     []string `json:"extra_components"`
-	Summary   map[string]int
-	Findings  []map[string]string
-	Resources []struct {
+	Schema            int
+	Command           string
+	Selector          string
+	ExitCode          int `json:"exit_code"`
+	Complete          bool
+	PlanID            string   `json:"plan_id"`
+	FilesOnlyEligible bool     `json:"files_only_eligible"`
+	Extra             []string `json:"extra_components"`
+	Summary           map[string]int
+	Measurements      map[string]any
+	Findings          []map[string]string
+	Resources         []struct {
 		Component, ID, State, Message, Check, As string
 		ScriptKind                               string   `json:"script_kind"`
 		KeyWarning                               string   `json:"key_warning"`
@@ -162,7 +165,7 @@ func inspectJSON(t *testing.T, f *systemtest.Fake, args []string, code int, comp
 		got != code || r.ExitCode != code || r.Complete != complete || r.Extra == nil ||
 		(r.Summary != nil) != (complete && r.Command == "status") || r.Summary != nil && r.Summary["total"] != len(r.Resources) ||
 		complete && diag.Len() != 0 || len(f.Mutations()) != 0 ||
-		r.PlanID != "" && (args[0] != "plan" || !complete || f.UID != 0 || len(r.PlanID) != 64) {
+		r.FilesOnlyEligible && r.PlanID == "" || r.PlanID != "" && (args[0] != "plan" || !complete || f.UID != 0 || len(r.PlanID) != 64) {
 		t.Fatalf("%v: code %d, parse error %v, writes %v\n%s%s", args, got, err, f.Mutations(), &out, &diag)
 	}
 	for _, marker := range []string{"private-fixture", "#!/", "\x1b", `\u001b`, systemtest.TestKey()} {
@@ -254,7 +257,7 @@ func TestOtherReportsOmitVersionFields(t *testing.T) {
 func TestCancelledInspections(t *testing.T) {
 	for _, command := range []string{"status", "plan", "doctor"} {
 		for _, format := range []string{"--compact", "--json"} {
-			for _, when := range []string{"platform", "guard", "last"} {
+			for _, when := range []string{"platform", "packages", "guard", "last"} {
 				if command == "doctor" && when != "platform" {
 					continue
 				}
@@ -265,6 +268,10 @@ func TestCancelledInspections(t *testing.T) {
 					f.OnQuery = func(argv []string) (root.Result, bool) {
 						if when == "platform" && slices.Equal(argv, []string{"dpkg", "--print-architecture"}) {
 							cancel()
+						}
+						if when == "packages" && slices.Contains(argv, "git") && slices.Contains(argv, "tar") {
+							cancel()
+							return root.Result{Code: 1}, true
 						}
 						return root.Result{}, false
 					}
@@ -279,7 +286,8 @@ func TestCancelledInspections(t *testing.T) {
 							return "", nil
 						}
 					}
-					extra := component(root.Unless(root.Unless(job("operation"), guard("last")), guard("guard")))
+					f.Package("tar", "1")
+					extra := component(root.AptPackages("tar"), root.Unless(root.Unless(job("operation"), guard("last")), guard("guard")))
 					var out, diag bytes.Buffer
 					code := cli.RunContext(ctx, nil, []string{command, format}, f, nil, &out, &diag, extra)
 					if code != 1 || !strings.Contains(diag.String(), "context canceled") || len(f.Mutations()) != 0 {
@@ -287,17 +295,73 @@ func TestCancelledInspections(t *testing.T) {
 					}
 					if format == "--json" {
 						var r reportContract
-						if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Complete || r.ExitCode != code || r.PlanID != "" || r.Summary != nil {
+						if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Complete || r.ExitCode != code || r.PlanID != "" || r.FilesOnlyEligible || r.Summary != nil {
 							t.Fatalf("invalid cancellation report: %v, complete %t, exit %d, ID %q", err, r.Complete, r.ExitCode, r.PlanID)
 						}
 					}
 					for _, c := range f.Calls {
-						if when == "platform" && c.Method == "DevQuery" {
+						if (when == "platform" || when == "packages") && c.Method == "DevQuery" {
 							t.Fatal("queried developer after cancellation")
 						}
 					}
 				})
 			}
+		}
+	}
+}
+
+func TestPackageReportScopeAndFallback(t *testing.T) {
+	f := systemtest.Workbench()
+	f.Package("tar", "")
+	f.Package("zip", "")
+	demo := component(root.AptPackages("zip", "git", "tar"))
+	guarded := func(root.Config) root.Component {
+		r := root.Unless(root.AptPackages("guarded"), func(root.Facts) (string, error) { return "disabled", nil })
+		return root.Component{Name: "disabled", Resources: []root.Resource{r}}
+	}
+	queries := func(want int) {
+		t.Helper()
+		var got [][]string
+		for _, call := range f.Calls {
+			if call.Method == "Query" && call.Args[0] == "dpkg-query" {
+				if slices.Contains(call.Args, "guarded") {
+					t.Fatal("queried behind a guard", call)
+				}
+				got = append(got, call.Args)
+			}
+		}
+		if len(got) != want {
+			t.Fatalf("want %d package queries, got %v", want, got)
+		}
+	}
+	before := inspectJSON(t, f, []string{"plan"}, 0, true, demo, guarded)
+	queries(1)
+	if before.PlanID == "" || !slices.Equal(before.Resources[len(before.Resources)-2].RequestedPackages, []string{"zip", "tar"}) {
+		t.Fatal(before)
+	}
+	inspectJSON(t, f, []string{"status", "disabled"}, 0, true, demo, guarded)
+	queries(0)
+	inspectJSON(t, f, []string{"status", "demo"}, 0, true, demo, guarded)
+	queries(1)
+	f.OnQuery = func(argv []string) (root.Result, bool) {
+		return root.Result{Out: "git\tii \t1\n"}, slices.Contains(argv, "tar") && slices.Contains(argv, "make")
+	}
+	after := inspectJSON(t, f, []string{"plan"}, 0, true, demo, guarded)
+	queries(3)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("incomplete batch changed the plan")
+	}
+	f.OnQuery, f.Calls = nil, nil
+	f.Package("zip", "1")
+	var diag bytes.Buffer
+	code := cli.RunContext(t.Context(), nil, []string{"apply", "--yes", "--expect-plan", before.PlanID}, f, nil, io.Discard, &diag, demo, guarded)
+	queries(2)
+	if code != 1 || !strings.Contains(diag.String(), "plan changed") {
+		t.Fatal(code, &diag)
+	}
+	for _, call := range f.Mutations() {
+		if call.Method != "MkdirAll" && call.Method != "AcquireLock" {
+			t.Fatal(call)
 		}
 	}
 }
@@ -386,14 +450,26 @@ func TestPlanIDRequiresTrustedPendingWork(t *testing.T) {
 func TestJSONDoctor(t *testing.T) {
 	f := systemtest.Workbench()
 	f.UID = 1000
+	f.Script(root.Result{Out: "apt/stable,now 2.0 amd64 [installed]\nfoo/stable 2.0 amd64 [upgradable from: 1.0]\n"}, system.AptPending()...)
+	full := inspectJSON(t, f, []string{"doctor", "--updates"}, 0, true)
+	if full.Measurements["pending_updates"] != float64(1) || full.Measurements["failed_units"] != float64(0) ||
+		full.Measurements["memory_some_avg60"] != float64(0) || full.Measurements["memory_full_avg60"] != float64(0) {
+		t.Fatal(full.Measurements)
+	}
+	if len(full.Findings) != 15 || full.Findings[14]["title"] != "Pending updates" || full.Findings[14]["status"] != "warn" {
+		t.Fatal(full)
+	}
 	r := inspectJSON(t, f, []string{"doctor"}, 0, true)
-	if len(r.Findings) != 11 || r.Findings[0]["title"] != "Platform" || r.Findings[0]["message"] == "" ||
+	if _, ok := r.Measurements["pending_updates"]; ok {
+		t.Fatal("pending package count without opt-in")
+	}
+	if len(r.Findings) != 14 || r.Findings[0]["title"] != "Platform" || r.Findings[0]["message"] == "" ||
 		r.Findings[4]["status"] != "unknown" || r.Findings[5]["status"] != "unknown" {
 		t.Fatal(r)
 	}
 	f.File(paths.Config, "invalid = 'private-fixture'\n", 0, 0644)
 	r = inspectJSON(t, f, []string{"doctor"}, 1, true)
-	if len(r.Findings) != 11 || r.Findings[2]["status"] != "fail" || r.Findings[3]["status"] != "skip" {
+	if len(r.Findings) != 14 || r.Findings[2]["status"] != "fail" || r.Findings[3]["status"] != "skip" {
 		t.Fatal(r)
 	}
 	inspectJSON(t, f, []string{"doctor", "--config", "/missing"}, 2, false)

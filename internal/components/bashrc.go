@@ -36,20 +36,18 @@ func (r homeItem) inspectPATH(f system.Facts, user system.User, target string, w
 		return manualPATH("the developer login shell is not Bash")
 	}
 	if system.IsReport(f) && !wasLinked {
-		check := f.DevQuery(user, "test", "-f", target, "-a", "-O", target, "-a", "-r", target, "-a", "-s", target)
-		if check.Err != "" || check.Out != "" || check.Code != 0 && check.Code != 1 {
-			return homeState{}, r.pathError()
-		}
-		if check.Code == 0 {
+		if ok, err := r.test(f, user, "-f", target, "-a", "-O", target, "-a", "-r", target, "-a", "-s", target); err != nil {
+			return homeState{}, err
+		} else if ok {
 			return r.readPATH(f, user, target)
 		}
 		// A negative test can mean an empty file. Use the same detailed checks as apply.
-	} else if linked, err := r.test(f, user, target, "-L"); err != nil {
+	} else if linked, err := r.test(f, user, "-L", target); err != nil {
 		return homeState{}, err
 	} else if linked {
 		return manualPATH("it is a symbolic link")
 	}
-	exists, err := r.test(f, user, target, "-e")
+	exists, err := r.test(f, user, "-e", target)
 	if err != nil {
 		return homeState{}, err
 	}
@@ -58,12 +56,12 @@ func (r homeItem) inspectPATH(f system.Facts, user system.User, target string, w
 			"prepend the block and set its mode to 0600.\n" + pathBlock
 		return r.planWrite(f, user, target, homeState{action: homeFile, content: pathBlock, message: message})
 	}
-	if regular, err := r.test(f, user, target, "-f"); err != nil {
+	if regular, err := r.test(f, user, "-f", target); err != nil {
 		return homeState{}, err
 	} else if !regular {
 		return manualPATH("it is not a regular file")
 	}
-	if owned, err := r.test(f, user, target, "-O"); err != nil {
+	if owned, err := r.test(f, user, "-O", target); err != nil {
 		return homeState{}, err
 	} else if !owned {
 		return manualPATH("the developer does not own it")

@@ -164,11 +164,15 @@ func expectCommands(t *testing.T, f *testsupport.Fake, ssh string) {
 		switch {
 		case slices.Equal(argv, core):
 			f.File("/usr/bin/example-fd", "", 0, 0755)
+		case slices.Equal(argv, system.AptInstall("example-firewall")):
+			f.UFWFiles()
+		case slices.Equal(argv, []string{"/usr/bin/ufw", "allow", "2222/tcp"}):
+			f.UFWPorts("2222")
 		case slices.Equal(argv, reload):
 			f.Script(root.Result{Out: ssh + "passwordauthentication no\nkbdinteractiveauthentication no\nx11forwarding no\n"},
 				"sshd", "-T", "-C", "user=root")
 		case slices.Equal(argv, enable):
-			f.File("/etc/ufw/ufw.conf", "ENABLED=yes\n", 0, 0644)
+			f.File("/etc/example/ufw/ufw.conf", "ENABLED=yes\n", 0, 0644)
 		}
 		return install(argv)
 	}

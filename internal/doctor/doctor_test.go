@@ -15,12 +15,17 @@ import (
 
 func runDoctor(t *testing.T, f *systemtest.Fake, configPath string) (doctor.Diagnosis, error) {
 	t.Helper()
-	d, err := doctor.Run(t.Context(), system.NewReadOnly(f), configPath, false)
+	d, err := doctor.Run(t.Context(), system.NewReadOnly(f), configPath, false, false)
 	if len(f.Mutations()) != 0 {
 		t.Fatal("doctor attempted to mutate the host")
 	}
-	if err == nil && d.ExitCode != apperr.Unsupported && len(d.Findings) != 11 {
-		t.Fatalf("doctor returned %d findings, want 11", len(d.Findings))
+	if err == nil && d.ExitCode != apperr.Unsupported && len(d.Findings) != 14 {
+		t.Fatalf("doctor returned %d findings, want 14", len(d.Findings))
+	}
+	for _, row := range d.Findings {
+		if strings.Contains(row.Message, "private-marker") {
+			t.Fatal("doctor exposed private data", row)
+		}
 	}
 	return d, err
 }
@@ -72,11 +77,6 @@ func TestConfigDistinctionsAndContinuedDiagnosis(t *testing.T) {
 			}
 			finding(t, d, "Configuration", tc.finding, tc.detail)
 			finding(t, d, "Apt and dpkg", "pass", "no problems")
-			for _, row := range d.Findings {
-				if strings.Contains(row.Message, "private-marker") {
-					t.Fatal("doctor exposed config contents")
-				}
-			}
 		})
 	}
 }
@@ -104,7 +104,7 @@ func TestExperimentalPlatformFinding(t *testing.T) {
 		t.Fatal(d, err)
 	}
 	finding(t, d, "Platform", "fail", "--allow-experimental-platform")
-	d, err = doctor.Run(t.Context(), system.NewReadOnly(f), "", true)
+	d, err = doctor.Run(t.Context(), system.NewReadOnly(f), "", true, false)
 	if err != nil || d.ExitCode != 0 || len(f.Mutations()) != 0 {
 		t.Fatal(d, err, f.Mutations())
 	}
@@ -181,10 +181,14 @@ func TestPackageFindingsShareOneQueryAndFailIndependently(t *testing.T) {
 		{"", "", "pass", "unknown", "allowed origins", 1},
 		{server, "", "skip", "unknown", "allowed origins", 1},
 		{updates, "", "pass", "warn", "absent", 1},
-		{server, updates, "skip", "unknown", "Cannot inspect", 3},
-		{updates, server, "pass", "warn", "absent", 3},
+		{server, updates, "skip", "unknown", "Cannot inspect", 4},
+		{updates, server, "pass", "warn", "absent", 4},
+		{"", "ufw", "pass", "unknown", "allowed origins", 4},
 	} {
 		f := systemtest.Ubuntu()
+		f.Package("ufw", "1")
+		f.File("/etc/ufw/ufw.conf", "ENABLED=yes\n", 0, 0644)
+		f.File("/etc/default/ufw", systemtest.UFWDefaults, 0, 0644)
 		if tc.absent != "" {
 			f.Package(tc.absent, "")
 		}
@@ -197,6 +201,11 @@ func TestPackageFindingsShareOneQueryAndFailIndependently(t *testing.T) {
 		}
 		finding(t, d, "Root SSH", tc.ssh, "")
 		finding(t, d, "Security updates", tc.security, tc.detail)
+		if tc.broken == "ufw" {
+			finding(t, d, "Firewall", "unknown", "package")
+		} else {
+			finding(t, d, "Firewall", "unknown", "configured as enabled")
+		}
 		var queries int
 		for _, c := range f.Calls {
 			if c.Method == "Query" && c.Args[0] == "dpkg-query" {

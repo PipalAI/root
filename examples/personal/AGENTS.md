@@ -24,6 +24,7 @@ Verify the SSH destination against the owner's trusted inventory. Check `id -un`
 - Use `operations --json` or `operations COMPONENT/NAME --json` for discovery. On older builds use `run --help` and text reports. Verify prerequisites and output sensitivity before a run.
 - Never infer authorization to change the machine from a request for information. Every change and named run needs a specific request and an authorized administration session. A run records an attempt even for a read-only body. Never escalate or switch accounts to bypass a refusal.
 - Review the complete root plan. Stop on unrelated changes. For an approved noninteractive apply, use `apply --yes --expect-plan ID` with the original `plan_id` from that report. Never substitute a new ID or drop the check. Verify with plan, status and the requested outcome. Report changes and remaining uncertainty.
+- For file-only approval, require `files_only_eligible: true`, check every creation and replacement, and keep `--files-only` on the guarded apply command. A check can stop the run after publication. Inspect plan and status before doing anything else.
 
 ## In this repository
 

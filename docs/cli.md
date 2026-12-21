@@ -15,7 +15,7 @@ The examples use the default command `pipal-root`. For a [custom build](build-on
 | `version [--json]` | No | No | Release, configuration schema and extra components. [JSON](#version) also gives the target platform and status selectors |
 | `init` | Yes, unless the file exists | Creates `/etc/pipal-root/config.toml` if absent | One result line |
 | `init --print` | No | No | The starter configuration |
-| `doctor` | No. Two checks need root | No | Eleven findings and a summary |
+| `doctor` | No. Some checks need root | No | Fourteen findings, plus pending packages with `--updates` |
 | `plan` | No. Run as root or as the developer | No | Each resource with its state, then a count |
 | `status [COMPONENT \| COMPONENT/NAME]` | Same as `plan` | No | Resource state, checks and last attempts across the machine, for one configured component or for one compiled script |
 | `apply` | Yes | Yes | The plan, a prompt, the log path, progress and next steps |
@@ -38,6 +38,8 @@ The examples use the default command `pipal-root`. For a [custom build](build-on
 | `--exit-code` | `plan`, `status` | Exit 10 for pending resources. Status also reports script attention with exit 10 |
 | `--yes` | `apply`, `upgrade` | Confirm the apply plan without a prompt or execute the selected upgrade |
 | `--expect-plan ID` | `apply --yes` | Refuse a different set of pending changes under the lock. Use the ID from the [reviewed plan](#apply) |
+| `--files-only` | `apply` | Restrict the entire pending plan to [managed file publication](#apply). With `--yes`, requires `--expect-plan ID` |
+| `--updates` | `doctor` | Count upgrade candidates in the local APT lists. No network request, refresh or installation |
 | `--latest` | `upgrade` | Look up the latest stable release and SHA-256 from the tool's publisher |
 | `--allow-experimental-platform` | all | Accept Ubuntu 26.04 on arm64 |
 | `--no-color` | all | Disable terminal colors. Setting `NO_COLOR` even to an empty value or using `TERM=dumb` has the same effect |
@@ -98,13 +100,13 @@ Every report has `schema` (currently 1), `command`, `exit_code`, `complete` and 
 | Command | Report fields |
 | --- | --- |
 | `version` | `version`, `config_schema_version`, `target` and `status_selectors`. [Build details and older versions](#version) |
-| `doctor` | `findings` in display order with `title`, `status` and `message`. A developer can see `unknown` for checks requiring root |
+| `doctor` | Ordered `findings` with `title`, `status` and `message`, plus optional [measurements](#doctor). A developer can see `unknown` for protected checks |
 | `plan`, `status` | `resources` in inspection order with `component`, `id`, `state` and `message`. State is `present`, `pending`, `waiting`, `attention` or `error`. An error ends the list at the failing resource |
 | `operations` | `operations` sorted by ID, empty on stock builds. An exact selector returns a one-element list. [Operation fields](#operations) |
 
 For machine-wide status, check that the top-level `selector` is absent. Otherwise match `selector` to the request. In a complete component report, every row's `component` must match. A complete script report has exactly one row with the requested `id`. The resources, `complete`, `exit_code` and counts refer to that selection. Root filters component names and free-form text separately from compiled script IDs, check results and last attempts.
 
-A complete `plan --json` with pending work includes `plan_id` when run as root with a trusted executable and configuration. Developer reports, untrusted inputs, incomplete reports and converged plans omit it.
+A complete `plan --json` with pending work includes `plan_id` when run as root with a trusted executable and configuration. Developer reports, untrusted inputs, incomplete reports and converged plans omit it. The top-level `files_only_eligible: true` appears only alongside a `plan_id` when every pending row qualifies for `apply --files-only`. Treat an absent flag as no evidence of eligibility.
 
 A pending plan row can describe the reviewed actions in these optional fields. They come from the same inspection as the plan ID and are omitted from status.
 
@@ -112,11 +114,13 @@ A pending plan row can describe the reviewed actions in these optional fields. T
 | --- | --- |
 | `create_files`, `replace_files` | Absolute paths for root file resources and compiled scripts. One script row can replace its body and create its companion check. Review each list independently. |
 | `requested_packages` | Direct package names currently missing, in request order. Apt determines the dependency set at install time. |
-| `may_run_setup` | True for a pending setup script. If its check is unmet after file publication, apply can run the setup body. Review possible service changes before approval. |
+| `may_run_setup` | True for a pending setup. Standard apply can run its body after publishing the files if the check is unmet. `--files-only` always blocks that action. |
 
 Absent fields convey no approval. Empty lists are omitted. Root omits details it cannot report literally, including a path that needs redaction. These fields do not describe every effect of a resource. Review the IDs, descriptions, follow-up commands and any setup actions. Treat a pending `script_kind: "setup"` as conditional execution even on older builds. A request limited to file replacements does not authorize a service restart.
 
 A resource can have `waiting: true` for an unmet prerequisite (even when a failed attempt takes precedence as `attention`), `skipped: true` when an `Unless` guard prevented inspection, `preserved: true` for a foreign entry at a managed file, script or tool launcher path, or `replaces: true` when apply would replace an owned file or script. Other resource types can explain preservation or manual steps in the message. A `present` row alone gives no assurance of health.
+
+On `baseline/firewall`, `firewall_configured: true` confirms UFW is configured as enabled with the [checked defaults](baseline.md#firewall). It describes configuration only. Consult `doctor` for live default policies and verify access separately.
 
 On an existing developer account, `key_warning` can be `missing_or_empty` or `unavailable` if Root cannot confirm a nonempty default `authorized_keys`. The state stays `present`. Root never adds keys to an existing account. Test a second SSH login before closing your session, even when this field is absent. Other login methods and key contents are outside this check.
 
@@ -177,11 +181,17 @@ The starter sets `create_developer = true` only when the account does not exist,
 | Developer account | Existing developer has UID 1000 or higher, a login shell and a home they own, can enter and can write. A missing developer needs account creation enabled, a trusted `/home` reachable by the new account and an unused home path |
 | Developer sudo | `sudo -n -l -U NAME` reports no sudo. Needs root |
 | Root SSH | Effective `PermitRootLogin` and `PasswordAuthentication` for root. Needs root |
+| Firewall | UFW installation, enablement and defaults. Root also checks the live IPv4 and IPv6 INPUT policies on supported nftables hosts. A pass requires both to be DROP. Verify individual rules and external access separately |
 | Disk | Fails below 1 GiB available on `/` or `/var`. Warns at 85% space or inode use |
 | Memory | `MemAvailable` of 512 MiB or more, else a warning |
+| Memory pressure | Warns when the 60-second [Linux stall averages](https://docs.kernel.org/accounting/psi.html) reach 10% for some tasks or 1% for all active tasks. These are Root’s warning thresholds |
+| Failed units | Warns if the systemd system manager reports any failed units. Use `systemctl --failed` to identify them |
 | Apt and dpkg | `dpkg --audit` reports nothing |
-| Security updates | `unattended-upgrades` is installed and periodic, with a security origin. Pending updates are not listed |
+| Security updates | `unattended-upgrades` is installed and periodic, with a security origin |
 | Reboot | `/run/reboot-required` is absent |
+| Pending updates | With `--updates`, counts upgradable package and architecture pairs across all origins in local APT lists. A nonzero count is a warning. Stale lists can miss updates |
+
+`doctor --updates --json` includes the same default checks. The optional `measurements` object reports `memory_some_avg60` and `memory_full_avg60` in percent, `failed_units` and `pending_updates` as counts, `ufw_enabled` as a boolean and `ipv4_input_policy` and `ipv6_input_policy` as `drop` or `accept`. Measured zero and false are explicit. Omitted values are unknown or were not requested. Missing indexes, an unindexed `apt` package or unexpected APT output give `unknown` for pending updates.
 
 A missing default configuration is a `skip` with an `init` hint. Invalid content is a `fail` and the other checks still run. A missing or unreadable `--config` file exits 2.
 
@@ -216,7 +226,7 @@ Only components with resources get a heading. Each resource entry shows its stat
 - `pending` means apply has a change to make, such as creating an absent item, adding the PATH block or updating an extension-owned file.
 - `present` means apply will skip the item. The message can indicate a matching item, a preserved foreign entry or a manual step. An extension guard can also give a reason to skip, such as an absent secret. That resource alone leaves `status --exit-code` at 0.
 - `warn` in a text resource report flags the existing developer account's default SSH key file. The warning remains visible in compact output. It schedules no changes and leaves the exit code alone.
-- `waiting` means an extension needs a separate prerequisite. Read the reason, supply the prerequisite and plan again. Waiting alone leaves both exit codes at 0 and schedules no work.
+- `waiting` means a resource needs a separate prerequisite or manual review. Read the reason, supply the prerequisite and plan again. Waiting alone leaves both exit codes at 0 and schedules no work.
 - `attention` in status means a script needs attention without a pending apply change.
 - An inspection error prints the ID and message, stops the report and exits 1.
 
@@ -239,13 +249,17 @@ For a noninteractive change, review `pipal-root plan --exit-code --json` in the 
 
 The ID covers the running binary, parsed configuration, machine name and system ID on bound builds, the ordered pending IDs, descriptions and replacement decisions, and a digest of any initial SSH key selection. The digest stays out of reports. Apply checks the selected keys again before account creation and the planned SSH ports before changing firewall rules. Other rows can change. The ID grants no access, has no expiry and cannot detect changes hidden behind the same description, such as a new package in a repository. Verify the target independently. Root still checks each resource before changing it.
 
+For approval limited to files, review all `create_files` and `replace_files` and require `files_only_eligible: true` for automation. Use `pipal-root apply --files-only --yes --expect-plan ID` or `pipal-root apply --files-only` at a terminal. The ID binds the same full plan in either mode. Keep the restriction on the command. Never retry without it.
+
+Root refuses the entire pending plan before publishing anything if a row needs work beyond plain `OwnedFile` changes and compiled script files. This excludes packages, baseline changes, developer files, validation commands, follow-ups and known unmet setup checks. A missing or changed companion check can be published and run. Setup bodies cannot run in this mode. Checks must be observational. A failed check stops further work, and earlier files remain installed. A running service may pick up a file immediately. Repeat plan and status even after a failure.
+
 `apply` checks, in order: the platform and systemd (exit 3), root (1), that it runs from an installed executable in root-owned directories (1), that the configuration is readable (2), root-owned along its path (1) and valid (2). It then takes the lock (exit 4 when held), prints the plan and asks for confirmation when anything is pending.
 
 After confirmation it opens the command log, prints `Command log: PATH`, and inspects each pending item again. Items that no longer need work print as `present`. An unmet `WaitFor` guard at recheck prints `waiting` and prevents the change. For each remaining change, apply prints `Applying ID`. Recheck errors and creation conflicts report the ID and reason and exit 1. Other resource failures also report the log path. A run with nothing pending still opens a log. Apply ends with the developer's next steps. [Internals](architecture.md#engine)
 
 Apply rechecks the reviewed action for each owned file, including a script body and its companion check separately. A new file change or a switch between creating and replacing a file requires a new plan. The explicit package request may shrink as packages become available. It cannot grow, even after `apt-get update`. Apt still resolves dependencies. If apply stops partway through, inspect the host again. Earlier changes can remain.
 
-**Confirmation.** `--yes` confirms the printed plan without a prompt. Otherwise, when changes are pending, apply checks that standard input and output are both terminals. If either is not a terminal, apply exits 1 before prompting and reports `confirmation requires a terminal. Review pipal-root plan, then run apply --yes`. The prompt `Apply these changes? [y/N]` accepts `y` or `yes` in any case. Confirmation consumes only the answer through its newline. Later bytes stay on stdin for the setup action. Any other answer, an empty line or end of input declines and exits 1. By the confirmation check, apply holds the lock and may have created `/var/lib/pipal-root` and its lock file if they were absent. A missing terminal or a declined prompt leaves them in place and writes no command log.
+**Confirmation.** `--yes` confirms the printed plan without a prompt. Otherwise, when changes are pending, apply checks that standard input and output are both terminals. With a redirected stream, apply exits 1 before prompting. Its diagnostic keeps `--files-only` and the plan ID requirement when that mode was selected. The prompts `Apply these changes? [y/N]` and `Apply files only? [y/N]` accept `y` or `yes` in any case. Confirmation consumes only the answer through its newline. Later bytes stay on stdin for the setup action. Any other answer, an empty line or end of input declines and exits 1. By the confirmation check, apply holds the lock and may have created `/var/lib/pipal-root` and its lock file if they were absent. A missing terminal or a declined prompt leaves them in place and writes no command log.
 
 Ctrl-C or `SIGTERM` cancels the running command, starts no further item and exits 1. Apply ignores `SIGHUP` and `SIGPIPE`. A child can still fail if it tries to read or write through a disconnected SSH session. Apply stops if it cannot write progress output. On one provider server, `apt-get install` finished after the SSH client disconnected. The developer's linger file remained pending and the next apply created it. Run apply again after reconnecting. [Provider run](results/integration.md#provider-server-rootless-docker-and-tailscale)
 
@@ -314,7 +328,7 @@ The file is strict TOML at schema version 1. Unknown keys, wrong types and inval
 | `shell.path_block` | `true` or `false` | `false` | Let apply add the [PATH block](workbench.md#bash-path-block) to the top of `~/.bashrc` |
 | `agents.codex` | `true` or `false` | `false` | Install Codex and seed `~/.codex/AGENTS.md` |
 | `baseline.ssh` | `true` or `false` | `false` | Add one sshd drop-in: root by key only, no password logins, no X11 forwarding. Needs a root login key. Apply checks the result and prints the undo. [Design](baseline.md#ssh) |
-| `baseline.firewall` | `true` or `false` | `false` | Install `ufw` if missing. When the default incoming policy is `DROP` and SSH ports are detected, add an allow rule for each SSH TCP port before enabling UFW. Existing allow rules still apply. An already enabled firewall keeps its rules. [Design](baseline.md#firewall) · [IPv4 checks on a plain listener and a rootless Docker port on one provider](results/integration.md#provider-server-ssh-firewall-and-tuning) |
+| `baseline.firewall` | `true` or `false` | `false` | Request UFW. Check settings, existing rules and SSH ports before activation. Preserve an enabled firewall and review any `waiting` row. [Firewall design](baseline.md#firewall) |
 | `baseline.tuning` | `true` or `false` | `false` | Create a 4 GiB swap file, and set `vm.swappiness = 10` and six redirect settings. Existing swap is left alone. [Design](baseline.md#tuning) |
 | `baseline.tailscale` | `true` or `false` | `false` | Add Tailscale's signed apt source and install the package. Connecting the machine stays manual. [Design](baseline.md#tailscale) |
 | `docker.rootless` | `true` or `false` | `false` | Mask the system Docker units, install Docker from its signed apt source and prepare rootless mode for the developer. [Design](baseline.md#docker) |

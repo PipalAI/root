@@ -254,7 +254,7 @@ func TestHomeTraversal(t *testing.T) {
 	if !pending || err != nil {
 		t.Fatal(pending, err)
 	}
-	checkHomeQueries(t, f, 6, 1, 1) // Home, parent, failed stat and three checks to plan a safe creation.
+	checkHomeQueries(t, f, 5, 1, 1) // Home, parent, failed stat, link check and a single creation check.
 	f.Dir("/home/dev/parent", 1000, 0600)
 	if err := item.Apply(t.Context(), f); err == nil {
 		t.Fatal("applied through an unsearchable directory")
@@ -545,24 +545,40 @@ func TestWorkbenchSkipsUnsuitableBashrc(t *testing.T) {
 	}
 }
 
-type failedPATHQuery struct {
+type failedHomeQuery struct {
 	*systemtest.Fake
-	flag   string
-	result system.Result
+	flag, path string
+	result     system.Result
 }
 
-func (f failedPATHQuery) DevQuery(u system.User, a ...string) system.Result {
-	if a[0] == "test" && a[1] == f.flag && a[2] == bashrc {
+func (f failedHomeQuery) DevQuery(u system.User, a ...string) system.Result {
+	if a[0] == "test" && a[1] == f.flag && a[2] == f.path {
 		return f.result
 	}
 	return f.Fake.DevQuery(u, a...)
+}
+
+func TestHomeReportRequiresParentAccess(t *testing.T) {
+	for _, uid := range []int{0, 1000} {
+		for _, result := range []system.Result{{Code: 1}, {Code: -1}, {Out: "unexpected"}} {
+			f := systemtest.Workbench()
+			f.UID = uid
+			// Lose search access after the path step, or fail the compound check itself.
+			report := system.ReportFacts(failedHomeQuery{f, "-w", "/home/dev", result})
+			for _, path := range []string{"missing", "missing/child"} {
+				if pending, _, err := DeveloperItem("item", "dev", path, nil).Inspect(report); err == nil || pending {
+					t.Fatal("assumed creation was possible", path, result)
+				}
+			}
+		}
+	}
 }
 
 func TestWorkbenchStopsOnBashrcInspectionErrors(t *testing.T) {
 	for _, result := range []system.Result{{Code: -1}, {Code: 1, Err: bashrcFixture}, {Code: 1, Out: bashrcFixture}} {
 		f := systemtest.Workbench()
 		f.File(bashrc, pathBlock, 1000, 0600)
-		report := system.ReportFacts(failedPATHQuery{f, "-f", result})
+		report := system.ReportFacts(failedHomeQuery{f, "-f", bashrc, result})
 		if _, message, err := bashrcItem.Inspect(report); err == nil || strings.Contains(message+err.Error(), bashrcFixture) {
 			t.Fatal("expected a redacted error for a failed combined test")
 		}
@@ -576,7 +592,7 @@ func TestWorkbenchStopsOnBashrcInspectionErrors(t *testing.T) {
 				mode = 0 // cat fails after the file passes the suitability tests.
 			}
 			f.File(bashrc, bashrcFixture, 1000, mode)
-			sys := failedPATHQuery{f, flag, system.Result{Code: -1, Err: bashrcFixture}}
+			sys := failedHomeQuery{f, flag, bashrc, system.Result{Code: -1, Err: bashrcFixture}}
 			if flag == "-O" {
 				sys.result.Code = 1 // A command diagnostic is distinct from a false test.
 			}

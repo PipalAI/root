@@ -60,7 +60,7 @@ For a quick check, try `pipal-root status workbench`. Agents can read these repo
 | Command | What it tells you |
 | --- | --- |
 | `pipal-root version --json` | Release, extra components, target platform and supported status selectors, all offline |
-| `pipal-root doctor --json` | Host health, including disk space, update settings and reboot requests |
+| `pipal-root doctor --json` | Host health, including firewall policies, memory pressure and failed units. Add `--updates` for pending packages in local APT lists |
 | `pipal-root plan --exit-code --json` | What apply would change, including replacements |
 | `pipal-root status --exit-code --json` | All configured resources, current checks and previous operation attempts |
 | `pipal-root status workbench --exit-code --json` | Just the Workbench tools and home files |
@@ -70,6 +70,8 @@ For a quick check, try `pipal-root status workbench`. Agents can read these repo
 Omit `--json` for text. With `--exit-code`, 10 means pending work or, for status, a check or attempt that needs attention. The status summary and exit code cover only the resources you asked about. Review `waiting` even on exit 0. [Reading JSON reports](docs/cli.md#json-reports) · [Older builds](docs/cli.md#version)
 
 A complete, trusted root plan with pending changes includes a `plan_id`. For an approved noninteractive change, the agent keeps that ID and uses `pipal-root apply --yes --expect-plan ID`. Root refuses a different build, parsed configuration or set of pending changes. On refusal, review a fresh plan. [What the ID covers](docs/cli.md#apply)
+
+For approval limited to managed files, check `files_only_eligible: true`, review every path and use `pipal-root apply --files-only --yes --expect-plan ID`. A mixed plan is refused. Checks still run. If one fails, setup stays blocked and already published files remain.
 
 ## What apply puts on the machine
 

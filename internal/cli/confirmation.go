@@ -48,16 +48,16 @@ func terminalPair(s system.Facts, in io.Reader, out io.Writer) bool {
 }
 
 func confirm(
-	ctx context.Context, s system.Facts, in io.Reader, out io.Writer, w output.Writer, yes bool,
+	ctx context.Context, s system.Facts, in io.Reader, out io.Writer, w output.Writer, filesOnly bool,
 ) error {
-	if yes {
-		return nil
+	prompt, next := "Apply these changes? [y/N]", " plan, then run apply --yes"
+	if filesOnly {
+		prompt, next = "Apply files only? [y/N]", " plan --json, then run apply --files-only --yes --expect-plan ID"
 	}
 	if !terminalPair(s, in, out) {
-		return errors.New("confirmation requires a terminal. Review " + paths.Command + " plan, " +
-			"then run apply --yes")
+		return errors.New("confirmation requires a terminal. Review " + paths.Command + next)
 	}
-	if err := w.Prompt("Apply these changes? [y/N]"); err != nil {
+	if err := w.Prompt(prompt); err != nil {
 		return err
 	}
 	answer := make(chan bool, 1)

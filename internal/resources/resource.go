@@ -41,12 +41,19 @@ func CheckDestinations(components []Component) error {
 	return nil
 }
 
-func filePaths(r Resource) []string {
+// Unwrap only our IDs and guards. A custom wrapper can supply its own Apply.
+func underlying(r Resource) Resource {
 	switch item := r.(type) {
 	case identified:
-		return filePaths(item.Resource)
+		return underlying(item.Resource)
 	case skipped:
-		return filePaths(item.Resource)
+		return underlying(item.Resource)
+	}
+	return r
+}
+
+func filePaths(r Resource) []string {
+	switch item := underlying(r).(type) {
 	case Symlink:
 		return []string{item.Path}
 	case *Script:
@@ -97,6 +104,8 @@ type Inspection struct {
 	KeyWarning string
 	// InstalledVersion comes from a verified, single managed launcher.
 	InstalledVersion string
+	// FirewallConfigured identifies an enabled UFW installation with checked defaults.
+	FirewallConfigured bool
 	ScriptStatus
 	// Message explains the inspection result or failure.
 	Message string
@@ -136,6 +145,21 @@ func (i Inspection) PlanDetails() *PlanDetails {
 		}
 	}
 	return d
+}
+
+// FilesOnly accepts an unavailable setup check only when publishing that check.
+func (i Inspection) FilesOnly(r Resource) bool {
+	if len(i.files) == 0 || i.Preserved || i.PlanDetails() == nil {
+		return false
+	}
+	switch item := underlying(r).(type) {
+	case RootFile:
+		return item.Replace && item.Validation == nil && len(item.Then) == 0
+	case *Script:
+		return item.scriptBinding != nil && i.Check != "unhealthy" &&
+			(i.Check != "unavailable" || i.files[len(i.files)-1].path == item.files[len(item.files)-1].Path)
+	}
+	return false
 }
 
 type reviewKey struct{}

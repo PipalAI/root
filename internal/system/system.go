@@ -177,6 +177,7 @@ func ReportFacts(s Facts) Facts { return readOnly{Facts: s, observations: new(sy
 
 type readOnly struct {
 	observations *sync.Map
+	packages     map[string]bool
 	// Facts limits the wrapper's method set to observations, even after a type assertion.
 	Facts
 }

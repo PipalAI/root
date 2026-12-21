@@ -137,7 +137,7 @@ Keep the current root session and rescue access open. The [account check](archit
 ## Apply the host baseline
 
 - `baseline.ssh` checks the current root SSH settings and requires a qualifying root key before changing the policy. It adds an sshd drop-in with `PermitRootLogin prohibit-password`, `PasswordAuthentication no`, `KbdInteractiveAuthentication no` and `X11Forwarding no`. [SSH design](baseline.md#ssh)
-- `baseline.firewall` allows the detected SSH TCP ports before enabling UFW with incoming traffic denied. An already-enabled firewall is left alone. [Firewall design](baseline.md#firewall)
+- `baseline.firewall` checks defaults, saved rules and SSH ports before enabling UFW. It preserves an enabled firewall. Resolve a `waiting` result before continuing, even if the command exited successfully. [Firewall design](baseline.md#firewall)
 - `baseline.tuning` creates and enables a 4 GiB swap file when swap is absent and the host meets the space and path checks. It sets `vm.swappiness` to `10` and turns off six IPv4 and IPv6 redirect settings. [Tuning design](baseline.md#tuning)
 
 Before applying SSH or firewall changes, review the plan and keep the current root session and provider console or rescue access open. After apply, test a fresh root key login from a second terminal before closing the original session. With UFW enabled, verify the expected access to web services from outside the host. The provider run kept TCP 22 reachable. A plain listener and a rootless Docker published port answered locally, and outside IPv4 probes to both ports went unanswered. [Provider results](results/integration.md#provider-server-ssh-firewall-and-tuning)

@@ -57,8 +57,7 @@ func FreshCloud() *Fake {
 	f.File("/root/.ssh/authorized_keys", systemtest.TestKey()+" fixture\n", 0, 0600)
 	f.Dir("/etc/ssh/sshd_config.d", 0, 0755)
 	f.Package("ufw", "1")
-	f.File("/etc/ufw/ufw.conf", "ENABLED=no\n", 0, 0644)
-	f.File("/etc/default/ufw", "DEFAULT_INPUT_POLICY=\"DROP\"\n", 0, 0644)
+	f.UFWFiles()
 	f.Env["SSH_CONNECTION"] = "203.0.113.1 50000 203.0.113.10 22"
 	const swapHeader = "Filename Type Size Used Priority\n"
 	f.File("/proc/swaps", swapHeader, 0, 0444)
@@ -80,6 +79,8 @@ func FreshCloud() *Fake {
 		case slices.Equal(argv, []string{"systemctl", "try-reload-or-restart", "ssh.service"}):
 			f.Script(root.Result{Out: "port 22\npermitrootlogin prohibit-password\npasswordauthentication no\nkbdinteractiveauthentication no\n" +
 				"authorizedkeysfile .ssh/authorized_keys\npubkeyauthentication yes\nauthenticationmethods any\nx11forwarding no\n"}, ssh...)
+		case slices.Equal(argv, []string{"/usr/sbin/ufw", "allow", "22/tcp"}):
+			f.UFWPorts("22")
 		case slices.Equal(argv, []string{"/usr/sbin/ufw", "--force", "enable"}):
 			f.Nodes["/etc/ufw/ufw.conf"].Data = "ENABLED=yes\n"
 		case slices.Equal(argv, []string{"/usr/sbin/mkswap", "--file", "--size", "4G", "/swapfile"}):

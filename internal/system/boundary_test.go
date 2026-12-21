@@ -254,6 +254,32 @@ func TestPackageReportUsesTheWholeQuery(t *testing.T) {
 	}
 }
 
+func TestReportPackageGroups(t *testing.T) {
+	f := systemtest.Workbench()
+	f.Package("tar", "")
+	f.Package("git:arm64", "")
+	groups := [][]string{{"git", "tar"}, {"curl", "git"}}
+	report := system.WithReportPackages(system.ReportFacts(f), groups)
+	f.Package("tar", "1")
+	for _, tc := range []struct {
+		names, missing []string
+		calls          int
+	}{
+		{[]string{"tar", "git", "tar"}, []string{"tar", "tar"}, 1},
+		{[]string{"git", "make", "gcc"}, nil, 2}, // A partially covered group is still one query.
+		{[]string{"git:arm64", "git"}, []string{"git:arm64"}, 3},
+	} {
+		missing, err := system.MissingPackages(report, tc.names)
+		if err != nil || !slices.Equal(missing, tc.missing) || len(f.Calls) != tc.calls {
+			t.Fatal(tc.names, missing, err, f.Calls)
+		}
+	}
+	ro := system.WithReportPackages(system.NewReadOnly(f), groups)
+	if present, err := system.PackageStatus(ro, "tar"); !present || err != nil || len(f.Calls) != 4 {
+		t.Fatal(present, err, f.Calls)
+	}
+}
+
 func TestDeveloperTestExpressions(t *testing.T) {
 	f := systemtest.Workbench()
 	u := f.Accounts["dev"]
@@ -261,6 +287,7 @@ func TestDeveloperTestExpressions(t *testing.T) {
 	ro := system.NewReadOnly(f)
 	for _, argv := range [][]string{
 		{"test", "-d", h, "-a", "-x", h, "-a", "!", "-L", child},
+		{"test", "-w", h, "-a", "-x", h, "-a", "!", "-e", h + "/missing"},
 		{"test", "-d", h, "-a", "-O", h, "-a", "-x", h, "-a", "-w", h},
 		{"test", "-f", child, "-a", "-O", child, "-a", "-r", child, "-a", "-s", child},
 	} {
@@ -284,7 +311,7 @@ func TestDeveloperTestExpressions(t *testing.T) {
 			}
 		}
 	}
-	if len(f.Calls) != 3 {
+	if len(f.Calls) != 4 {
 		t.Fatal("rejected vector reached host", f.Calls)
 	}
 	f.Account("dev", u.UID+1, h, "/bin/bash")

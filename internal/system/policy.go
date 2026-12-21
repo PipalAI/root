@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+
+	"github.com/PipalAI/root/internal/distro"
 )
 
 var (
@@ -29,8 +31,18 @@ func admits(predicate func([]string) bool, argv []string) bool {
 	return predicate != nil && len(argv) != 0 && argv[0] != "" && predicate(slices.Clone(argv))
 }
 
+// FailedUnits requests only the system manager's count, without unit names or diagnostics.
+func FailedUnits() []string {
+	return []string{"systemctl", "show", "--property=NFailedUnits", "--value", "--no-pager"}
+}
+
+// FilterChains requests chain metadata without rules, addresses or counters.
+func FilterChains() []string { return []string{distro.NFT, "--json", "list", "chains"} }
+
 func allowedQuery(argv []string) bool {
 	return packageQuery(argv) || slices.Equal(argv, PackageAudit()) || slices.Equal(argv, AptConfig()) ||
+		slices.Equal(argv, AptPending()) || slices.Equal(argv, FailedUnits()) || slices.Equal(argv, FilterChains()) ||
+		len(argv) == 1 && (argv[0] == distro.IPTablesSave || argv[0] == distro.IP6TablesSave) ||
 		slices.Equal(argv, []string{"systemctl", "is-system-running"}) ||
 		slices.Equal(argv, []string{"sshd", "-T", "-C", "user=root"}) ||
 		len(argv) == 5 && slices.Equal(argv[:4], []string{"sudo", "-n", "-l", "-U"}) && accountName.MatchString(argv[4])
