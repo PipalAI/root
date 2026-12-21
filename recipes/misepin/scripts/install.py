@@ -28,7 +28,7 @@ def apply(name, target):
             env = dict(os.environ, XDG_CONFIG_HOME=stage, MISE_AUTO_INSTALL="0", MISE_NO_HOOKS="1")
             subprocess.run([MISE, "install", f"{name}@{target}"], env=env, check=True)
             exe = executable(name, target)
-            require(exe and subprocess.check_output([MISE, "which", name], env=env).strip() == bytes(exe))
+            require(exe and shim_ready(name) and subprocess.check_output([MISE, "which", name], env=env).strip() == bytes(exe))
             if name == "go":
                 require(go_version(exe) == target)
             else:

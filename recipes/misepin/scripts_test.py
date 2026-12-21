@@ -23,6 +23,9 @@ case "$1" in
     exe="$dir/${2%@*}"
     printf '#!/bin/sh\\necho %s\\n' "$output" > "$exe"
     chmod 755 "$exe"
+    shims="$HOME/.local/share/mise/shims"
+    mkdir -p "$shims"
+    if [ ! -e "$shims/${2%@*}" ]; then ln -s "$0" "$shims/${2%@*}"; fi
     echo "$exe" > "$HOME/which" ;;
   which)
     test -f "$XDG_CONFIG_HOME/mise/conf.d/$2.toml"
@@ -34,17 +37,37 @@ esac
     probe = (scripts / "probe.py").read_text().replace("/usr/local/bin/mise", str(mise))
     install = (scripts / "install.py").read_text()
 
+    shims, local = home / ".local/share/mise/shims", home / ".local/bin"
+    local.mkdir(parents=True)
+
     def run(call, code=0):
         body = probe + (install if call.startswith("apply") else "") + call
         r = subprocess.run([sys.executable, "-ISB", "-c", body], cwd=home, capture_output=True,
-                           env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, timeout=10)
+                           env={"HOME": str(home), "PATH": f"{local}:{shims}:/usr/bin:/bin"}, timeout=10)
         assert r.returncode == code and (call.startswith("apply") or not r.stdout + r.stderr), (call, r.returncode, r.stdout, r.stderr)
+
+    def check_shim(name, call):
+        shim = shims / name
+        run(call)
+        shim.unlink()
+        run(call, 1)
+        shim.symlink_to("/bin/false")
+        run(call, 2)
+        shim.unlink()
+        shim.symlink_to(mise)
+        (local / name).symlink_to("/bin/false")
+        run(call, 2)
+        (local / name).unlink()
 
     pins = home / ".config/mise/conf.d"
     go, lazy = pins / "go.toml", pins / "lazygit.toml"
     run("check('go', '1.2.3')", 1)
     run("apply('go', '1.2.3')")
-    run("check('go', '1.2.3')")
+    check_shim("go", "check('go', '1.2.3')")
+    (local / "go").symlink_to("/bin/false")
+    run("apply('go', '1.2.4')", 1)
+    assert go.read_text() == '[tools]\ngo = "1.2.3"\n'
+    (local / "go").unlink()
     (home / "fail").touch()
     run("apply('go', '1.2.4')", 1)
     assert go.read_text() == '[tools]\ngo = "1.2.3"\n'
@@ -56,7 +79,7 @@ esac
     assert go.read_text() == extra
     go.unlink()
     run("apply('lazygit', '1.1.0')")
-    run("check('lazygit', '1.1.0')")
+    check_shim("lazygit", "check('lazygit', '1.1.0')")
     original = '[tools]\nlazygit="1.1.0"\n'
     lazy.write_text(original)
     (home / "latest").write_text("1.2.0")
@@ -71,3 +94,11 @@ esac
             assert lazy.read_text() == original
     run("apply('lazygit', '1.1.0')")
     assert lazy.read_text() == '[tools]\nlazygit = "1.2.0"\n'
+
+    (pins.parent / "config.toml").write_text('[tools]\nnode = "26.15.0"\n')
+    node = home / ".local/share/mise/installs/node/26.15.0/bin/node"
+    node.parent.mkdir(parents=True)
+    node.write_text("#!/bin/false\n")
+    node.chmod(0o755)
+    (shims / "node").symlink_to(mise)
+    check_shim("node", "check('node')")

@@ -95,6 +95,18 @@ def executable(name, version):
     return exe if present(exe) and os.access(exe, os.X_OK) else None
 
 
+def shim_ready(name):
+    shim = HOME / ".local/share/mise/shims" / name
+    selected = shutil.which(name)
+    require(selected != str(HOME / ".local/bin" / name))
+    try:
+        shim.lstat()
+    except FileNotFoundError:
+        return False
+    require(selected == str(shim) and shim.samefile(MISE))
+    return True
+
+
 def go_version(exe):
     # Keep the check observational even on the first run.
     out = subprocess.check_output([exe, "version"], timeout=10, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -113,7 +125,7 @@ def check(name, target=None, required=()):
             sys.exit(1)
         require(MISE.is_file() and os.access(MISE, os.X_OK))
         exe = version and executable(name, version)
-        ready = exe and (name != "go" or version == target == go_version(exe))
+        ready = exe and shim_ready(name) and (name != "go" or version == target == go_version(exe))
         sys.exit(0 if ready and all(shutil.which(os.path.expanduser(p)) for p in required) else 1)
     except Exception:
         sys.exit(2)
