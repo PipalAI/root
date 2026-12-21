@@ -24,9 +24,9 @@ type ToolUpgrade struct {
 
 // InspectUpgrade accepts the exact installation layout published by InstallTool.
 func InspectUpgrade(f Facts, t Tool) (ToolUpgrade, error) {
-	arch := f.Query("dpkg", "--print-architecture")
-	a, ok := ToolAsset(t, strings.TrimSpace(arch.Out))
-	if arch.Code != 0 || !ok || len(a.Launchers) != 1 {
+	arch, read := Architecture(f)
+	a, ok := ToolAsset(t, arch)
+	if !read || !ok || len(a.Launchers) != 1 {
 		return ToolUpgrade{}, ErrUnsupported
 	}
 	if !validTool(t, a) {

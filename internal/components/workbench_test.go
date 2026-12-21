@@ -143,6 +143,27 @@ func TestDeveloperFileDirectChild(t *testing.T) {
 	}
 }
 
+func TestDeveloperItemPathComponentLimit(t *testing.T) {
+	f := systemtest.Workbench()
+	name := strings.Repeat("é", 127) + "a" // 255 bytes
+	valid := DeveloperItem("item", "dev", "missing/"+name, nil)
+	if pending, _, err := valid.Inspect(system.ReportFacts(f)); err != nil || !pending {
+		t.Fatal("valid path longer than 255 bytes", pending, err)
+	}
+	for _, path := range []string{name + "b", "missing/parent/" + name + "b/file"} {
+		for _, dev := range []string{"dev", "absent"} {
+			item := DeveloperItem("item", dev, path, nil)
+			f.Calls = nil
+			if pending, _, err := item.Inspect(system.ReportFacts(f)); err == nil || pending || !strings.Contains(err.Error(), "255 bytes") {
+				t.Fatal("accepted oversized path component", pending, err)
+			}
+			if err := item.Apply(t.Context(), f); err == nil || len(f.Calls) != 0 {
+				t.Fatal("host access for oversized path component", err, f.Calls)
+			}
+		}
+	}
+}
+
 func TestWorkbenchOptionalResourcesAreIndependent(t *testing.T) {
 	for _, cfg := range []config.Config{
 		{Developer: "dev", PathBlock: true},
@@ -183,6 +204,48 @@ func TestWorkbenchPlansHomeAfterAccountCreation(t *testing.T) {
 	}
 }
 
+func TestWorkbenchDeveloperQueries(t *testing.T) {
+	f := systemtest.Workbench()
+	cs := []resources.Component{workbench(config.Config{Developer: "dev", Codex: true})}
+	var out bytes.Buffer
+	w := output.New(f, &out, &out, true)
+	if err := engine.Apply(t.Context(), f, cs, w, func([]engine.PendingRow) error { return nil }); err != nil {
+		t.Fatal(err, out.String())
+	}
+	// Six items, each inspected for the plan, the recheck and the write.
+	checkHomeQueries(t, f, 96, 0, 18)
+	f.Calls = nil
+	if pending, err := engine.Inspect(t.Context(), system.ReportFacts(f), cs, w); err != nil || len(pending) != 0 || len(f.Mutations()) != 0 {
+		t.Fatal(pending, err, f.Mutations())
+	}
+	checkHomeQueries(t, f, 12, 6, 1)
+}
+
+func checkHomeQueries(t *testing.T, f *systemtest.Fake, wantQueries, wantStats, wantHomes int) {
+	t.Helper()
+	queries, stats, homes := 0, 0, 0
+	for _, call := range f.Calls {
+		switch call.Method {
+		case "ReadFile", "Lstat", "Stat", "Readlink", "Resolve":
+			if strings.HasPrefix(call.Args[0], "/home/dev") {
+				t.Fatal("privileged home access", call)
+			}
+		case "DevQuery":
+			queries++
+			if call.Args[1] == "stat" {
+				stats++
+			}
+			if slices.Equal(call.Args[1:], []string{"test", "-L", "/home/dev"}) {
+				homes++
+			}
+		}
+	}
+	if queries != wantQueries || stats != wantStats || homes != wantHomes {
+		t.Errorf("got %d developer queries, %d stat probes and %d home checks, want %d, %d and %d",
+			queries, stats, homes, wantQueries, wantStats, wantHomes)
+	}
+}
+
 func TestHomeTraversal(t *testing.T) {
 	f := systemtest.Workbench()
 	f.Dir("/home/dev/parent", 1000, 0700)
@@ -191,15 +254,7 @@ func TestHomeTraversal(t *testing.T) {
 	if !pending || err != nil {
 		t.Fatal(pending, err)
 	}
-	queries := 0
-	for _, call := range f.Calls {
-		if call.Method == "DevQuery" {
-			queries++
-		}
-	}
-	if queries != 5 { // Home link, two parent steps, leaf existence and parent write access.
-		t.Fatal("unexpected developer queries", f.Calls)
-	}
+	checkHomeQueries(t, f, 6, 1, 1) // Home, parent, failed stat and three checks to plan a safe creation.
 	f.Dir("/home/dev/parent", 1000, 0600)
 	if err := item.Apply(t.Context(), f); err == nil {
 		t.Fatal("applied through an unsearchable directory")
@@ -207,6 +262,41 @@ func TestHomeTraversal(t *testing.T) {
 	f.Link("/home/dev/parent", "parent")
 	if err := item.Apply(t.Context(), f); err != nil || len(f.Mutations()) != 0 {
 		t.Fatal("followed a looping link", err, f.Mutations())
+	}
+}
+
+func TestHomeReportProbesOccupiedEntriesOnce(t *testing.T) {
+	const dir = "/home/dev"
+	for _, uid := range []int{0, 1000} {
+		f := systemtest.Workbench()
+		f.UID = uid
+		f.Dir(dir+"/projects", 1000, 0500)
+		f.Link(dir+"/dangling", "/missing")
+		f.Link(dir+"/loop", "loop")
+		f.File(dir+"/projects/config", "private", 1000, 0000)
+		report := system.ReportFacts(f)
+		for _, path := range []string{"projects", "dangling", "loop", "projects/config"} {
+			item := DeveloperItem("item", "dev", path, nil)
+			if pending, message, err := item.Inspect(report); err != nil || pending || !strings.Contains(message, "is present") {
+				t.Fatal(path, pending, message, err)
+			}
+		}
+		var queries []string
+		for _, call := range f.Calls {
+			if call.Method == "DevQuery" {
+				queries = append(queries, call.Args[1])
+			}
+			if call.Method == "ReadFile" || call.Method == "Lstat" && strings.HasPrefix(call.Args[0], dir) {
+				t.Fatal("privileged home access", call)
+			}
+		}
+		if !slices.Equal(queries, []string{"test", "stat", "stat", "stat", "test", "stat"}) || len(f.Mutations()) != 0 {
+			t.Fatal(queries, f.Mutations())
+		}
+		f.Link(dir+"/projects", "/elsewhere")
+		if pending, message, err := DeveloperItem("item", "dev", "projects/config", nil).Inspect(report); err != nil || pending || !strings.Contains(message, "not a real directory") {
+			t.Fatal("reused a developer-controlled entry", pending, message, err)
+		}
 	}
 }
 

@@ -31,7 +31,7 @@ done
 # Substitute only fixed host paths and IDs in the fixture copy. Keep the
 # production prefix free of test switches. Both search paths are isolated.
 # shellcheck disable=SC2016
-sed -e "s|PATH=/usr/bin:/bin|PATH=$bin|" -e "s|/usr/bin|$bin|g" \
+sed -e 's|@GNU@|gnu|g' -e "s|PATH=/usr/bin:/bin|PATH=$bin|" -e "s|/usr/bin|$bin|g" \
     -e "s|/run/user/|$tmp/run/user/|g" -e "s|/etc/sub|$tmp/ids/sub|g" \
     -e 's/$EUID/1234/g; s/${GROUPS\[0\]}/2345/g' scripts/probe > "$tmp/check"
 sed "s@/etc/sub@$tmp/ids/sub@g" "$tmp/check" scripts/setup > "$tmp/action"
@@ -256,7 +256,37 @@ grep -q 'unix:///var/run/docker.sock' "$meta/meta.json"
 write_meta "unix://$run/docker.sock"
 expect 0 'BS[stopped,enabled,default]' preflight
 echo '{"auths":{},"currentContext":"default"}' > "$config"
-expect 0 'BS[stopped,enabled,default]' preflight
+
+# D = one stat per JSON file and one for the unit. Reject bad metadata
+# before reading the next file, even if stat printed a plausible result.
+mv "$bin/gnustat" "$tmp/gnustat"
+cat > "$bin/gnustat" <<'FAKE'
+#!/bin/bash
+printf D >&3
+if [[ -v stat_output ]]; then
+    printf '%s\n' "$stat_output"
+    exit "${stat_error:-0}"
+fi
+exec "${fixture_state%/*}/gnustat" "$@"
+FAKE
+chmod +x "$bin/gnustat"
+expect 0 'DDBSD[stopped,enabled,default]' preflight
+expect 2 D action stat_output=1:42 stat_error=1
+for bad in '' '1' '1:' '2:42' '01:42' '1:042' '1:-1' '1:1+2' '1:18446744073709551616' '1:42:0' $'1:42\n1:42'; do
+    expect 2 D preflight "stat_output=$bad"
+done
+mv "$config" "$tmp/held"
+mkdir "$config"
+expect 2 '' preflight
+rmdir "$config"
+ln -s "$tmp/held" "$config"
+expect 2 '' preflight
+rm "$config"
+ln "$tmp/held" "$config"
+expect 2 D preflight
+rm "$tmp/held"
+mv "$tmp/gnustat" "$bin/gnustat"
+
 for invalid in '{' '{}{}' '{"currentContext":"custom"}' '{"cliPluginsExtraDirs":["."]}' '{"other":true}' \
     '{"currentContext":"custom","currentContext":"default"}' \
     '{"currentContext":"custom","current\u0043ontext":null}' \
@@ -297,7 +327,9 @@ echo "$unrelated" > "$other/meta.json"
 expect 0 'BSC[stopped,enabled,rootless]' preflight
 
 # Bound the work even for unrelated contexts. A failed listing is never empty.
-printf '%*s' 1048576 '' >> "$other/meta.json"
+printf '%*s' 1048576 "$unrelated" > "$other/meta.json"
+expect 0 'BSC[stopped,enabled,rootless]' preflight
+printf ' ' >> "$other/meta.json"
 expect 2 '' preflight
 printf '{"Name":"other","data":[%s0]}' "$(printf '%s,' {1..4096})" > "$other/meta.json"
 expect 2 '' preflight

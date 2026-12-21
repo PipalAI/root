@@ -59,10 +59,9 @@ func LatestTool(ctx context.Context, s System, t Tool) (Tool, error) {
 	source, ok := s.(interface {
 		ReleaseMetadata(context.Context, string) ([]byte, error)
 	})
-	arch := s.Query("dpkg", "--print-architecture")
-	machine := strings.TrimSpace(arch.Out)
+	machine, read := Architecture(s)
 	a, supported := ToolAsset(t, machine)
-	if !ok || !supported || arch.Code != 0 || releaseFeeds[t.Name] == "" {
+	if !ok || !read || !supported || releaseFeeds[t.Name] == "" {
 		return Tool{}, ErrUnsupported
 	}
 	data, err := source.ReleaseMetadata(ctx, t.Name)

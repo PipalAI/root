@@ -14,10 +14,15 @@ import (
 )
 
 //go:embed scripts/enable
-var enable string
+var enableTemplate string
 
 //go:embed scripts/enable.check
-var check string
+var checkTemplate string
+
+var (
+	enable = root.WithGNUCoreutils(enableTemplate)
+	check  = root.WithGNUCoreutils(checkTemplate)
+)
 
 //go:embed scripts/memory.py
 var memory string

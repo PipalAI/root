@@ -67,14 +67,14 @@ func (o Options) Component(cfg root.Config) root.Component {
 	return root.Component{
 		Name: "github-app", Requires: []string{"workbench"},
 		Resources: []root.Resource{
-			root.AptPackages("python3", "openssl", "gnu-coreutils"),
+			root.AptPackages("python3", "openssl", root.GNUCoreutilsPackage),
 			root.OwnedFile(helper, body, 0755),
 			root.Script{Name: "install-key", Kind: "operation", As: "root", Timeout: 3 * time.Minute,
 				Summary: "Validate github-app-key and install it for the developer. Supply the numeric App ID and LF on stdin",
 				Effect:  "changes", Stdin: "Positive decimal App ID followed by one LF and EOF", Output: "Silent on success. Diagnostics on stderr.",
 				Prerequisites: "Dedicated single-repository App, protected key slot and verified developer account.",
 				Verify:        "Check the checkout plan and verify private access after setup.",
-				Body:          common + auth + publish + fmt.Sprintf("SECRET = Path(%q)\n", root.SecretPath("github-app-key")) + text("scripts/install-key")},
+				Body:          common + auth + publish + fmt.Sprintf("SECRET = Path(%q)\n", root.SecretPath("github-app-key")) + root.WithGNUCoreutils(text("scripts/install-key"))},
 			root.Script{Name: "verify", Kind: "operation", As: "developer", Timeout: 5 * time.Minute,
 				Summary: "Verify App access and list private refs without printing them",
 				Effect:  "read-only", Stdin: "none", Output: "Silent on success. Diagnostics on stderr.",

@@ -353,3 +353,53 @@ func TestReadOnlyBoundary(t *testing.T) {
 		t.Fatal(f.Calls)
 	}
 }
+
+func TestHomeLinkCacheScope(t *testing.T) {
+	f := systemtest.Workbench()
+	u := f.Accounts["dev"]
+	report := system.ReportFacts(f)
+	check := func(s system.Facts, user system.User, code int) {
+		t.Helper()
+		if r := system.HomeLink(s, user); r.Code != code {
+			t.Fatal(r, code)
+		}
+	}
+	check(report, u, 1)
+	other := u
+	other.UID++
+	check(report, other, -1)
+	f.Link(u.Home, "/elsewhere")
+	check(system.ReportFacts(f), u, 0)
+	check(system.NewReadOnly(f), u, 0)
+	check(f, u, 0)
+	f.Dir("/home", 1000, 0755)
+	f.Dir(u.Home, 1000, 0755)
+	report = system.ReportFacts(f)
+	check(report, u, 1)
+	f.Link(u.Home, "/elsewhere")
+	check(report, u, 0)
+	if len(f.Mutations()) != 0 {
+		t.Fatal(f.Mutations())
+	}
+}
+
+func TestDeveloperStatPolicy(t *testing.T) {
+	f := systemtest.Workbench()
+	u := f.Accounts["dev"]
+	report := system.ReportFacts(f)
+	for _, args := range [][]string{
+		{"stat", "--printf=.", "/root"}, {"stat", "--printf=.", u.Home + "/../other"},
+		{"stat", "--printf=%n", u.Home}, {"stat", "-L", u.Home}, {"stat", "--printf=.", u.Home, u.Home},
+	} {
+		if report.DevQuery(u, args...).Code != -1 || len(f.Calls) != 0 {
+			t.Fatal("unexpected access", args, f.Calls)
+		}
+	}
+	if r := report.DevQuery(u, "stat", "--printf=.", u.Home); r.Code != 0 || r.Out != "." || r.Err != "" {
+		t.Fatal(r)
+	}
+	f.Account("dev", u.UID+1, u.Home, u.Shell)
+	if r := report.DevQuery(u, "stat", "--printf=.", u.Home); r.Code != -1 {
+		t.Fatal("used stale developer identity", r)
+	}
+}

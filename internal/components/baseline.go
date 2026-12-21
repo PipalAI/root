@@ -2,7 +2,6 @@ package components
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,16 +11,14 @@ import (
 	"time"
 
 	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/distro"
 	"github.com/PipalAI/root/internal/resources"
 	"github.com/PipalAI/root/internal/system"
 )
 
-//go:embed apt/pipal-root-tailscale.sources
-var tailscaleSource string
-
 var tailscaleAptSource = resources.RootFile{
-	Path:    "/etc/apt/sources.list.d/pipal-root-tailscale.sources",
-	Content: tailscaleSource,
+	Path:    distro.AptSources + "pipal-root-tailscale.sources",
+	Content: distro.TailscaleSource(),
 }
 
 func baseline(cfg config.Config) resources.Component {
@@ -31,7 +28,7 @@ func baseline(cfg config.Config) resources.Component {
 		c.Query = func(a []string) bool { return slices.Equal(a, sshProjection) }
 	}
 	if cfg.Firewall {
-		ufw := resources.WithID(resources.Packages{Names: []string{"ufw"}}, "baseline/apt-packages:ufw")
+		ufw := resources.WithID(resources.Packages{Names: []string{distro.FirewallPackage}}, "baseline/apt-packages:ufw")
 		c.Resources = append(c.Resources, ufw, &baselineFirewall{})
 	}
 	if cfg.Tuning {
@@ -48,10 +45,10 @@ func baseline(cfg config.Config) resources.Component {
 		return c
 	}
 	updates := resources.RootFile{
-		Path:    "/etc/apt/apt.conf.d/52pipal-root-tailscale",
+		Path:    distro.AptConfig + "52pipal-root-tailscale",
 		Content: `Unattended-Upgrade::Origins-Pattern { "site=pkgs.tailscale.com"; };` + "\n",
 	}
-	packages := resources.Packages{Names: []string{"tailscale"}}
+	packages := resources.Packages{Names: []string{distro.TailscalePackage}}
 	for _, r := range []resources.Resource{
 		resources.WithID(tailscaleAptSource, "baseline/tailscale-source"),
 		resources.WithID(updates, "baseline/tailscale-updates"),
@@ -62,7 +59,7 @@ func baseline(cfg config.Config) resources.Component {
 	return c
 }
 
-const sshUndo = "rm /etc/ssh/sshd_config.d/10-pipal-root.conf && systemctl try-reload-or-restart ssh"
+const sshUndo = "rm /etc/ssh/sshd_config.d/10-pipal-root.conf && systemctl try-reload-or-restart " + distro.SSHService
 
 var sshProjection = []string{
 	"sshd", "-T", "-C", "user=root",
@@ -71,7 +68,7 @@ var sshProjection = []string{
 	"-o", "KbdInteractiveAuthentication=no",
 	"-o", "X11Forwarding=no",
 }
-var sshReload = []string{"systemctl", "try-reload-or-restart", "ssh.service"}
+var sshReload = []string{"systemctl", "try-reload-or-restart", distro.SSHService + ".service"}
 var sshFile = resources.RootFile{
 	Path: "/etc/ssh/sshd_config.d/10-pipal-root.conf",
 	Content: "PermitRootLogin prohibit-password\nPasswordAuthentication no\n" +
@@ -121,10 +118,10 @@ func (baselineSSH) Apply(ctx context.Context, s system.System) error {
 	return nil
 }
 
-var ufwEnable = []string{"/usr/sbin/ufw", "--force", "enable"}
+var ufwEnable = []string{distro.UFW, "--force", "enable"}
 
 func ufwAllow(a []string) bool {
-	if len(a) != 3 || a[0] != "/usr/sbin/ufw" || a[1] != "allow" {
+	if len(a) != 3 || a[0] != distro.UFW || a[1] != "allow" {
 		return false
 	}
 	port, ok := strings.CutSuffix(a[2], "/tcp")
@@ -199,7 +196,7 @@ func (r *baselineFirewall) Apply(ctx context.Context, s system.System) error {
 	}
 	for _, port := range r.ports {
 		rule := port + "/tcp"
-		argv := []string{"/usr/sbin/ufw", "allow", rule}
+		argv := []string{distro.UFW, "allow", rule}
 		if err := resources.Command(ctx, s, time.Minute, "ufw allow "+rule, argv); err != nil {
 			return err
 		}
@@ -266,8 +263,8 @@ func foreignTailscale(f system.Facts) (string, error) {
 	if reason != "" || err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return reason, err
 	}
-	installed, err := system.PackageStatus(f, "tailscale")
-	if err != nil || sourcePresent || !installed && !exists(f, "/etc/apt/sources.list.d/tailscale.list") {
+	installed, err := system.PackageStatus(f, distro.TailscalePackage)
+	if err != nil || sourcePresent || !installed && !exists(f, distro.AptSources+"tailscale.list") {
 		return "", err
 	}
 	return "This host has its own Tailscale. Leaving Tailscale alone.", nil

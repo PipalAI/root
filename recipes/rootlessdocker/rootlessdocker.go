@@ -10,12 +10,13 @@ import (
 )
 
 //go:embed scripts/probe
-var probe string
+var probeTemplate string
 
 //go:embed scripts/setup
 var setup string
 
 var (
+	probe       = root.WithGNUCoreutils(probeTemplate)
 	setupBody   = probe + setup
 	setupCheck  = probe + "probe setup\n"
 	driverCheck = probe + "probe driver\n"

@@ -60,6 +60,14 @@ Use the persistent terminal to keep sessions alive through client disconnects. F
 
 Monitor disk space and security updates, including whether the host needs a reboot. Schedule reboots and OS maintenance explicitly. See the [security rules](security.md) before changing access or network policy.
 
+## Check status
+
+Check the installed build with `pipal-root version`. In a terminal, run `pipal-root status -i`, type `f` and press Enter to see findings. Open a row by number or search with `/mise`. Press Enter on an empty line to go back. Use `r` to refresh and `q` to quit. [All shortcuts](cli.md#interactive-status)
+
+To check just the tools and home files, start with `pipal-root status workbench -i`. Now `r` checks only Workbench. If you opened Workbench from the full report, `r` checks the whole machine.
+
+For automation, check `pipal-root version --json` for the expected build and supported [status selectors](cli.md#version). Use `pipal-root status workbench --exit-code --json` for that component or omit `workbench` for all configured resources. Check `complete` and the scope before reading the [summary](cli.md#json-reports). Exit 10 can mean a previous operation failed even when the current checks pass. Review unmet prerequisites even on exit 0.
+
 ## Inspect a named operation
 
 Use the installed binary in the developer session. Check `version` for the expected extra components. The stock build has no named operations. In the [webapp example](build-on-root.md#webapp-walkthrough), the following commands show the list, one declaration and the complete machine-readable catalog.
@@ -72,7 +80,7 @@ webapp-root operations --json
 
 Discovery reads the compiled declarations without loading configuration, evaluating guards, invoking scripts or recording an attempt. Older builds may only support `run --help`.
 
-On the target, use `webapp-root status webapp/echo --exit-code --json` to inspect the installed script and its last attempt. Check that `complete` is true and both `selector` and the one resource ID are `webapp/echo`. If the operation declares a probe, read `check` separately from `last`. A healthy probe can coexist with a failed attempt. If `status --help` lacks `[COMPONENT/NAME]`, use full `status --exit-code` and find the same ID.
+On the target, `webapp-root status webapp/echo -i` opens the operation guide and its status. For a structured report, use `webapp-root status webapp/echo --exit-code --json`. Check that `complete` is true and both `selector` and the one resource ID are `webapp/echo`. If the operation declares a probe, read `check` separately from `last`. A healthy probe can coexist with a failed attempt. On [older builds](cli.md#version) without script selection, find the same ID in full status.
 
 Read the body effect, execution identity, input and output notes, prerequisites and verification steps. Treat `unknown` as unresolved and check the component guide or source. The author supplies these notes. A `read-only` effect applies to the script body alone.
 

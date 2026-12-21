@@ -2,11 +2,14 @@
 
 Pipal Root is tested in layers. Core and Workbench had their first full run on one amd64 provider server on 2026-12-10. Results for the first implementation apply only to the binaries named in its record. [What is proven](results/README.md) · [Provider run](results/integration.md#provider-server-real-amd64) · [First implementation](results/first-implementation.md)
 
+The [2026-12-21 guest and inspection record](results/2026-12-21-inspection.md) covers both release archives, the current status selectors, measured process counts and an upgrade of the Discourse example.
+
 ## Test layers
 
 | Layer | Run | Needs | Touches |
 | --- | --- | --- | --- |
 | Unit | `go test ./...` | Go 1.27, macOS or Linux | Provisioning runs against the fake in `internal/system/systemtest`. Boundary checks read source files. Signal tests use the test process and a child process |
+| [Alternate profile](porting.md#test-the-profile-offline) | `go test -count=1 -run '^TestAlternateProfile$' ./packaging` | Go and cached dependencies | One test build with an overlaid profile and an in-memory host |
 | Linux system | `go test ./...` on Linux | The suite runs unprivileged. Atomic root-owned file tests skip unless run as root | Temporary directories, child processes and a fixture HTTP transport |
 | Examples | `go test ./...` inside each of `examples/personal`, `examples/webapp` and `examples/discourse` | Go | In-memory fixtures. The personal starter also checks its TOML and both builds' catalogs with `root.ValidateConfig` |
 | Release controls | `bash tests/integration/test-release.sh` | Go 1.27, Bash, Python 3, `shasum`, `ssh-keygen` | A temporary directory |
@@ -51,7 +54,7 @@ Local guests have limits. OrbStack guests share the host kernel; they are not fu
 
 ## Release archives
 
-`go run ./packaging/build-release.go -out dist` builds static linux/amd64 and linux/arm64 binaries with `CGO_ENABLED=0`, `-trimpath`, no VCS stamp and an empty build ID. It builds each target twice and stops if the archives differ. Each `pipal-root-<version>-linux-<arch>.tar.gz` holds one directory with `LICENSE`, `THIRD-PARTY-NOTICES.md`, `VERSION`, `bin/pipal-root` and `install.sh`, owned by UID 0 with fixed modes. File times come from `SOURCE_DATE_EPOCH`, or 0. The builder publishes both archives and `SHA256SUMS` before printing the checksums to stdout. If that write fails, the command reports the error and the published files stay in place.
+`go run ./packaging/build-release.go -out dist` builds static linux/amd64 and linux/arm64 binaries with `CGO_ENABLED=0`, `-trimpath`, no VCS stamp and `-ldflags='-buildid= -s -w'`. This removes the build ID, symbol table and DWARF data from release binaries. An ordinary `go build` retains debugging information. It builds each target twice and stops if the archives differ. Each `pipal-root-<version>-linux-<arch>.tar.gz` holds one directory with `LICENSE`, `THIRD-PARTY-NOTICES.md`, `VERSION`, `bin/pipal-root` and `install.sh`, owned by UID 0 with fixed modes. File times come from `SOURCE_DATE_EPOCH`, or 0. The builder publishes both archives and `SHA256SUMS` before printing the checksums to stdout. If that write fails, the command reports the error and the published files stay in place.
 
 Verify an archive against a SHA-256 you trust, such as your own rebuild of the same source with the same Go version and `SOURCE_DATE_EPOCH`. `tests/integration/check-release.py` also checks the layout, modes, static ELF, installer bytes, license and notices. The release test signs the checksum list with a temporary Ed25519 key and verifies that a changed list fails. No official release key or install command is published.
 

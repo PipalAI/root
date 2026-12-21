@@ -1,22 +1,19 @@
 package components
 
 import (
-	_ "embed"
 	"errors"
 	"io/fs"
 	"slices"
 
 	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/distro"
 	"github.com/PipalAI/root/internal/resources"
 	"github.com/PipalAI/root/internal/system"
 )
 
-//go:embed apt/pipal-root-docker.sources
-var dockerSource string
-
 var dockerAptSource = resources.RootFile{
-	Path:    "/etc/apt/sources.list.d/pipal-root-docker.sources",
-	Content: dockerSource,
+	Path:    distro.AptSources + "pipal-root-docker.sources",
+	Content: distro.DockerSource(),
 }
 
 var dockerUnits = []string{"docker.service", "docker.socket", "containerd.service"}
@@ -36,10 +33,7 @@ func docker(cfg config.Config) resources.Component {
 		Content: "nf_tables\n",
 		Then:    [][]string{{"/usr/sbin/modprobe", "nf_tables"}},
 	}
-	packages := resources.Packages{Names: []string{
-		"docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin",
-		"docker-compose-plugin", "docker-ce-rootless-extras", "uidmap", "slirp4netns",
-	}}
+	packages := resources.Packages{Names: distro.DockerPackages()}
 	linger := resources.RootFile{Path: "/var/lib/systemd/linger/" + cfg.Developer}
 	c.Resources = append(c.Resources,
 		resources.WithID(modules, "docker/modules"),
@@ -69,7 +63,7 @@ func DockerConflict(f system.Facts) (string, error) {
 	}
 	if masked < len(dockerUnits) && exists(f,
 		"/usr/bin/docker", "/usr/bin/containerd",
-		"/etc/apt/sources.list.d/docker.list", "/etc/apt/sources.list.d/docker.sources",
+		distro.AptSources+"docker.list", distro.AptSources+"docker.sources",
 	) {
 		return reason, nil
 	}

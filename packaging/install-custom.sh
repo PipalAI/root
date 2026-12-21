@@ -14,11 +14,23 @@ case $name in
     fd|mise|gh|hc|tree-sitter|codex) fail "Root reserves $name for a managed launcher." 2 ;;
 esac
 [[ $EUID == 0 ]] || fail 'Run the installer as root.'
-if ! grep -Eqx 'ID=(ubuntu|"ubuntu")' /etc/os-release ||
-   ! grep -Eqx 'VERSION_ID=(26\.04|"26\.04")' /etc/os-release || [[ $(< /proc/1/comm) != systemd ]]; then
+# Read each release identifier once. Never evaluate os-release as a shell script.
+target_release() {
+    awk '
+        function matches(key, value) {
+            return $0 == key value || $0 == key "\"" value "\"" || $0 == key "\047" value "\047"
+        }
+        { sub(/^[ \t\r]+/, ""); sub(/[ \t\r]+$/, "") }
+        /^ID([ \t=]|$)/         { ids++; ok += matches("ID=", "ubuntu") }
+        /^VERSION_ID([ \t=]|$)/ { versions++; ok += matches("VERSION_ID=", "26.04") }
+        END { exit !(ids == 1 && versions == 1 && ok == 2) }
+    ' /etc/os-release
+}
+if ! target_release || [[ $(< /proc/1/comm) != systemd ]]; then
     fail 'Ubuntu 26.04 with systemd is required.' 3
 fi
-case $(dpkg --print-architecture) in
+arch=$(dpkg --print-architecture) || fail 'Could not read the dpkg architecture.' 3
+case $arch in
     amd64) machine=3e00 ;;
     arm64) [[ $# == 3 ]] || fail 'Pass --allow-experimental-platform for arm64.' 3
            machine=b700 ;;

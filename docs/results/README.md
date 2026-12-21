@@ -17,6 +17,7 @@ A feature is documented as working only when a test or a recorded run shows it. 
 | The design record reports that the SSH and firewall switches passed. The shared kernel prevented swap and sysctl checks in that guest. | Local arm64 guest | Not recorded | [Local baseline coverage](baseline-design.md#evidence-so-far) |
 | A later build installed beside the earlier builds, applied all four pending SSH, firewall and tuning resources and passed repeat apply. The printed SSH undo restored the prior policy. A fresh key login worked after reapply. UFW blocked outside IPv4 access to a plain listener and a published rootless Docker port. The settings persisted after reboot and rootless Docker started before developer login. | Ubuntu 26.04 amd64 provider server | 2026-12-10 | [SSH, firewall and tuning](integration.md#provider-server-ssh-firewall-and-tuning) |
 | A fresh agent prepared the personal server build. Installation and a reviewed apply converged on all 15 resources. The developer's terminal survived logout and the user manager started before login on the next boot. | Local Ubuntu 26.04.1 amd64 QEMU guest | 2026-12-14 | [Agent setup](2026-12-14-personal.md) |
+| Component status matched full reports and ran fewer programs. All ten scenarios passed on each architecture. An upgrade kept Docker running, then a repair restored a stopped user manager and Docker. | Ubuntu 26.04.1 guests on amd64 and experimental arm64. Discourse example on arm64 | 2026-12-21 | [Inspection and installation](2026-12-21-inspection.md) |
 
 ## Not proven yet
 

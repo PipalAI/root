@@ -21,9 +21,9 @@ import (
 
 // InstallTool selects the pinned asset and checks the roots used to publish it.
 func (s realSystem) InstallTool(ctx context.Context, t Tool) error {
-	arch := s.Query("dpkg", "--print-architecture")
-	asset, ok := ToolAsset(t, strings.TrimSpace(arch.Out))
-	if arch.Code != 0 || !ok {
+	arch, read := Architecture(s)
+	asset, ok := ToolAsset(t, arch)
+	if !read || !ok {
 		return ErrUnsupported
 	}
 	if s.Euid() != 0 {

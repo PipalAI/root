@@ -94,11 +94,10 @@ func (r pinnedTool) FilePaths() []string {
 
 // Inspect recognizes managed launchers, preserves foreign launchers and reports partial installs.
 func (r pinnedTool) Inspect(f system.Facts) (bool, string, error) {
-	arch := f.Query("dpkg", "--print-architecture")
-	if arch.Code != 0 {
+	architecture, ok := system.Architecture(f)
+	if !ok {
 		return false, "", errors.New("cannot determine target architecture")
 	}
-	architecture := strings.TrimSpace(arch.Out)
 	asset, ok := system.ToolAsset(r.Tool, architecture)
 	if !ok {
 		return false, "", errors.New("unsupported target architecture for workbench")

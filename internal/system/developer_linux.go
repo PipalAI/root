@@ -5,9 +5,10 @@ package system
 import (
 	"context"
 	"io/fs"
-	"os"
 	"slices"
 	"time"
+
+	"github.com/PipalAI/root/internal/distro"
 )
 
 // DevExecute runs a declared vector as the current developer in a separate process group.
@@ -36,7 +37,7 @@ func (s realSystem) DevQuery(u User, a ...string) Result {
 	if !AllowsDeveloperQuery(u, a) || !s.developer(u) {
 		return Result{Code: -1, Err: "developer path or identity unavailable"}
 	}
-	return s.query(devCommand(u, a))
+	return s.query(homeArgv(u, a, s.Euid() == 0))
 }
 
 // DevRun checks root and the current developer before running a fixed home operation.
@@ -44,7 +45,7 @@ func (s realSystem) DevRun(ctx context.Context, u User, stdin []byte, a ...strin
 	if !AllowsDeveloperWrite(u, a, stdin) || s.Euid() != 0 || !s.developer(u) {
 		return fs.ErrPermission
 	}
-	_, err := execute(ctx, devCommand(u, a), queryTimeout, stdin, discardOutput)
+	_, err := execute(ctx, homeArgv(u, a, s.Euid() == 0), queryTimeout, stdin, discardOutput)
 	return err
 }
 
@@ -61,14 +62,10 @@ func (s realSystem) developer(u User) bool {
 	return err == nil && actual == u
 }
 
-func devCommand(u User, a []string) []string {
-	var env []string
-	if os.Geteuid() == 0 {
-		env = []string{
-			"/usr/sbin/runuser", "-u", u.Name, "--", "/usr/bin/gnuenv", "-i",
-			"PATH=" + commandPath, "LANG=C.UTF-8", "LC_ALL=C.UTF-8",
-			"HOME=" + u.Home, "USER=" + u.Name,
-		}
+func homeArgv(u User, a []string, asRoot bool) []string {
+	program := []string{distro.GNUCoreutils + a[0]}
+	if !asRoot {
+		return slices.Concat(program, a[1:])
 	}
-	return slices.Concat(env, []string{"/usr/bin/gnu" + a[0]}, a[1:])
+	return slices.Concat(developerEnvPrefix(u, true), []string{"PATH=" + commandPath}, developerVars(u), program, a[1:])
 }

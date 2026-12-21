@@ -41,15 +41,19 @@ func planID(s system.System, m *machine, cfg config.Config, pending []engine.Pen
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
+func terminalPair(s system.Facts, in io.Reader, out io.Writer) bool {
+	// A terminal input file implements both stream interfaces.
+	input, ok := in.(io.Writer)
+	return ok && s.IsTerminal(input) && s.IsTerminal(out)
+}
+
 func confirm(
 	ctx context.Context, s system.Facts, in io.Reader, out io.Writer, w output.Writer, yes bool,
 ) error {
 	if yes {
 		return nil
 	}
-	// IsTerminal accepts a writer. A terminal input file implements both stream interfaces.
-	input, ok := in.(io.Writer)
-	if !ok || !s.IsTerminal(input) || !s.IsTerminal(out) {
+	if !terminalPair(s, in, out) {
 		return errors.New("confirmation requires a terminal. Review " + paths.Command + " plan, " +
 			"then run apply --yes")
 	}

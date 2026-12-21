@@ -10,9 +10,24 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestHomeArgv(t *testing.T) {
+	u := User{Name: "dev", UID: 1000, Home: "/home/dev"}
+	query := []string{"stat", "--printf=.", "/home/dev/.bashrc"}
+	direct := []string{"/usr/bin/gnustat", "--printf=.", "/home/dev/.bashrc"}
+	wrapped := append([]string{"/usr/sbin/runuser", "-u", "dev", "--", "/usr/bin/gnuenv", "-i",
+		"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8", "LC_ALL=C.UTF-8", "HOME=/home/dev", "USER=dev"}, direct...)
+	if got := homeArgv(u, query, true); !slices.Equal(got, wrapped) {
+		t.Fatalf("from root: got %q, want %q", got, wrapped)
+	}
+	if got := homeArgv(u, query, false); !slices.Equal(got, direct) {
+		t.Fatalf("as developer: got %q, want %q", got, direct)
+	}
+}
 
 func TestInitialSSHDirectoryReservationLinux(t *testing.T) {
 	guest := os.Getenv("PIPAL_ROOT_TEST_SSH_GUEST")

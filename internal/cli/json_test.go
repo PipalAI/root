@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"reflect"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/PipalAI/root/internal/cli"
 	"github.com/PipalAI/root/internal/paths"
 	"github.com/PipalAI/root/internal/system/systemtest"
+	"github.com/PipalAI/root/internal/version"
 )
 
 type reportContract struct {
@@ -25,6 +27,7 @@ type reportContract struct {
 	Complete  bool
 	PlanID    string   `json:"plan_id"`
 	Extra     []string `json:"extra_components"`
+	Summary   map[string]int
 	Findings  []map[string]string
 	Resources []struct {
 		Component, ID, State, Message, Check, As string
@@ -47,6 +50,7 @@ func inspectJSON(t *testing.T, f *systemtest.Fake, args []string, code int, comp
 	var r reportContract
 	if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Schema != 1 || r.Command != args[0] ||
 		got != code || r.ExitCode != code || r.Complete != complete || r.Extra == nil ||
+		(r.Summary != nil) != (complete && r.Command == "status") || r.Summary != nil && r.Summary["total"] != len(r.Resources) ||
 		complete && diag.Len() != 0 || len(f.Mutations()) != 0 ||
 		r.PlanID != "" && (args[0] != "plan" || !complete || f.UID != 0 || len(r.PlanID) != 64) {
 		t.Fatalf("%v: code %d, parse error %v, writes %v\n%s%s", args, got, err, f.Mutations(), &out, &diag)
@@ -57,6 +61,84 @@ func inspectJSON(t *testing.T, f *systemtest.Fake, args []string, code int, comp
 		}
 	}
 	return r
+}
+
+func TestVersionReports(t *testing.T) {
+	first := func(cfg root.Config) root.Component {
+		if cfg != (root.Config{}) {
+			t.Fatal("version loaded configuration")
+		}
+		return root.Component{Name: "webapp"}
+	}
+	guarded := root.Unless(job("operation"), func(root.Facts) (string, error) {
+		t.Fatal("version evaluated a guard")
+		return "", nil
+	})
+	for _, tc := range []struct {
+		machine *string
+		extras  []func(root.Config) root.Component
+		names   []any
+		suffix  string
+	}{
+		{nil, nil, []any{}, ""},
+		{new("private-fixture"), []func(root.Config) root.Component{first, component(guarded)},
+			[]any{"webapp", "demo"}, "Extra components: webapp, demo\n"},
+	} {
+		f := systemtest.New()
+		f.Terminal = true
+		var out, diag bytes.Buffer
+		code := cli.RunContext(t.Context(), tc.machine, []string{"version"}, f, nil, &out, &diag, tc.extras...)
+		text := fmt.Sprintf("Pipal Root %s  (configuration schema %d)\n", version.Version, version.ConfigSchemaVersion)
+		if code != 0 || diag.Len() != 0 || out.String() != text+tc.suffix || len(f.Calls) != 0 {
+			t.Fatal(code, out.String(), diag.String(), f.Calls)
+		}
+		out.Reset()
+		code = cli.RunContext(t.Context(), tc.machine, []string{"version", "--json"}, f, nil, &out, &diag, tc.extras...)
+		want := map[string]any{
+			"schema": float64(1), "command": "version", "exit_code": float64(0), "complete": true,
+			"extra_components": tc.names, "version": version.Version, "config_schema_version": float64(version.ConfigSchemaVersion),
+			"status_selectors": []any{"component", "script"},
+			"target": map[string]any{
+				"id": "ubuntu", "version_id": "26.04", "required_init": "systemd",
+				"stable_arch": "amd64", "experimental_arch": "arm64",
+			},
+		}
+		var got map[string]any
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil || !reflect.DeepEqual(got, want) ||
+			code != 0 || diag.Len() != 0 || len(f.Calls) != 0 {
+			t.Fatal(err, code, out.String(), diag.String(), f.Calls)
+		}
+	}
+}
+
+func TestVersionJSONPreflight(t *testing.T) {
+	f := systemtest.New()
+	out, diag := scriptCLI(t, f, nil, 2, "version", "--json")
+	if out != "" || !strings.Contains(diag, "Missing component factory") || len(f.Calls) != 0 {
+		t.Fatal(out, diag, f.Calls)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var stdout, stderr bytes.Buffer
+	code := cli.RunContext(ctx, nil, []string{"version", "--json"}, f, nil, &stdout, &stderr)
+	if code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "context canceled") || len(f.Calls) != 0 {
+		t.Fatal(code, stdout.String(), stderr.String(), f.Calls)
+	}
+}
+
+func TestOtherReportsOmitVersionFields(t *testing.T) {
+	for _, cmd := range []string{"doctor", "plan", "status", "operations"} {
+		code, out, diag := run(systemtest.Workbench(), cmd, "--json")
+		var fields map[string]json.RawMessage
+		if code != 0 || json.Unmarshal([]byte(out), &fields) != nil {
+			t.Fatal(cmd, code, out, diag)
+		}
+		for _, key := range []string{"version", "config_schema_version", "status_selectors", "target"} {
+			if _, ok := fields[key]; ok {
+				t.Errorf("%s included %s", cmd, key)
+			}
+		}
+	}
 }
 
 func TestCancelledInspections(t *testing.T) {
@@ -95,7 +177,7 @@ func TestCancelledInspections(t *testing.T) {
 					}
 					if format == "--json" {
 						var r reportContract
-						if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Complete || r.ExitCode != code || r.PlanID != "" {
+						if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Complete || r.ExitCode != code || r.PlanID != "" || r.Summary != nil {
 							t.Fatalf("invalid cancellation report: %v, complete %t, exit %d, ID %q", err, r.Complete, r.ExitCode, r.PlanID)
 						}
 					}

@@ -74,19 +74,20 @@ The packages below make up the stock binary, its test support and the release bu
 | --- | --- | --- |
 | `root` | Public Build on Root API | `root.go` defines `Main`, `CommandName`, `Script`, `AptPackages`, `PinnedTool`, `DeveloperDir`, `DeveloperFile`, `RootFile`, `OwnedFile`, `SecretPath` and `Unless` |
 | `cmd/pipal-root` | Stock binary | `main.go` |
-| `internal/cli` | Arguments, composition, dispatch, confirmation, `init`, secret storage | `args.go` parses options. `cli.go` dispatches commands. `json.go` builds structured reports. `operations.go` lists compiled operations. `compose.go` binds components and command permissions. `configured.go` loads configuration and routes plan, status, apply and run. `confirmation.go`, `init.go` and `secret.go` handle their respective inputs |
+| `internal/cli` | Arguments, composition, dispatch, confirmation, `init`, secret storage | `args.go` parses options. `cli.go` dispatches commands. `json.go` builds structured reports. `interactive.go` browses filtered status rows and refreshes the original selection. `operations.go` lists compiled operations. `compose.go` binds components and command permissions. `configured.go` loads configuration and routes plan, status, apply and run. `confirmation.go`, `init.go` and `secret.go` handle their respective inputs |
 | `internal/engine` | Plan, status, apply and run | `plan.go` reports inspection results. `apply.go` applies confirmed work. `run.go` executes named operations. Both mutations use `acquireLock` and `openLog` |
 | `internal/components` | Built-in registry and workbench resources | `registry.go` orders the components. `core.go`, `baseline.go`, `docker.go` and `workbench.go` compose them. `pins.go` holds `workbenchTools`, `pinned_tool.go` inspects launchers, `home.go` manages home items and the embedded `lazyvim/` seed, and `bashrc.go` handles the PATH edit |
 | `internal/resources` | Resource interfaces, inspection and publication | `resource.go` defines `Resource`, `Component`, `Inspection`, `Describe`, `WithID`, `Unless` and `Vectors`. `rootfile.go` publishes files. `script.go` binds scripts, checks their health and reads their last attempts. `packages.go` implements `Packages`. `account.go`, `keys.go` and `symlink.go` handle accounts, initial keys and links |
-| `internal/doctor` | Read-only health report | `doctor.go`: `Run`, `Diagnosis`, `Finding`; `access.go`; `health.go` |
+| `internal/doctor` | Read-only health report | `doctor.go` assembles the findings from `access.go`, `health.go` and the package checks in `apt.go` |
 | `internal/config` | Strict TOML schema 1 | `config.go`: `Config`, `Parse`, `Starter`, `DeveloperName`; `schema.go`: `Validate`, `Problems` |
 | `internal/trust` | Ownership and mode checks on a resolved path | `trust.go`: `Check`, `Running` |
-| `internal/platform` | Platform facts and gates | `platform.go`: `Inspect`, `Supported`, `RequireMutation` |
+| `internal/platform` | Platform policy | `platform.go` reads identifiers, checks the supported release and architectures and requires systemd before changes |
+| `internal/distro` | Compiled [Linux target](porting.md) | `ubuntu.go` supplies the release, GNU executable prefix, service and package names. `ubuntu/` holds the signed vendor source definitions |
 | `internal/output` | Terminal reports, command logs and redaction | `output.go`: `Writer`, `CommandLog`; `redact.go`: `Redact`, `QuoteCommand` |
 | `internal/apperr` | Exit codes | `errors.go`: `Error`, `New`, `Code` |
 | `internal/paths` | Command name and shared host paths | `paths.go` defines `Command`, `Config`, `Secrets`, `StateDir`, `Scripts`, `Logs`, `ApplyLock` and `ValidName` |
 | `internal/version` | Release identity | `Version`, `ConfigSchemaVersion` (1) |
-| `internal/system` | The only host boundary | `system.go`, `host.go`, `real_linux.go`, `command_linux.go`, `write_linux.go`, `developer.go`, `developer_linux.go`, `download_linux.go`, `provision.go`, `policy.go`, `audit.go`, `account.go`, `stub.go`, `terminal_*.go` |
+| `internal/system` | The only host boundary | `system.go`, `host.go`, `real_linux.go`, `command_linux.go`, `write_linux.go`, `developer.go`, `developer_linux.go`, `download_linux.go`, `provision.go`, `apt.go`, `policy.go`, `audit.go`, `account.go`, `stub.go`, `terminal_*.go` |
 | `internal/system/systemtest` | In-memory fake host (test helper) | `fake.go` records calls. `files.go` models nodes and files, `developer.go` models home operations, and `provision.go` models privileged commands, locks and logs. `ubuntu.go` and `workbench.go` supply host and tool fixtures |
 | `testsupport` | Public fake and CLI test entry points | `fake.go` provides `New`, `Ubuntu`, `Workbench`, `Run` and `RunForMachine` |
 | `packaging` | Reproducible release builder (`package main`) | `build-release.go` |
@@ -98,20 +99,20 @@ The packages below make up the stock binary, its test support and the release bu
 Internal imports from `go list -f '{{.ImportPath}}: {{join .Imports " "}}' ./...`, identical for `GOOS=darwin` and `GOOS=linux` except that `internal/system` adds `internal/paths`, `net/http` and `os/exec` on Linux. The `internal/` prefix is omitted.
 
 ```text
-cmd/pipal-root ─► root ─► cli, components, config, paths, resources, system
-cli        ─► apperr components config doctor engine output paths platform resources
+cmd/pipal-root ─► root ─► cli, components, config, distro, paths, resources, system
+cli        ─► apperr components config distro doctor engine output paths platform resources
               system trust version
-doctor     ─► apperr config paths platform resources system trust
+doctor     ─► apperr config distro paths platform resources system trust
 engine     ─► apperr output paths resources system
-components ─► config paths resources system
+components ─► config distro paths resources system
 resources  ─► config output paths system
-platform   ─► apperr paths system
+platform   ─► apperr distro paths system
 trust      ─► system
 output     ─► system
 config     ─► version, github.com/BurntSushi/toml
-system     ─► paths (Linux only)
+system     ─► distro, paths (Linux only)
 systemtest ─► paths system        testsupport ─► root cli systemtest
-packaging  ─► version             apperr, paths, version ─► standard library only
+packaging  ─► version             apperr, distro, paths, version ─► standard library only
 ```
 
 The layering rule: imports point down the diagram. `system` imports no other product package except `paths`. `engine` does not know about components or configuration. `components` and `resources` never import `cli` or `engine`. Only `cli` and `root` see everything. Product code never imports `systemtest`.
@@ -143,7 +144,7 @@ Value types: `File` (mode, UID, GID, links), `User`, `Result` (code, stdout, std
 | `Fake` | `internal/system/systemtest/` | all | In-memory nodes, accounts, scripted commands and a call log |
 | `readOnly` | `system.go` | all | Wraps `Facts`; refuses unlisted `Query` and `DevQuery` vectors |
 
-Shared, OS-neutral logic sits in untagged files so it is tested on macOS: the command predicates (`policy.go`, `developer.go`), `TrustedDirectory` and `PackageStatus` (`provision.go`), and `LoginShell` (`account.go`).
+Untagged files let the same tests run on macOS and Linux. They cover the command predicates in `policy.go` and `developer.go`, directory trust in `provision.go`, login shells in `account.go` and package queries in `apt.go`.
 
 ### Running commands
 
@@ -171,7 +172,7 @@ The read-only wrapper rejects unlisted `Query` and `DevQuery` vectors with code 
 | --- | --- | --- |
 | Queries | `allowedQuery` | `dpkg --print-architecture`, `dpkg --audit`, `apt-config dump`, `systemctl is-system-running`, `sshd -T -C user=root`, `dpkg-query -W -f PackageFormat NAME...`, `sudo -n -l -U NAME` |
 | Executes | `allowedExecute` | the one `useradd` vector; `apt-get --error-on=any update`; `apt-get install -o DPkg::Lock::Timeout=300 --assume-yes --no-install-recommends --no-remove -- PKG...` |
-| Developer reads | `AllowsDeveloperQuery` | `test -e/-L/-f/-d/-r/-w/-x/-s/-O PATH`, `cat -- PATH`, with PATH inside the home |
+| Developer reads | `AllowsDeveloperQuery` | `test -e/-L/-f/-d/-r/-w/-x/-s/-O PATH`, fixed parent and access expressions, `stat --printf=. PATH` and `cat -- PATH` inside the home |
 | Developer writes | `AllowsDeveloperWrite` | `mkdir -p --`, `dd of=PATH conv=excl status=none` (only `dd` takes stdin), `chmod 0600/0644/0700/0755 --`, `mkdir -m 0700 --` to reserve `~/.ssh` or a private PATH stage, and `rmdir --` and `mv -T --` for the PATH edit |
 | Invocation policy | `SetCommands` | Component query and root execute predicates, plus exact root and developer vectors declared on resources |
 
@@ -183,13 +184,15 @@ Outside `internal/system`, `TestOnlySystemAccessesHost` parses the module-root G
 
 ### Platform gate
 
-`platform.Inspect` reads `OS`, `/etc/os-release` (`ID`, `VERSION_ID`), `dpkg --print-architecture` and `/proc/1/comm`. `Supported` accepts Ubuntu 26.04 on amd64, or arm64 with `--allow-experimental-platform`. `RequireMutation`, used by `apply`, `init`, `secret` and `run`, also requires systemd as PID 1. Both failures exit 3 before any write. `doctor`, `plan` and `status` use `Supported` only.
+`platform.Inspect` checks the kernel, then reads `ID` and `VERSION_ID` from `/etc/os-release` on Linux. Duplicate identifiers stop inspection. Only Ubuntu 26.04 proceeds to `system.Architecture` and `/proc/1/comm`. `Supported` accepts amd64, or arm64 with `--allow-experimental-platform`. For `apply`, `init`, `secret`, `run` and `upgrade TOOL --yes`, `RequireMutation` also requires systemd as PID 1. Either refusal exits 3 before any write.
+
+`internal/system/apt.go` defines the dpkg and apt argument vectors used by both callers and command admission. Tool inspection, installation and upgrade use the same architecture query as the platform gate. Components take their ordered package lists from `internal/distro/ubuntu.go` and keep their own resource IDs, opt-ins and vendor source guards.
 
 ## Facts
 
-Nothing is collected ahead of time or cached between runs. Within one `plan` or `status`, `ReportFacts` reuses identical dpkg architecture and package queries. Identity checks, guards and probes still run. Apply uses live queries throughout.
+Within one `plan` or `status`, `ReportFacts` reuses identical dpkg architecture and package queries. It can reuse a negative home symlink check for the same account when the parent chain stays trusted and searchable. The cache excludes entries inside the developer's home. Identity checks, guards and probes still run. Apply uses live queries throughout. Interactive refresh starts a fresh report.
 
-`MissingPackages` queries each resource's names together and restores declaration order. A list with repeated or architecture-qualified names uses individual queries because dpkg can combine requests or omit the architecture in its output. Each requested name needs one unambiguous result. On exit 1, only an explicit missing-package diagnostic accounts for an absent row.
+`MissingPackages` queries each distinct name once in a single batch per resource. It restores declaration order, including repetitions. If any name has an architecture qualifier it uses individual queries because dpkg can omit the architecture in its output. Each requested name needs one unambiguous result. On exit 1, only an explicit missing-package diagnostic accounts for an absent row.
 
 | Fact | Source | Consumers |
 | --- | --- | --- |
@@ -270,7 +273,7 @@ Preserved foreign entries, manual SSH steps and the manual PATH block are `prese
 
 By default, `engine.Inspect(facts, components, writer)` prints one heading per nonempty component and one entry per resource. A multiline message continues on indented lines. It stops at the first inspection error. Plan and status report waiting and pending counts separately, or `Nothing to change.` when neither applies and status needs no attention. Status also reports script health and the most recent operation attempt. When a script needs attention, the total counts both `attention` and `pending` entries. If any completed failures are the only reason for attention on their rows, status splits that total into current findings and history. Both groups still count toward exit 10 with `--exit-code`. [Plan and status](cli.md#plan-and-status)
 
-The terminal and JSON reports share `engine.InspectRows`. It calls `resources.Describe` once per row, reports the state to the selected renderer and collects pending work. Script health, validated attempt records, guard skips and file decisions come directly from `Inspection`. An inspection error stops both renderers on the same row.
+Plain text, JSON and the interactive status browser share `engine.InspectRows`. It calls `resources.Describe` once per row, reports the state to the selected renderer and collects pending work. Script health, validated attempt records, guard skips and file decisions come directly from `Inspection`. An inspection error stops both renderers on the same row.
 
 `engine.Apply(ctx, system, components, writer, confirm)`:
 
@@ -293,20 +296,20 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 
 `Run` and `RunContext` parse the arguments and pass the result to `dispatch`. It holds the `invocation` mutex through command selection, execution and policy cleanup. Both `testsupport` entry points use `RunContext` to leave the test process’s signal handlers alone.
 
-1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status [COMPONENT/NAME]`, `upgrade TOOL`, `secret NAME`, `operations [COMPONENT/NAME]`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
-2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds, `operations`, `run` and single-script `status`, `compose` then validates extension names, component requirements, script declarations and any selector with a zero `Config` before the first host query.
+1. `parse` accepts one command (`version`, `init`, `doctor`, `plan`, `apply`, `status [COMPONENT | COMPONENT/NAME]`, `upgrade TOOL`, `secret NAME`, `operations [COMPONENT/NAME]`, `run COMPONENT/NAME`) and its options. An option on the wrong command is a usage error.
+2. `dispatch` rejects an invalid `paths.Command` with exit 2. For custom builds, `operations`, `run` and scoped `status`, `compose` then validates extension names, component requirements, script declarations and any selector with a zero `Config` before the first host query.
 3. For a [machine-bound entry point](build-on-root.md#bind-a-build-to-a-machine), validate the machine claim before host commands. Help, version and compiled operation discovery skip this step.
-4. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `operations`, `--json`, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
+4. `output.New` checks the report and diagnostic streams separately. Only terminals get color. Help, `version`, `operations`, `--json`, `NO_COLOR`, `TERM=dumb` and `--no-color` disable it.
 5. Dispatch:
 
 | Command | Flow |
 | --- | --- |
 | `--help` or none | Print usage. For `run`, list compiled operations from the zero-configuration pass |
-| `version` | Print `Version` and `ConfigSchemaVersion`; list extras |
+| `version` | Print the release, configuration schema and compiled extras. JSON adds the target platform and available status selectors |
 | `init --print` | Generate the starter using read-only facts. Print the exact bytes or exit 2 if the output filter would alter them |
 | `init` | `RequireMutation`; existing config: report and stop; require root; `starter` picks `--developer`, `SUDO_USER`, the caller, or the only login account with UID 1000–59999, else `dev`; `create_developer` is true only when the account is absent; `TrustedDirectory` on `/etc/pipal-root`; `MkdirAll` 0755; `WriteFileAtomic` 0644 without replace |
 | `doctor` | `doctor.Run` on read-only facts; 11 findings; list extras |
-| `plan`, `status` | `loadConfig` on read-only facts, compose with extras, install invocation policy, then `engine.InspectRows` directly for JSON or through `engine.Inspect` for text. Status also reports health and attempts. With an exact script ID, validate the full catalog and keep the query policy for guards, then inspect only that script |
+| `plan`, `status` | `loadConfig` on read-only facts, compose with extras, install invocation policy, then `engine.InspectRows` directly for JSON or through `engine.Inspect` for text. Status also reports health and attempts. With an exact component name or script ID, validate the full catalog and keep its query policy for guards, then inspect only the selection |
 | `apply` | `loadConfig` with trust checks; compose; `SetCommands`; `engine.Apply` with `confirm`; next steps |
 | `upgrade TOOL` | `WorkbenchTool` selects an enabled stock tool. Only `--latest` requests release metadata. `WorkbenchUpgrade` builds a one-tool plan. Preview uses `engine.Inspect`. With `--yes`, `engine.Apply` revalidates the configuration under the lock and applies only that tool |
 | `secret NAME` | Validate the name, then `loadConfig` with the apply gates. Read bounded stdin, create trusted parents and publish atomically as root:root `0600`. Print the name |
@@ -315,7 +318,7 @@ After a full apply report, `nextSteps` prints the developer's runtime, editor an
 
 `confirm` returns at once with `--yes`. Otherwise stdin and stdout must both be terminals; it prints `Apply these changes? [y/N]` and accepts `y` or `yes`. Confirmation reads only through the answer's newline. A setup action inherits the remaining input. A cancelled context ends the wait.
 
-For [JSON reports](cli.md#json-reports), the CLI selects public report fields and filters dynamic text before encoding. It never serializes complete declarations, file contents, probe streams or raw errors. `complete` records whether inspection finished, independently of individual findings and operation results. Diagnostic text stays on stderr.
+For [JSON reports](cli.md#json-reports), the CLI selects public report fields and filters dynamic text before encoding. It never serializes complete declarations, file contents, probe streams or raw errors. `complete` records whether inspection finished, independently of individual findings and operation results. Diagnostic text stays on stderr. A complete status report includes counts over the selected rows. The interactive browser reuses those rows and counts for navigation. Refresh rechecks the machine claim and reloads the original selection. Opening an operation only shows its guide.
 
 Root's report text passes through `output.Redact`, which masks private and public keys, URL credentials, authorization and cookie headers, bearer tokens, sensitive assignments and known token formats, and strips control characters except newlines and tabs. Setup and operation actions inherit the caller's stdin, stdout and stderr directly. Root does not capture, discard or redact these streams. Probes receive closed stdin and must stay silent. Only `run` reserves stdout for the action. `apply` retains its ordinary plan, confirmation and progress output. Root sends errors to stderr with the validated [compiled command name](build-on-root.md#choose-the-command-name) as the prefix. `apperr.Code` maps an `apperr.Error` to its code and anything else to 1. A launched operation returns its direct result after successful bookkeeping. [Exit code table](cli.md#exit-codes)
 
@@ -338,7 +341,7 @@ Ordinary `plan` and `status` can use a developer-owned configuration. Running cu
 | Root | `apply`, `upgrade TOOL --yes`, `init`, `secret`, `run`, writes under `/etc`, `/var/lib`, `/opt`, `/usr/local/bin`, `apt-get`, `useradd`, downloads, `tar`, `gzip`, declared root vectors | Commands use `run` with the fixed environment. Write methods check EUID 0 |
 | Developer, from root | Every read and write in the developer home | `runuser -u <dev> -- /usr/bin/gnuenv -i PATH=... LANG=C.UTF-8 LC_ALL=C.UTF-8 HOME=<home> USER=<dev> /usr/bin/gnu<cmd> ...` |
 | Developer, from root | Declared developer vectors | `DevExecute` uses the validated developer and the fixed environment and working directory above |
-| Developer, own session | `doctor`, `plan`, `status` | `DevQuery` runs `/usr/bin/gnutest` or `/usr/bin/gnucat` directly when EUID equals the developer UID |
+| Developer, own session | `doctor`, `plan`, `status` | `DevQuery` runs `/usr/bin/gnutest`, `/usr/bin/gnustat` or `/usr/bin/gnucat` directly when EUID equals the developer UID |
 | Any non-root user | `version`, `operations`, `init --print`, `doctor`, `plan`, `status` | Root-only findings report unknown. Home checks for another account fail |
 
 Before each developer command, `developer` rereads the account and requires it to match the `User` value exactly, with a valid name, a UID above 0 and a safe home. Apart from `useradd` creating a new home, root never writes into a home directly, so a link planted there cannot redirect a root write. Scenario 08 runs apply with `dac_override` removed from the bounding set to show the writes need only the developer's rights. Root never grants sudo; doctor reports sudo access as `warn`.
@@ -421,7 +424,7 @@ A separate module calls `root.Main(factories...)` with `func(Config) Component` 
 - **Composition.** `cli.compose` appends extras after the built-ins in argument order. It clones each resource list, binds script declarations with qualified names and prefixes other IDs with `WithID`. For example, `spool` becomes `webapp/spool`.
 - **Local validation.** `root.ValidateConfig` parses bounded TOML and uses the same two passes through `compose` as the CLI. The configured pass must preserve component names and order. Both passes reject duplicate fixed file destinations, including guarded files, scripts and companion probes. Neither pass binds calls or installs command permissions.
 - **Requirements.** Before appending an extra component, `compose` checks each name in `Requires` against the built-ins and the extras already appended. A missing or later component causes exit 2. A built-in counts even when its switches are off. [Component order](build-on-root.md#component-order)
-- **Names.** An empty name or one already used exits 2. Validation runs first with a zero `Config`, before the CLI reads through the supplied `System` interface, and again with the loaded configuration for `plan`, `status`, `apply` and `run`. `version` and `doctor` print `Extra components: ...`.
+- **Names.** An empty, duplicate or [invalid name](build-on-root.md#component-order) exits 2. Validation runs first with a zero `Config`, before the CLI reads through the supplied `System` interface, and again with the loaded configuration for `plan`, `status`, `apply` and `run`. `version` and `doctor` print `Extra components: ...`.
 - **Author API.** `AptPackages`, `RootFile`, `DeveloperDir`, `DeveloperFile` and `PinnedTool` reuse stock resources. `OwnedFile(path, content, mode, then ...[]string)` adds explicit file replacement and follow-ups. `Unless(resource, guard)` can skip a resource with a reason. `WaitFor(resource, guard)` keeps a deferred prerequisite visible. The caller supplies a valid name to `SecretPath(name)`, which builds the path. The CLI validates the name passed to `secret NAME`. [Public API](build-on-root.md#public-api) · [Secret name rules](cli.md#secret)
 - **Command admission.** `setCommandPolicy` collects root and developer vectors through `resources.Vectors`, clones each vector and compares it exactly during admission. `OwnedFile` declares its follow-ups as root vectors. Component `Query` and `Execute` predicates still apply to their respective surfaces. Developer declarations are admitted only on the `DevExecute` surface. `SetCommands` installs the policy for one invocation under the CLI mutex, and the CLI clears it on return. [Command admission](build-on-root.md#command-admission)
 
@@ -437,7 +440,7 @@ The public last-attempt file `/var/lib/pipal-root/last-COMPONENT.NAME` contains 
 
 ## Build, packaging and release
 
-`go run ./packaging/build-release.go [-out dist]` builds both Linux targets with `go build -a -mod=readonly -trimpath -buildvcs=false -ldflags=-buildid=` and `CGO_ENABLED=0 GOAMD64=v1 GOARM64=v8.0 GOWORK=off GOFLAGS=`. It builds each target twice and fails if the archives differ. `SOURCE_DATE_EPOCH` sets every timestamp (default 0).
+`go run ./packaging/build-release.go [-out dist]` builds both Linux targets with `go build -a -mod=readonly -trimpath -buildvcs=false -ldflags='-buildid= -s -w'` and `CGO_ENABLED=0 GOAMD64=v1 GOARM64=v8.0 GOWORK=off GOFLAGS=`. The release omits the symbol table and DWARF data. It builds each target twice and fails if the archives differ. `SOURCE_DATE_EPOCH` sets every timestamp (default 0).
 
 Each `pipal-root-<version>-linux-<arch>.tar.gz` is a PAX archive with fixed modes and no owner names: `LICENSE`, `THIRD-PARTY-NOTICES.md`, `VERSION`, `bin/pipal-root` (0755) and `install.sh` (0755). `SHA256SUMS` lists both archives in `sha256sum` format. Output is staged in `dist/.release-*` and renamed into place.
 
@@ -465,11 +468,12 @@ Project notes report foreground timeout and cancellation checks, root-only secre
 
 ## Where to make a change
 
-- **Add a core package.** Add the name in `internal/components/core.go`. Update the lists in `components_test.go`, `internal/system/systemtest/workbench.go`, `examples/webapp/lifecycle_test.go` and scenario 04. Verify the package on both architectures. Update [CLI and configuration](cli.md).
+- **Port to another Linux release.** Start with the [porting checklist](porting.md). The release, GNU utilities and vendor sources are compiled into the binary.
+- **Add a core package.** Add the name to `CorePackages` in `internal/distro/ubuntu.go`. Update the lists in `components_test.go`, `internal/system/systemtest/workbench.go`, `examples/webapp/lifecycle_test.go` and scenario 04. Verify the package on both architectures. Update [CLI and configuration](cli.md).
 - **Add or bump a pinned tool.** Edit `workbenchTools` in `internal/components/pins.go`. Take the URL and SHA-256 from upstream and check the archive member path. Update [workbench pins](workbench.md), scenario 04 and, for a new tool, `stock_ids_test.go`. Notices cover embedded content only, not downloads. A bump does not replace an installed older version: an existing root-owned launcher to a trusted managed executable counts as present.
 - **Add a resource type.** Implement `Resource` in `internal/resources`, or privately in a component file. `Inspect` uses only `Facts`. Apply the resource only while its planned change is pending. Use a `<component>/<type>:<key>` ID. Add a `System` method in `internal/system` if no existing one fits. Test that inspection makes no `Mutations`.
 - **Add a built-in component.** Add a file in `internal/components`, append it in `All` in `registry.go`, add a row to the [registry](#component-registry), and update `TestBuiltInOrderAndIDs` and `TestStockResourceIDs`.
-- **Add a permitted command vector.** Edit `allowedQuery` or `allowedExecute` in `policy.go`, or `AllowsDeveloperQuery` or `AllowsDeveloperWrite` in `developer.go`. Add accepted and refused cases to `TestMutationCommandPolicy`, `TestDeveloperCommandPolicy` or `TestReadOnlyBoundary`. Check program resolution in `command_linux.go`. Components can also admit optional commands with predicates or exact resource declarations.
+- **Add a permitted command vector.** Edit the package vectors in `apt.go`, `allowedQuery` or `allowedExecute` in `policy.go`, or `AllowsDeveloperQuery` or `AllowsDeveloperWrite` in `developer.go`. Add accepted and refused cases to `TestMutationCommandPolicy`, `TestDeveloperCommandPolicy` or `TestReadOnlyBoundary`. Check program resolution in `command_linux.go`. Components can also admit optional commands with predicates or exact resource declarations.
 - **Add a configuration key.** Requires the maintainer's approval. Add the switch to `Config` in `config.go` and map its key to the field in `fields` in `schema.go`. Edit `Starter` if `init` writes it. Regenerate `examples/minimal.toml`. Extend `config_test.go`, record the decision in [decisions](decisions.md) and document it in [CLI and configuration](cli.md).
 - **Add a doctor check.** Write a function returning `Finding` in `internal/doctor` and add it to the list in `doctor.Run`. Admit any new query vector as above. Extend `doctor_test.go` and the finding count in [CLI and configuration](cli.md).
 

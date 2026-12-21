@@ -15,7 +15,7 @@ def install():
     # An overprivileged App key must never reach the developer.
     access(record)
     require(pwd.getpwnam(name) == user)
-    subprocess.run(["/usr/sbin/runuser", "-u", name, "--", "/usr/bin/gnuenv", "-i",
+    subprocess.run(["/usr/sbin/runuser", "-u", name, "--", "/usr/bin/@GNU@env", "-i",
                     "HOME=" + user.pw_dir, "USER=" + name, __file__, "--receive"],
                    input=record, check=True, timeout=30, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)

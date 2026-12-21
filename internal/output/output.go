@@ -33,10 +33,14 @@ func New(sys system.Facts, out, stderr io.Writer, noColor bool) Writer {
 }
 
 var colors = map[string]string{
+	"muted": "2", "label": "1",
 	"heading": "1;35", "prompt": "1;36", "pending": "36", "waiting": "33",
 	"attention": "1;33", "warn": "1;33", "unknown": "1;33",
 	"fail": "1;31", "pass": "1;32",
 }
+
+// Label styles one filtered part of a terminal line.
+func (w Writer) Label(role, text string) string { return styled(w.color, role, text) }
 
 func styled(enabled bool, role, text string) string {
 	text = strings.TrimRight(Redact(text), "\n")

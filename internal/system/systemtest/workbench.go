@@ -35,7 +35,7 @@ func (f *Fake) Package(n, version string) {
 	if version == "" {
 		r = system.Result{Code: 1, Err: "dpkg-query: no packages found matching " + n}
 	}
-	f.Script(r, "dpkg-query", "-W", "-f", system.PackageFormat, n)
+	f.Script(r, system.PackageLookup(n)...)
 }
 
 // VendorPackages lists the packages requested by the Docker and baseline fixtures.

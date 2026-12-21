@@ -53,17 +53,21 @@ Both paths use the same engine. A switch you omit stays off. To use a private bu
 
 ## Use the CLI
 
-Your agent uses the same CLI you can run yourself. Check `pipal-root version` for the expected build first. These commands inspect the machine or list compiled operations without changing it.
+Check the installed build with `pipal-root version`. On a configured machine, run `pipal-root status -i` in a terminal to [browse status](docs/cli.md#interactive-status). Type `f` and press Enter to see findings, or open a component by number. Use `q` and Enter to quit.
+
+For a quick check, try `pipal-root status workbench`. Agents can read these reports directly with `--json`.
 
 | Command | What it tells you |
 | --- | --- |
+| `pipal-root version --json` | Release, extra components, target platform and supported status selectors, all offline |
 | `pipal-root doctor --json` | Host health, including disk space, update settings and reboot requests |
 | `pipal-root plan --exit-code --json` | What apply would change, including replacements |
-| `pipal-root status --exit-code --json` | Resource state, current checks and previous operation attempts |
-| `pipal-root status COMPONENT/NAME --exit-code --json` | One compiled script in a custom build. Other resources and probes are skipped |
+| `pipal-root status --exit-code --json` | All configured resources, current checks and previous operation attempts |
+| `pipal-root status workbench --exit-code --json` | Just the Workbench tools and home files |
+| `pipal-root status COMPONENT/NAME --exit-code --json` | One setup, check or operation in a custom build |
 | `pipal-root operations --json` | Available operations, who runs them, their effects, inputs and verification steps. The stock list is empty. |
 
-Omit `--json` for text. With `--exit-code`, 10 means pending work or, for status, a check or attempt that needs attention. Look for `waiting` even on exit 0. A missing prerequisite can leave the plan with nothing to apply. [Reading JSON reports](docs/cli.md#json-reports)
+Omit `--json` for text. With `--exit-code`, 10 means pending work or, for status, a check or attempt that needs attention. The status summary and exit code cover only the resources you asked about. Review `waiting` even on exit 0. [Reading JSON reports](docs/cli.md#json-reports) · [Older builds](docs/cli.md#version)
 
 A complete, trusted root plan with pending changes includes a `plan_id`. For an approved noninteractive change, the agent keeps that ID and uses `pipal-root apply --yes --expect-plan ID`. Root refuses a different build, parsed configuration or set of pending changes. On refusal, review a fresh plan. [What the ID covers](docs/cli.md#apply)
 

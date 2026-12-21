@@ -24,11 +24,11 @@ const (
 )
 
 func webapp(cfg root.Config) root.Component {
-	helper := "#!/bin/sh\n/usr/bin/gnutest -f /etc/webapp.conf || exit 1\n"
+	helper := "#!/bin/sh\n/usr/bin/@GNU@test -f /etc/webapp.conf || exit 1\n"
 	echoProgram := "/usr/bin/cat"
 	if exampleRevision == "v2" {
-		helper += "exec /usr/bin/gnutest -x /usr/local/bin/" + root.CommandName() + "\n"
-		echoProgram = "/usr/bin/gnucat"
+		helper += "exec /usr/bin/@GNU@test -x /usr/local/bin/" + root.CommandName() + "\n"
+		echoProgram = root.WithGNUCoreutils("/usr/bin/@GNU@cat")
 	}
 	return root.Component{
 		Name: "webapp",
@@ -45,7 +45,7 @@ func webapp(cfg root.Config) root.Component {
 				Body:    "#!/bin/sh\nexec /usr/bin/git init --quiet -- projects/webapp\n",
 				Check:   "#!/bin/sh\ntest -f projects/webapp/.git/HEAD\n",
 			},
-			root.OwnedFile(helperPath, helper, 0755, []string{"/usr/bin/dash", "-n", helperPath}),
+			root.OwnedFile(helperPath, root.WithGNUCoreutils(helper), 0755, []string{"/usr/bin/dash", "-n", helperPath}),
 			root.Script{
 				Kind:          "operation",
 				Name:          "echo",
@@ -75,7 +75,7 @@ func webapp(cfg root.Config) root.Component {
 				Timeout: time.Minute,
 				Summary: "Check " + secretName + " metadata " +
 					"(store it with " + root.CommandName() + " secret " + secretName + ")",
-				Body: secretReadyProbe(),
+				Body: root.WithGNUCoreutils(secretReadyProbe()),
 			},
 			root.OwnedFile(unitPath, serviceUnit, 0644),
 			root.OwnedFile(timerPath, timerUnit, 0644),
@@ -88,13 +88,13 @@ func secretReadyProbe() string {
 	return `#!/bin/sh
 for parent in / /etc /etc/pipal-root /etc/pipal-root/secrets; do
     [ -d "$parent" ] && [ ! -L "$parent" ] || exit 1
-    metadata=$(/usr/bin/gnustat --format='%a:%u' -- "$parent" 2>/dev/null) || exit 2
+    metadata=$(/usr/bin/@GNU@stat --format='%a:%u' -- "$parent" 2>/dev/null) || exit 2
     mode=${metadata%:*}
     [ "${metadata#*:}" = 0 ] && [ "$((0$mode & 0022))" -eq 0 ] || exit 1
 done
 path=` + root.SecretPath(secretName) + `
 [ -f "$path" ] && [ ! -L "$path" ] || exit 1
-metadata=$(/usr/bin/gnustat --format='%a:%u:%g:%h' -- "$path" 2>/dev/null) || exit 2
+metadata=$(/usr/bin/@GNU@stat --format='%a:%u:%g:%h' -- "$path" 2>/dev/null) || exit 2
 test "$metadata" = '600:0:0:1'
 `
 }

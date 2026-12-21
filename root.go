@@ -18,12 +18,14 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/PipalAI/root/internal/cli"
 	"github.com/PipalAI/root/internal/components"
 	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/distro"
 	"github.com/PipalAI/root/internal/paths"
 	"github.com/PipalAI/root/internal/resources"
 	"github.com/PipalAI/root/internal/system"
@@ -146,6 +148,15 @@ type Tool = system.Tool
 // Asset specifies an HTTPS URL and SHA-256 digest for one architecture.
 // Launchers maps each command name in /usr/local/bin to a path in the unpacked tool.
 type Asset = system.Asset
+
+// GNUCoreutilsPackage provides the GNU utilities used by the target build.
+const GNUCoreutilsPackage = distro.GNUCoreutilsPackage
+
+// WithGNUCoreutils expands the @GNU@ executable prefix in a compiled script.
+// For example, /usr/bin/@GNU@mv selects the target's GNU mv.
+func WithGNUCoreutils(script string) string {
+	return strings.ReplaceAll(script, "@GNU@", distro.GNUPrefix)
+}
 
 // AptPackages requests the missing apt packages in names. Its local ID is "apt-packages".
 func AptPackages(names ...string) Resource {

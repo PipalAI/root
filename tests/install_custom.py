@@ -27,7 +27,7 @@ script = script.replace('stat -c %u "$path") == 0', f'stat -c %u "$path") == {ui
 script = script.replace("0:0:", f"{uid}:{gid}:").replace("chown 0:0", f"chown {uid}:{gid}")
 script = script.replace("-o root -g root", f"-o {uid} -g {gid}")
 script = """
-dpkg() { echo "$ARCH"; }
+dpkg() { echo "$ARCH"; return "$DPKG_STATUS"; }
 mv() {
     command mv "$@"
     if [[ ${!#} == "$INTERRUPT" ]]; then exit 19; fi
@@ -65,7 +65,7 @@ class CustomInstall(unittest.TestCase):
         self.receipt = self.bin / ".ops-root.pipal-root.sha256"
 
     def install(self, data=b"", *, name="ops-root", expected=None, code=0, machine=arch,
-                experimental=None, interrupt=None):
+                experimental=None, interrupt=None, dpkg_status=0):
         args = [name, digest(data) if expected is None else expected]
         if experimental is None:
             experimental = machine == "arm64"
@@ -73,7 +73,7 @@ class CustomInstall(unittest.TestCase):
             args.append("--allow-experimental-platform")
         stop = "./" + str(interrupt.relative_to(self.host)) if interrupt else ""
         result = subprocess.run(["/bin/bash", "-c", script, "install-custom.sh", *args], cwd=self.host,
-                                env={"ARCH": machine, "INTERRUPT": stop}, input=data,
+                                env={"ARCH": machine, "INTERRUPT": stop, "DPKG_STATUS": str(dpkg_status)}, input=data,
                                 capture_output=True, timeout=10)
         self.assertEqual(result.returncode, code, result.stderr)
         if code == 0:
@@ -145,11 +145,15 @@ class CustomInstall(unittest.TestCase):
         self.install(name="ls", code=1)
         self.install(machine="arm64", experimental=False, code=3)
         self.install(machine="other", code=3)
+        self.install(machine="amd64", dpkg_status=1, code=3)
         (self.host / "proc/1/comm").write_text("other\n")
         self.install(code=3)
         (self.host / "proc/1/comm").write_text("systemd\n")
-        (self.host / "etc/os-release").write_text('ID=ubuntu\nVERSION_ID="24.04"\n')
-        self.install(code=3)
+        for release in ('ID=ubuntu\nVERSION_ID="24.04"', 'ID=debian\nVERSION_ID=13',
+                        'ID=other\nID=ubuntu\nVERSION_ID=26.04',
+                        'ID=ubuntu\nVERSION_ID=26.04\nVERSION_ID=13'):
+            (self.host / "etc/os-release").write_text(release + "\n")
+            self.install(code=3)
         self.assertFalse(list(self.bin.iterdir()))
 
     def test_refuse_unmanaged_and_unsafe_paths(self):

@@ -13,6 +13,15 @@ import (
 	"github.com/PipalAI/root/testsupport"
 )
 
+func TestGNUCoreutilsTarget(t *testing.T) {
+	const text = "/usr/bin/@GNU@mv --no-copy && @GNU@test -f file # @OTHER@"
+	const want = "/usr/bin/gnumv --no-copy && gnutest -f file # @OTHER@"
+	if root.GNUCoreutilsPackage != "gnu-coreutils" || root.WithGNUCoreutils(text) != want ||
+		root.WithGNUCoreutils(want) != want {
+		t.Fatal("unexpected target tools", root.GNUCoreutilsPackage, root.WithGNUCoreutils(text))
+	}
+}
+
 func TestValidateConfig(t *testing.T) {
 	const text = "schema_version = 1\nmachine.developer = 'dev'\nagents.codex = true\n"
 	want := root.Config{Developer: "dev", Codex: true}

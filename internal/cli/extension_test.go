@@ -167,6 +167,7 @@ func TestConfiguredScriptCatalog(t *testing.T) {
 		{"added", apply, one, both, differs},
 		{"changed", []string{"status"}, both, []root.Resource{op, changed}, differs},
 		{"changed outside selection", []string{"status", "demo/job"}, both, []root.Resource{op, changed}, differs},
+		{"changed outside component", []string{"status", "core"}, both, []root.Resource{op, changed}, differs},
 		{"changed body", []string{"plan"}, both, []root.Resource{op, changedBody}, differs},
 		{"changed under guard", apply, both, []root.Resource{op, guarded}, differs},
 		{"changed and dropped", apply, both, []root.Resource{changed}, differs},

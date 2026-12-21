@@ -20,8 +20,51 @@ type jsonReport struct {
 	PlanID          string           `json:"plan_id,omitempty"`
 	ExtraComponents []string         `json:"extra_components"`
 	Findings        []doctor.Finding `json:"findings,omitzero"`
+	Summary         *statusSummary   `json:"summary,omitempty"`
 	Resources       []resourceRow    `json:"resources,omitzero"`
 	Operations      []operation      `json:"operations,omitzero"`
+	*versionInfo
+}
+
+type versionInfo struct {
+	Version             string            `json:"version"`
+	ConfigSchemaVersion int               `json:"config_schema_version"`
+	StatusSelectors     []string          `json:"status_selectors"`
+	Target              map[string]string `json:"target"`
+}
+
+type statusSummary struct {
+	Total            int `json:"total"`
+	Pending          int `json:"pending"`
+	CurrentAttention int `json:"current_attention"`
+	HistoryOnly      int `json:"history_only"`
+	Waiting          int `json:"waiting"`
+	Skipped          int `json:"skipped"`
+	Preserved        int `json:"preserved"`
+}
+
+func summarizeStatus(rows []resourceRow) *statusSummary {
+	s := &statusSummary{Total: len(rows)}
+	for _, row := range rows {
+		switch {
+		case row.State == "pending":
+			s.Pending++
+		case row.HistoryOnly:
+			s.HistoryOnly++
+		case row.State == "attention":
+			s.CurrentAttention++
+		}
+		if row.Waiting {
+			s.Waiting++
+		}
+		if row.Skipped {
+			s.Skipped++
+		}
+		if row.Preserved {
+			s.Preserved++
+		}
+	}
+	return s
 }
 
 type resourceRow struct {
@@ -55,6 +98,9 @@ func (r *jsonReport) write(out io.Writer, extras []string, code int, err error) 
 		r.ExtraComponents[i] = output.Redact(name)
 	}
 	r.Complete = err == nil && code != apperr.Unsupported
+	if r.Complete && r.Command == "status" {
+		r.Summary = summarizeStatus(r.Resources)
+	}
 	if err != nil {
 		code = apperr.Code(err)
 	}

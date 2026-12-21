@@ -1,0 +1,52 @@
+// Package distro holds the target release, host tools and package data.
+// Both the system boundary and components consume it without probing the host.
+package distro
+
+import _ "embed"
+
+const (
+	ID       = "ubuntu"
+	Name     = "Ubuntu"
+	Server   = Name + " Server"
+	Release  = "26.04"
+	Codename = "resolute"
+
+	// Ubuntu installs GNU tools alongside an alternate coreutils implementation.
+	GNUCoreutilsPackage = "gnu-coreutils"
+	GNUPrefix           = "gnu"
+	GNUCoreutils        = "/usr/bin/" + GNUPrefix
+	SSHService          = "ssh"
+	UFW                 = "/usr/sbin/ufw"
+	AptConfig           = "/etc/apt/apt.conf.d/"
+	SSHServerPackage    = "openssh-server"
+	UpdatesPackage      = "unattended-upgrades"
+	FirewallPackage     = "ufw"
+	TailscalePackage    = "tailscale"
+	AptSources          = "/etc/apt/sources.list.d/"
+)
+
+// CorePackages returns a fresh list in plan order.
+func CorePackages() []string {
+	return []string{
+		"git", "curl", "ca-certificates", "jq", "unzip", "ripgrep",
+		"fd-find", "fzf", "neovim", "gcc", "g++", "make",
+	}
+}
+
+// DockerPackages includes the rootless runtime's Ubuntu dependencies.
+func DockerPackages() []string {
+	return []string{
+		"docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin",
+		"docker-compose-plugin", "docker-ce-rootless-extras", "uidmap", "slirp4netns",
+	}
+}
+
+//go:embed ubuntu/pipal-root-docker.sources
+var dockerSource string
+
+//go:embed ubuntu/pipal-root-tailscale.sources
+var tailscaleSource string
+
+// DockerSource and TailscaleSource each include the repository's signing key.
+func DockerSource() string    { return dockerSource }
+func TailscaleSource() string { return tailscaleSource }

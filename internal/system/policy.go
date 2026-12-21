@@ -7,7 +7,6 @@ import (
 )
 
 var (
-	packageName                        = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]*(?::[a-z0-9][a-z0-9-]*)?$`)
 	accountName                        = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 	extraQuery, extraExecute, extraDev func([]string) bool
 )
@@ -30,23 +29,10 @@ func admits(predicate func([]string) bool, argv []string) bool {
 	return predicate != nil && len(argv) != 0 && argv[0] != "" && predicate(slices.Clone(argv))
 }
 
-func packageQuery(argv []string) bool {
-	return slices.Equal(argv, []string{"dpkg", "--print-architecture"}) ||
-		len(argv) > 4 && slices.Equal(argv[:4], []string{"dpkg-query", "-W", "-f", PackageFormat}) && packageNames(argv[4:])
-}
-
 func allowedQuery(argv []string) bool {
-	for _, query := range [][]string{
-		{"dpkg", "--audit"},
-		{"apt-config", "dump"},
-		{"systemctl", "is-system-running"},
-		{"sshd", "-T", "-C", "user=root"},
-	} {
-		if slices.Equal(query, argv) {
-			return true
-		}
-	}
-	return packageQuery(argv) ||
+	return packageQuery(argv) || slices.Equal(argv, PackageAudit()) || slices.Equal(argv, AptConfig()) ||
+		slices.Equal(argv, []string{"systemctl", "is-system-running"}) ||
+		slices.Equal(argv, []string{"sshd", "-T", "-C", "user=root"}) ||
 		len(argv) == 5 && slices.Equal(argv[:4], []string{"sudo", "-n", "-l", "-U"}) && accountName.MatchString(argv[4])
 }
 
@@ -58,21 +44,5 @@ func allowedExecute(argv []string) bool {
 			"--shell", "/bin/bash", "--user-group", "--groups", "", "--", name,
 		})
 	}
-	if slices.Equal(argv, []string{"apt-get", "--error-on=any", "update"}) {
-		return true
-	}
-	prefix := []string{
-		"apt-get", "install", "-o", "DPkg::Lock::Timeout=300",
-		"--assume-yes", "--no-install-recommends", "--no-remove", "--",
-	}
-	return len(argv) > len(prefix) && slices.Equal(argv[:len(prefix)], prefix) && packageNames(argv[len(prefix):])
-}
-
-func packageNames(names []string) bool {
-	for _, pkg := range names {
-		if !packageName.MatchString(pkg) {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(argv, AptUpdate()) || packageArgs(argv, AptInstall())
 }

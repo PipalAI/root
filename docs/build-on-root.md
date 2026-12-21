@@ -18,6 +18,8 @@ To share a component across builds, see [Recipes](recipes.md) for the author con
 
 ### Component order
 
+Use a short, printable component name that works as one literal `status` argument. Empty or duplicate names, leading hyphens, surrounding whitespace, nonprinting characters, `/`, `*`, `?`, `[`, `]` and names that change under redaction fail validation. Components that declare scripts also follow the stricter [script naming rules](#compiled-scripts).
+
 If `webapp` needs `database` to come first, set `Requires: []string{"database"}` on the `webapp` component and call `root.Main(database, webapp)`. Declare the requirements even when the factory receives a zero `root.Config`. Root keeps the order you supply and never adds a missing component.
 
 Check the order locally with `version`. If a required component is missing or comes later, Root names both components and exits 2 before inspecting the host.
@@ -127,6 +129,7 @@ The example owns a oneshot `webapp.service` with `StandardInput=null` and `ExecS
 | `Facts`, `System`, `User`, `Result` | Host boundary and values. |
 | `Tool`, `Asset` | Pinned tools and architecture-specific assets. |
 | `AptPackages(names...)` | Local ID `apt-packages`. Requests missing packages. |
+| `GNUCoreutilsPackage`, `WithGNUCoreutils(text)` | The target's apt package and an explicit template expansion for GNU commands. `root.WithGNUCoreutils("/usr/bin/@GNU@mv")` yields `/usr/bin/gnumv` on Ubuntu 26.04. Apply it to trusted compiled text before declaring a file or script. |
 | `RootFile(path, content)` | Local ID `root-file:<path>`. Creates root:root `0644` at an absent path under existing trusted directories. |
 | `ValidatedOwnedFile(path, content, mode, validation)` | Publish only after validating an identical candidate. A foreign destination stops inspection. |
 | `OwnedFile(path, content, mode, then ...[]string)` | Local ID `file:<path>`. Creates or replaces an eligible root-owned file when bytes or permissions differ. Runs follow-up vectors in order after publication. |

@@ -7,6 +7,7 @@ import (
 
 	"github.com/PipalAI/root/internal/apperr"
 	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/platform"
 )
 
 type options struct {
@@ -19,6 +20,7 @@ type options struct {
 	help         bool
 	noColor      bool
 	compact      bool
+	interactive  bool
 	json         bool
 	experimental bool
 	preview      bool
@@ -36,7 +38,7 @@ func (o options) writesUnderLock() bool {
 	return o.command == "apply" || o.command == "run" || o.command == "upgrade" && o.yes
 }
 
-func (o options) singleScriptStatus() bool {
+func (o options) scopedStatus() bool {
 	return o.command == "status" && o.operand != ""
 }
 
@@ -56,6 +58,7 @@ func parse(args []string, name *string) (options, error) {
 	}
 	flags := map[string]*bool{
 		"-h": &o.help, "--help": &o.help, "--no-color": &o.noColor,
+		"-i": &o.interactive, "--interactive": &o.interactive,
 		"--json": &o.json, "--compact": &o.compact, "--exit-code": &o.exitCode,
 		"--print": &o.preview, "--latest": &o.latest, "--yes": &o.yes,
 		"--allow-experimental-platform": &o.experimental,
@@ -134,10 +137,12 @@ func (o options) validate() error {
 		return usage("--expect-plan requires apply --yes.")
 	case o.exitCode && o.command != "plan" && o.command != "status":
 		return usage("--exit-code belongs to plan and status.")
-	case o.json && !slices.Contains([]string{"doctor", "plan", "status", "operations"}, o.command):
-		return usage("--json belongs to doctor, plan, status and operations.")
+	case o.json && !slices.Contains([]string{"version", "doctor", "plan", "status", "operations"}, o.command):
+		return usage("--json belongs to version, doctor, plan, status and operations.")
 	case o.json && o.compact:
 		return usage("Choose either --json or --compact.")
+	case o.interactive && (o.command != "status" || o.compact || o.json):
+		return usage("Use --interactive with status alone or a status selector, without --compact or --json.")
 	case o.compact && !slices.Contains([]string{"doctor", "plan", "apply", "status"}, o.command):
 		return usage("--compact belongs to doctor, plan, apply and status.")
 	}
@@ -146,7 +151,8 @@ func (o options) validate() error {
 
 // The parser accepts exactly the commands with a help entry.
 var commandHelp = map[string]string{
-	"version": "\n\nShow the release and configuration schema version.",
+	"version": " [--json]\n\nShow the release and configuration schema version.\n" +
+		"Use --json to include the target platform and supported status selectors.",
 	"init": " [--developer NAME] [--print]\n\nCreate " + paths.Config +
 		". Use --print for a read-only preview.",
 	"doctor": " [--config PATH] [--compact | --json]\n\nInspect the host. Use --compact to hide passing findings.",
@@ -161,12 +167,13 @@ var commandHelp = map[string]string{
 		"Preview the compiled pin or use --latest to look up the publisher's stable release.\n" +
 		"Use --yes as root to verify the download and switch the launcher.\n" +
 		"Tools: codex, gh, herdr-core, mise, tree-sitter.",
-	"status": " [COMPONENT/NAME] [--config PATH] [--exit-code] [--compact | --json]\n\n" +
+	"status": " [COMPONENT | COMPONENT/NAME] [--config PATH] [--exit-code] [--compact | --json | -i]\n\n" +
 		"Report resource state. On script rows, check= shows current health and last= shows the most recent attempt.\n" +
 		"History only means a completed failure is the sole reason for attention on that row.\n" +
-		"Give one exact setup, check or operation ID to inspect only that script.\n" +
+		"Give an exact component name or the exact ID of one setup, check or operation.\n" +
 		"With --exit-code, pending changes or items needing attention return 10.\n" +
-		"Use --compact to show pending and waiting resources and items needing attention.",
+		"Use --compact to show pending and waiting resources and items needing attention.\n" +
+		"Use -i or --interactive in a terminal to browse, search and refresh a read-only snapshot.",
 	"secret": " NAME [--config PATH]\n\n" +
 		"Store or rotate a secret as root. Redirect a protected file or pipe 1 byte to 1 MiB " +
 		"to standard input.",
@@ -181,24 +188,30 @@ func help(cmd string) string {
 	if cmd == "" {
 		body = `<command> [options]
 
-Commands
-  version     Show release and configuration schema version
+Commands for inspection
+  status      Check the machine, a component or a script. Use -i to explore
+  doctor      Check the host, access and available resources
+  plan        Review proposed changes
+  operations  List or describe compiled operations without running them
+  version     Show the release and configuration schema
+
+Setup and changes
   init        Create the starter configuration
-  doctor      Check the host
-  plan        Show configured resources and proposed changes
   apply       Confirm and apply planned changes
   upgrade     Preview or apply one Workbench tool upgrade
-  status      Inspect current resources
   secret      Store a named secret from standard input
-  operations  List or describe compiled operations
-  run         Run a compiled operation
+  run         Run a compiled operation and record the attempt
 
-Use --json with doctor, plan, status or operations for a structured report.`
+Try
+  ` + paths.Command + ` status -i
+  ` + paths.Command + ` status workbench --exit-code --json
+
+Use --json with version, doctor, plan, status or operations for a structured report.`
 	}
 	return "Usage: " + paths.Command + " " + body + `
 
 Shared options
-  --allow-experimental-platform  Accept Ubuntu 26.04 on arm64
+  --allow-experimental-platform  Accept ` + platform.ExperimentalTarget + `
   --no-color                     Disable terminal colors
   -h, --help                     Show help`
 }

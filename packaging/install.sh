@@ -44,11 +44,21 @@ for option do
     esac
 done
 
+# Read each release identifier once. Never evaluate os-release as a shell script.
+target_release() {
+    awk '
+        function matches(key, value) {
+            return $0 == key value || $0 == key "\"" value "\"" || $0 == key "\047" value "\047"
+        }
+        { sub(/^[ \t\r]+/, ""); sub(/[ \t\r]+$/, "") }
+        /^ID([ \t=]|$)/         { ids++; ok += matches("ID=", "ubuntu") }
+        /^VERSION_ID([ \t=]|$)/ { versions++; ok += matches("VERSION_ID=", "26.04") }
+        END { exit !(ids == 1 && versions == 1 && ok == 2) }
+    ' /etc/os-release
+}
+
 [ "$(id -u)" = 0 ] || fail "Run the installer as root."
-[ "$(uname -s)" = Linux ] && [ -r /etc/os-release ] || unsupported "Ubuntu 26.04 is required."
-# shellcheck source=/dev/null
-. /etc/os-release
-[ "${ID:-}" = ubuntu ] && [ "${VERSION_ID:-}" = 26.04 ] || unsupported "Ubuntu 26.04 is required."
+if [ "$(uname -s)" != Linux ] || ! target_release; then unsupported "Ubuntu 26.04 is required."; fi
 arch=$(dpkg --print-architecture) || unsupported "Could not read the dpkg architecture."
 case $arch in
     amd64) ;;

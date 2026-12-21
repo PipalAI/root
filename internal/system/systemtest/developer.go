@@ -10,13 +10,19 @@ import (
 	"github.com/PipalAI/root/internal/system"
 )
 
-// DevQuery simulates test and cat for the supplied account. A failed check returns code 1.
+// DevQuery simulates test, stat and cat for the supplied account.
 func (f *Fake) DevQuery(u system.User, a ...string) system.Result {
 	unknown := system.Result{Code: -1, Err: "developer path is unsafe or unavailable"}
 	err := f.record("DevQuery", append([]string{u.Name}, a...)...)
 	if err != nil || f.UID != 0 && f.UID != u.UID || f.Accounts[u.Name] != u ||
 		!system.AllowsDeveloperQuery(u, a) {
 		return unknown
+	}
+	if a[0] == "stat" {
+		if _, err := f.resolveAs(a[2], false, &u); err != nil {
+			return system.Result{Code: 1, Err: "stat failed"}
+		}
+		return system.Result{Out: "."}
 	}
 	// The admitted expressions are conjunctions with at most one final negated test.
 	for len(a) > 3 {
@@ -181,9 +187,9 @@ func (f *Fake) InstallTool(_ context.Context, tool system.Tool) error {
 	if err := f.record("InstallTool", tool.Name, tool.Version); err != nil {
 		return err
 	}
-	arch := f.Query("dpkg", "--print-architecture")
-	a, ok := system.ToolAsset(tool, strings.TrimSpace(arch.Out))
-	if arch.Code != 0 || !ok {
+	arch, read := system.Architecture(f)
+	a, ok := system.ToolAsset(tool, arch)
+	if !read || !ok {
 		return system.ErrUnsupported
 	}
 	if f.UID != 0 {

@@ -1,0 +1,42 @@
+# Porting Root to another Linux release
+
+Root targets Ubuntu Server 26.04 on amd64. Arm64 on that release requires `--allow-experimental-platform`. Run `pipal-root version --json` anywhere to see the compiled `target`. Run `doctor --json` on the intended machine to check its actual platform.
+
+A nearby target with apt, dpkg, GNU coreutils and systemd can reuse the CLI, TOML schema, resource engine, plan confirmation, command log and script catalog. A different package manager also needs a new package implementation. A system without systemd needs changes to service operations, timers, user sessions, the host baseline and several optional recipes.
+
+## Start with the target data
+
+| Area | Where to work | What to verify |
+| --- | --- | --- |
+| Distribution and release | [Compiled profile](../internal/distro/ubuntu.go) and [gate](../internal/platform/platform.go) | Exact `ID` and `VERSION_ID`, package architecture and PID 1. Unknown or ambiguous releases must stop before package queries. |
+| Package manager | [Command vectors and output parsing](../internal/system/apt.go), [package resource](../internal/resources/packages.go) and [health checks](../internal/doctor/apt.go) | Installed, absent, held, incomplete and ambiguous package states. Preserve the refresh and no-removal guarantees. |
+| Accounts and home | [Host lookups](../internal/system/real_linux.go), [developer commands](../internal/system/developer.go), [Linux execution](../internal/system/developer_linux.go) and [paths](../internal/paths/paths.go) | NSS, account creation, absolute program paths, `runuser`, a clean environment and GNU semantics for file publication. Check the `fd` launcher and reboot indicator. |
+| Access and services | [Baseline](../internal/components/baseline.go) and [Docker preparation](../internal/components/docker.go) | OpenSSH configuration and service name, UFW rules, swap, sysctl, service masks, linger, cgroups and the available kernel modules. |
+| Vendor packages | [Source definitions](../internal/distro/ubuntu/) and [source tests](../internal/distro/ubuntu_test.go) | Validate each vendor's distribution, suite, signing key and package names independently. Keep each repository behind its own reviewed opt-in. |
+| Installation | [Stock installer](../packaging/install.sh), [custom installer](../packaging/install-custom.sh) and [target tests](../packaging/target_test.go) | Each standalone installer must check the target before installing or running the payload. Review any private bootstrap gate too. |
+| Extensions | [Build on Root](build-on-root.md#public-api) and [recipes](recipes.md) | Use `root.GNUCoreutilsPackage` and `root.WithGNUCoreutils` when a script requires the GNU implementation. Check pinned releases, architecture support, service names and paths of every selected recipe. |
+
+The profile supplies data at build time. Only [the system boundary](architecture.md#platform-and-boundary) reads the host or runs commands on behalf of Go code. Keep command construction and admission together. Retain the live identity checks before developer commands and the separate permission checks before writes.
+
+## Test the profile offline
+
+Run `go test -count=1 -run '^TestAlternateProfile$' ./packaging` at the module root. The [overlay](../packaging/testdata/profile.json) replaces only the production profile with a [fictitious target](../packaging/testdata/distro_test.go). The [test](../packaging/testdata/profile_test.go) checks version and help, refuses the Ubuntu fixture, then uses the alternate release, package names and apt directories on an in-memory host. It exercises doctor, plan, apply and status with both vendor switches enabled. No privileged access or network connection is needed with the Go dependencies cached.
+
+The fixture uses placeholder sources. An actual port needs verified source definitions and fresh guest tests.
+
+## Prove the port in disposable guests
+
+1. Record a normal build's refusal on the candidate system, including both installers. Compare [snapshots](../tests/integration/guest/snapshot.sh) around refusal tests and read-only reports.
+2. Build an isolated test version with the candidate target data. Go's `-overlay` can substitute a profile during development while keeping the checkout and ordinary builds unchanged. Use the real guest release file and package database.
+3. Start with account creation and core tools. Keep SSH, firewall, tuning, Docker and Tailscale disabled. Review the full plan in a disposable guest, apply that exact plan, then verify a clean second plan. Check root and developer views, the installed tools, preserved files, package removals and the apt sources.
+4. Verify existing-account and conflict handling, stale-plan refusals, lock contention and unsupported releases. Exercise enabled services, vendor sources, kernel settings, access recovery and reboot separately. Use the [test matrix](testing.md) before changing the support policy.
+
+## Debian 13 trial
+
+On 2026-12-21, a disposable arm64 Debian 13 guest with systemd and GNU coreutils 9.7 ran a test build with only the Go profile replaced. It used Debian's release identifiers, `coreutils` and unprefixed GNU binaries. The first trial used only the original Debian package sources. Both normal installers and the normal binary refused Debian with exit 3 and an unchanged snapshot.
+
+The test build created `dev`, installed the stock core packages and pinned Workbench tools, and configured the developer home. Enabling Codex added its launcher and developer instructions. All 15 resources reported present, the second plan had no changes, and all 12 Workbench rows matched between root and the developer. The guest kept its original apt sources and removed no packages.
+
+A separate guest ran the Discourse example with an existing local developer. The temporary profile provided Docker's Debian repository for the `trixie` suite and retained the embedded signing key. Rootless Docker, the user manager and dv worked. Plan and status stayed clean across reboot with 25 resources. Adding the Debian Tailscale source and enabling its switch produced three pending resources. After the reviewed apply all 28 were present. Tailscale remained signed out. The [guest record](results/2026-12-21-inspection.md#debian-profile-experiment) gives the test scope and binary digests.
+
+The normal builds still target Ubuntu. A Debian release needs its own installer checks, source tests, access and firewall review, service recovery and upgrade and migration tests. These runs staged test binaries directly in disposable guests. No Debian build or runtime platform switch ships with Root.

@@ -100,7 +100,7 @@ func buildArchiveTwice(arch, prefix, stage string, epoch time.Time) ([]byte, err
 func build(arch, prefix, output string, epoch time.Time) ([]byte, error) {
 	// Recompile even when the previous build populated the same Go cache.
 	cmd := exec.Command("go", "build",
-		"-a", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-buildid=",
+		"-a", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-buildid= -s -w",
 		"-o", output, "./cmd/pipal-root",
 	)
 	cmd.Env = append(os.Environ(),

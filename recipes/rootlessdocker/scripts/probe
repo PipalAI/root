@@ -35,21 +35,22 @@ directories() {
 
 single_link() {
     local links
-    links=$(gnustat -c %h -- "$1") && [[ $links == 1 ]]
+    links=$(@GNU@stat -c %h -- "$1") && [[ $links == 1 ]]
 }
 
 regular() {
-    [[ ! -L $1 && -f $1 && -O $1 && -r $1 ]] && single_link "$1"
+    [[ ! -L $1 && -f $1 && -O $1 && -r $1 ]]
 }
 
 # Ordinary jq drops earlier duplicate keys. Each value has one stream event
 # at its decoded path, either a leaf or the close of a nonempty container (whose
 # event names its last child). Check uniqueness before building the object.
 json_object() {
-    local size
+    local metadata
     regular "$1" || exit 2
-    size=$(gnustat -c %s -- "$1") || exit 2
-    (( size <= 1048576 )) || exit 2
+    metadata=$(@GNU@stat -c '%h:%s' -- "$1") || exit 2
+    [[ $metadata =~ ^1:(0|[1-9][0-9]{0,6})$ ]] || exit 2
+    (( BASH_REMATCH[1] <= 1048576 )) || exit 2
     jq -L /dev/null -ner --stream --arg host "$endpoint" '
         [limit(4097; inputs | if (.[0] | length) > 64 then error("too deep") else . end)] |
         select(length <= 4096) |
@@ -170,7 +171,8 @@ inspect_service() {
     # moby docker-v29.10.2 contrib/dockerd-rootless-setuptool.sh install_systemd,
     # BIN=/usr/bin, PATH=/usr/bin:/bin, no flags (ExecStart ends in a space).
     regular "$unit" || exit 2
-    digest=$(gnusha256sum < "$unit") || exit 2
+    single_link "$unit" || exit 2
+    digest=$(@GNU@sha256sum < "$unit") || exit 2
     [[ $digest == '52626d6d5bac94bf5cc3e3aef969183e740ce0926ea340ef082195b502ba792d  -' &&
         ${state[LoadState]} == loaded && ${state[FragmentPath]} == "$unit" ]] || exit 2
     case $enablement in

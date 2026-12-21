@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/PipalAI/root/internal/distro"
 )
 
 // Streams carries the raw standard streams for a compiled script action.
@@ -98,25 +100,55 @@ func SeedAuthorizedKeys(ctx context.Context, s System, u User, data []byte) erro
 	return s.DevRun(ctx, u, nil, "chmod", "0600", "--", key)
 }
 
+func developerEnvPrefix(u User, asRoot bool) []string {
+	const env = distro.GNUCoreutils + "env"
+	if asRoot {
+		return []string{"/usr/sbin/runuser", "-u", u.Name, "--", env, "-i"}
+	}
+	return []string{env, "-i"}
+}
+
+func developerVars(u User) []string {
+	return []string{"LANG=C.UTF-8", "LC_ALL=C.UTF-8", "HOME=" + u.Home, "USER=" + u.Name}
+}
+
 func developerArgv(u User, argv []string, asRoot bool) []string {
 	if u.UID < 1000 || !homePath(u, u.Home) {
 		return nil
 	}
-	env := []string{
-		"/usr/bin/gnuenv", "-i", "-C", u.Home,
-		"PATH=" + u.Home + "/.local/bin:" + u.Home + "/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin",
-		"LANG=C.UTF-8", "LC_ALL=C.UTF-8", "HOME=" + u.Home, "USER=" + u.Name,
-		"XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(u.UID),
-	}
-	if asRoot {
-		return slices.Concat([]string{"/usr/sbin/runuser", "-u", u.Name, "--"}, env, argv)
-	}
-	return append(env, argv...)
+	path := "PATH=" + u.Home + "/.local/bin:" + u.Home + "/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
+	return slices.Concat(developerEnvPrefix(u, asRoot), []string{"-C", u.Home, path}, developerVars(u),
+		[]string{"XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(u.UID)}, argv)
 }
 
 func homePath(u User, path string) bool {
 	return u.UID > 0 && accountName.MatchString(u.Name) && ValidTarget(u.Home) &&
 		(path == u.Home || strings.HasPrefix(path, u.Home+"/") && filepath.Clean(path) == path)
+}
+
+// IsReport distinguishes plan and status from apply's read-only inspections.
+func IsReport(f Facts) bool {
+	ro, _ := f.(readOnly)
+	return ro.observations != nil
+}
+
+// HomeLink checks the home entry as the developer. Only reuse a negative
+// result when the developer cannot replace that entry. Members of the home
+// and every apply inspection always get fresh checks.
+func HomeLink(f Facts, u User) Result {
+	ro, _ := f.(readOnly)
+	cache := ro.observations
+	if cache != nil && homePath(u, u.Home) && TrustedSearchPath(f, filepath.Dir(u.Home), false) == nil {
+		if result, ok := cache.Load(u); ok {
+			return result.(Result)
+		}
+		r := f.DevQuery(u, "test", "-L", u.Home)
+		if r.Code == 1 && r.Err == "" {
+			cache.Store(u, r)
+		}
+		return r
+	}
+	return f.DevQuery(u, "test", "-L", u.Home)
 }
 
 // AllowsDeveloperQuery checks the read vector and the path in the developer's home.
@@ -126,6 +158,9 @@ func AllowsDeveloperQuery(u User, argv []string) bool {
 	}
 	path := argv[2]
 	switch argv[0] {
+	case "stat":
+		// Probe an absolute path without following the final link or printing its name.
+		return len(argv) == 3 && argv[1] == "--printf=."
 	case "cat":
 		return len(argv) == 3 && argv[1] == "--"
 	case "test":

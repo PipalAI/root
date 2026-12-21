@@ -56,6 +56,10 @@ func TestDeveloperVectorGuardsGnuenv(t *testing.T) {
 	if got := DeveloperVector(u, argv); !slices.Equal(got, want) {
 		t.Fatal(got, want)
 	}
+	// Probes run by the developer skip only the runuser prefix.
+	if got := developerArgv(u, argv, false); !slices.Equal(got, want[4:]) {
+		t.Fatal(got, want[4:])
+	}
 	for _, bad := range []User{
 		{Name: "-dev", UID: 1000, Home: "/home/dev"},
 		{Name: "dev", UID: 0, Home: "/home/dev"},

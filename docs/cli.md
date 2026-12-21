@@ -12,12 +12,12 @@ The examples use the default command `pipal-root`. For a [custom build](build-on
 
 | Command | Needs root | Changes the host | Prints |
 | --- | --- | --- | --- |
-| `version` | No | No | `Pipal Root <version>  (configuration schema 1)` |
+| `version [--json]` | No | No | Release, configuration schema and extra components. [JSON](#version) also gives the target platform and status selectors |
 | `init` | Yes, unless the file exists | Creates `/etc/pipal-root/config.toml` if absent | One result line |
 | `init --print` | No | No | The starter configuration |
 | `doctor` | No. Two checks need root | No | Eleven findings and a summary |
 | `plan` | No. Run as root or as the developer | No | Each resource with its state, then a count |
-| `status [COMPONENT/NAME]` | Same as `plan` | No | Resource state, checks and last attempts across the machine or for one compiled script |
+| `status [COMPONENT \| COMPONENT/NAME]` | Same as `plan` | No | Resource state, checks and last attempts across the machine, for one configured component or for one compiled script |
 | `apply` | Yes | Yes | The plan, a prompt, the log path, progress and next steps |
 | `upgrade TOOL [--latest]` | No | No | The current launcher and the target release, or a refusal |
 | `upgrade TOOL [--latest] --yes` | Yes | Installs a verified newer release and switches its launcher when needed | The plan for that tool, the log path and progress |
@@ -32,8 +32,9 @@ The examples use the default command `pipal-root`. For a [custom build](build-on
 | `--config PATH` | `doctor`, `plan`, `apply`, `status`, `secret`, `run`, `upgrade` | Read PATH instead of `/etc/pipal-root/config.toml`. `--config=PATH` also works |
 | `--developer NAME` | `init` | Name the developer account in the starter |
 | `--print` | `init` | Print the starter instead of writing it |
-| `--json` | `doctor`, `plan`, `status`, `operations` | Print one [JSON report](#json-reports) on stdout |
+| `--json` | `version`, `doctor`, `plan`, `status`, `operations` | Print one [JSON report](#json-reports) on stdout |
 | `--compact` | `doctor`, `plan`, `apply`, `status` | Hide passing checks and present resources. [Compact reports](#compact-reports) |
+| `-i`, `--interactive` | `status` | [Browse, search and refresh](#interactive-status) a read-only report in a terminal |
 | `--exit-code` | `plan`, `status` | Exit 10 for pending resources. Status also reports script attention with exit 10 |
 | `--yes` | `apply`, `upgrade` | Confirm the apply plan without a prompt or execute the selected upgrade |
 | `--expect-plan ID` | `apply --yes` | Refuse a different set of pending changes under the lock. Use the ID from the [reviewed plan](#apply) |
@@ -55,14 +56,38 @@ Use `--compact` to focus on remaining work. Omit it for the full report, includi
 
 Waiting rows remain visible in all three compact resource reports. The option leaves inspections, exit codes, command logging and script streams unchanged.
 
+### Interactive status
+
+Run `pipal-root status -i` to browse by component. To inspect just one component, start with `pipal-root status workbench -i`. A selection with one resource opens its details directly. The header shows the scope, access level (`root` or `limited view`) and time of the last inspection in UTC.
+
+Type a shortcut and press Enter.
+
+| Shortcut | Action |
+| --- | --- |
+| A number on the page | Open a component or see a resource's full ID and details |
+| Enter alone | Go back one level |
+| `n`, `p` | Next or previous page of 12 rows |
+| `f` | Show pending, waiting and attention rows, including past failures, plus skipped and preserved items |
+| `a` | List all resources in scope |
+| `o` | List operations. Open one to read its guide without running it |
+| `/text` | Search IDs, messages, states, script kinds and labels such as `history only`, ignoring case |
+| `r` | Inspect the original selection again |
+| `q` | Quit |
+
+Navigation and search use the same snapshot. Filters cover the whole scope you started with, even inside a component. Only `r` repeats the checks, including any required machine claim. Refresh keeps the current filter or component when possible. A resource stays open only if its ID is unique in both snapshots and still visible.
+
+Both input and output must be terminals. A pipe, `--json` or `--compact` with `-i` exits 2 before inspection. After a successful inspection, quitting or reaching end of input returns 0 by default. With `--exit-code`, it returns 10 for pending work or attention anywhere in the latest snapshot, even when a filter hides those rows.
+
 ### JSON reports
 
-Use `--json` for a complete list of findings, resources or operations. It cannot be combined with `--compact`. Help stays plain text. Diagnostics go to stderr. The usual [exit codes](#exit-codes) apply, including 10 only when `--exit-code` was requested.
+Use `--json` for one structured report. It cannot be combined with `--compact` or `-i`. Help stays plain text. Diagnostics go to stderr. The usual [exit codes](#exit-codes) apply, including 10 only when `--exit-code` was requested.
 
 ```sh
+pipal-root version --json
 pipal-root doctor --json
 pipal-root plan --exit-code --json
 pipal-root status --exit-code --json
+pipal-root status core --exit-code --json
 pipal-root operations --json
 ```
 
@@ -72,11 +97,12 @@ Every report has `schema` (currently 1), `command`, `exit_code`, `complete` and 
 
 | Command | Report fields |
 | --- | --- |
+| `version` | `version`, `config_schema_version`, `target` and `status_selectors`. [Build details and older versions](#version) |
 | `doctor` | `findings` in display order with `title`, `status` and `message`. A developer can see `unknown` for checks requiring root |
 | `plan`, `status` | `resources` in inspection order with `component`, `id`, `state` and `message`. State is `present`, `pending`, `waiting`, `attention` or `error`. An error ends the list at the failing resource |
 | `operations` | `operations` sorted by ID, empty on stock builds. An exact selector returns a one-element list. [Operation fields](#operations) |
 
-Only `status COMPONENT/NAME --json` includes a top-level `selector`. A complete report for one script has exactly one resource with that ID. Both `complete` and `exit_code` refer to that script alone. For a machine-wide status report, check that `selector` is absent. Use the exact compiled IDs in the JSON catalog and resource rows. Root filters free-form summaries and guard messages separately so redaction cannot hide a script's check result or last attempt.
+For machine-wide status, check that the top-level `selector` is absent. Otherwise match `selector` to the request. In a complete component report, every row's `component` must match. A complete script report has exactly one row with the requested `id`. The resources, `complete`, `exit_code` and counts refer to that selection. Root filters component names and free-form text separately from compiled script IDs, check results and last attempts.
 
 A complete `plan --json` with pending work includes `plan_id` when run as root with a trusted executable and configuration. Developer reports, untrusted inputs, incomplete reports and converged plans omit it.
 
@@ -86,13 +112,33 @@ Script rows include `script_kind` (`setup`, `check` or `operation`) and `as` (`r
 
 On a status row, `history_only: true` means a completed nonzero exit is the sole reason for `attention`. Root inspected the operation, found its files in place and passed any declared check. An operation without a check supplies no evidence of service health. A pending repair, preserved file, guard skip, unmet prerequisite, failed or unavailable check, or missing exit prevents the marker.
 
-To count current findings in a complete status report, count `pending` and `attention` rows except those marked `history_only: true`. Report those previous failures separately and review `waiting` even on exit 0. Older builds omit the marker on every row, so this rule keeps their failures visible.
+Only complete status reports include a top-level `summary`. It counts the returned resources once, without additional checks.
+
+| Count | Meaning |
+| --- | --- |
+| `total` | Number of resource rows |
+| `pending` | Rows in state `pending` |
+| `current_attention` | Rows in state `attention` excluding history-only failures |
+| `history_only` | Rows marked `history_only: true` |
+| `waiting`, `skipped`, `preserved` | Rows with each flag set. These counts can overlap the states above |
+
+Add `pending` and `current_attention` for current findings. Report `history_only` separately. All three count toward exit 10 with `--exit-code`. Review `waiting`, `skipped` and `preserved` even on exit 0. On older builds without a summary, count the rows directly and treat attention as current unless `history_only` is true.
 
 | Example `last` value | Meaning |
 | --- | --- |
 | `{}` | No recorded attempt |
 | `{"started":"2026-01-01T12:00:00Z"}` | Incomplete attempt. The process might still be running |
 | `{"started":"2026-01-01T12:00:00Z","exit_code":7}` | The most recent attempt recorded exit 7. Zero indicates success |
+
+### version
+
+`pipal-root version` and `pipal-root version --json` work offline. They validate compiled declarations without checking the machine claim, reading configuration or running probes. Use `doctor` to check the host.
+
+The JSON report gives the release in `version`, the TOML schema in `config_schema_version` and the compiled extensions in `extra_components`. Check `status_selectors` for the accepted forms, currently `["component","script"]`. The stock build understands both forms and has no compiled scripts.
+
+The `target` object describes the platform the build supports. Its fields are `id` (`ubuntu`), `version_id` (`26.04`), `required_init` (`systemd` for changes), `stable_arch` (`amd64`) and `experimental_arch` (`arm64`).
+
+If an older build rejects `version --json`, use `version` and check `status --help`. The usage `[COMPONENT | COMPONENT/NAME]` accepts both forms. The older `[COMPONENT/NAME]` accepts scripts only. If the requested form is missing or unclear, find the rows in a full status report. Its exit code covers the whole machine. Omit `--json` on builds without JSON support.
 
 ### init
 
@@ -126,7 +172,9 @@ A missing default configuration is a `skip` with an `init` hint. Invalid content
 
 Both inspect the machine against the configuration and show resource state. Status adds live script health and operation history in custom builds. Neither writes anything. Run them as root or as the developer. As another account the full report exits 1 when it cannot inspect the developer's home.
 
-Use `status COMPONENT/NAME` for one exact setup, check or operation ID from a custom build. Root still checks the machine claim when required, the platform, configuration, trust and the full script catalog. It inspects the selected script and its guards, skipping other resources and probes. Unknown IDs, patterns and ordinary resource IDs exit 2 before host inspection. Omit the ID for full status. Both `plan` and `apply` always cover the full configuration.
+Run `status` for the whole machine. Use `status COMPONENT` with an exact component name from the report headings, such as `status core` or `status workbench`. Custom builds also accept their extension names. For one setup, check or operation, use `status COMPONENT/NAME`. Copy the exact `id` from a row with `script_kind` in `status --json`. Both `plan` and `apply` always cover the full configuration.
+
+Root inspects only the selected resources and their guards and probes. The usual machine claim, platform, configuration, trust and full catalog checks still apply. Unknown names, patterns and ordinary resource IDs exit 2 before host inspection. A component with no configured resources, such as `docker` when `docker.rootless` is off, exits 2 after configuration is loaded.
 
 Here is a shortened first plan on amd64.
 
@@ -274,7 +322,7 @@ There is no state database. Each run inspects the machine as it is. Every other 
 | --- | --- | --- |
 | 0 | Success | Any command that completes. `init` when the file exists. `plan` or `status` without `--exit-code`, or with no pending items and no status attention |
 | 1 | Failure or refusal | A missing, unsafe or mismatched machine claim. A `fail` finding in `doctor`. An inspection error. `apply`, `upgrade TOOL --yes`, `secret` or `run` without root, a trusted executable or a trusted configuration. Missing confirmation, a decline or an interruption during apply. A failed command, conflict, launch or bookkeeping error. A secret input read error or unsafe or failed write. `init` without root or with an unsafe `/etc/pipal-root` |
-| 2 | Invalid usage or configuration | Invalid compiled command or machine name. Unknown command or option, an option on the wrong command, a missing value. A missing, unreadable or invalid configuration for `plan`, `status`, `apply`, `upgrade`, `secret` or `run`. An unknown or disabled Workbench tool. A missing or unreadable `--config` for `doctor`. An invalid developer, secret, extension or operation name or declaration. A starter preview that would require redaction. Empty or oversized secret input |
+| 2 | Invalid usage or configuration | Invalid compiled command or machine name. Unknown command or option, an option on the wrong command, a missing value. An invalid status selector or a selected component with no configured resources. A missing, unreadable or invalid configuration for `plan`, `status`, `apply`, `upgrade`, `secret` or `run`. An unknown or disabled Workbench tool. A missing or unreadable `--config` for `doctor`. An invalid developer, secret, extension or operation name or declaration. A starter preview that would require redaction. Empty or oversized secret input |
 | 3 | Unsupported platform | Platform outside Ubuntu 26.04 amd64 or opted-in arm64. For `init`, `apply`, `upgrade TOOL --yes`, `secret` and `run`, PID 1 must be systemd |
 | 4 | Locked | Another apply, upgrade or run holds `/var/lib/pipal-root/lock` |
 | 10 | Pending or needs attention | `plan --exit-code` found apply work. `status --exit-code` found apply work, unhealthy or unavailable script state, or a failed or incomplete attempt |

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/PipalAI/root/internal/apperr"
+	"github.com/PipalAI/root/internal/distro"
 	"github.com/PipalAI/root/internal/paths"
 	"github.com/PipalAI/root/internal/system"
 )
@@ -25,49 +26,80 @@ type Facts struct {
 	PIDOne string
 }
 
-// Supported accepts amd64 on the target release and arm64 when experimental is enabled.
+// The gate, command help and doctor share the same release and architecture policy.
+const (
+	StableArch         = "amd64"
+	RequiredInit       = "systemd"
+	Target             = distro.Name + " " + distro.Release
+	ExperimentalArch   = "arm64"
+	ExperimentalTarget = Target + " on " + ExperimentalArch
+	UnsupportedHint    = "Unsupported platform. Use " + distro.Server + " " + distro.Release +
+		" on " + StableArch + ". Arm64 requires --allow-experimental-platform."
+)
+
+func (f Facts) targetRelease() bool {
+	return f.Kernel == "linux" && f.ID == distro.ID && f.Release == distro.Release
+}
+
+// Supported accepts amd64 on the target release and arm64 with an explicit opt-in.
 func (f Facts) Supported(experimental bool) bool {
-	return f.Kernel == "linux" && f.ID == "ubuntu" && f.Release == "26.04" &&
-		(f.Arch == "amd64" || experimental && f.Arch == "arm64")
+	return f.targetRelease() && (f.Arch == StableArch || experimental && f.Arch == ExperimentalArch)
 }
 
 // RequireMutation requires a supported platform with systemd as PID 1 before host changes.
 func (f Facts) RequireMutation(experimental bool) error {
 	if !f.Supported(experimental) {
-		return apperr.New(apperr.Unsupported, "Unsupported platform. Use Ubuntu Server 26.04 "+
-			"on amd64 (arm64 requires --allow-experimental-platform). Nothing was changed.")
+		return apperr.New(apperr.Unsupported, UnsupportedHint+" Nothing was changed.")
 	}
-	if f.PIDOne != "systemd" {
+	if f.PIDOne != RequiredInit {
 		return apperr.New(apperr.Unsupported,
-			"Unsupported platform. Host changes require systemd as PID 1. Nothing was changed.")
+			"Unsupported platform. Host changes require "+RequiredInit+" as PID 1. Nothing was changed.")
 	}
 	return nil
 }
 
-// Inspect reads Linux release, architecture and init facts. Missing or invalid identifiers
-// are left empty. On other operating systems it returns only the kernel name.
+// Inspect only queries architecture and init on the target Linux release.
+// Missing or invalid identifiers are left empty.
 func Inspect(sys system.Facts) Facts {
 	f := Facts{Kernel: sys.OS()}
 	if f.Kernel != "linux" {
 		return f
 	}
 	data, err := sys.ReadFile(paths.OSRelease)
-	if err == nil {
-		for line := range strings.SplitSeq(string(data), "\n") {
-			key, v, _ := strings.Cut(line, "=")
-			switch key {
-			case "ID":
-				f.ID = token(v)
-			case "VERSION_ID":
-				f.Release = token(v)
-			}
+	if err != nil {
+		return f
+	}
+	var ids, releases int
+	for line := range strings.SplitSeq(string(data), "\n") {
+		key, v, _ := strings.Cut(strings.Trim(line, " \t\r"), "=")
+		// Count malformed fields too, so a second declaration cannot hide.
+		if i := strings.IndexAny(key, " \t"); i >= 0 {
+			key, v = key[:i], ""
+		}
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[0] == v[len(v)-1] {
+			v = v[1 : len(v)-1]
+		}
+		switch key {
+		case "ID":
+			ids++
+			f.ID = token(v)
+		case "VERSION_ID":
+			releases++
+			f.Release = token(v)
 		}
 	}
-	if r := sys.Query("dpkg", "--print-architecture"); r.Code == 0 {
-		f.Arch = token(r.Out)
+	// Never choose between conflicting declarations when authorizing a host.
+	if ids > 1 || releases > 1 {
+		return Facts{Kernel: f.Kernel}
+	}
+	if !f.targetRelease() {
+		return f
+	}
+	if arch, ok := system.Architecture(sys); ok {
+		f.Arch = token(arch)
 	}
 	if comm, err := sys.ReadFile(paths.PIDOne); err == nil {
-		f.PIDOne = token(string(comm))
+		f.PIDOne = token(strings.TrimSuffix(string(comm), "\n"))
 	}
 	return f
 }
@@ -75,10 +107,6 @@ func Inspect(sys system.Facts) Facts {
 var identifier = regexp.MustCompile(`^[a-zA-Z0-9_.+-]{1,64}$`)
 
 func token(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[0] == s[len(s)-1] {
-		s = s[1 : len(s)-1]
-	}
 	if identifier.MatchString(s) {
 		return s
 	}

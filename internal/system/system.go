@@ -169,24 +169,24 @@ func DiskStats(s Facts, path string) (uint64, int, int, error) {
 // NewReadOnly exposes only Facts and enforces the query policy before forwarding calls.
 func NewReadOnly(s Facts) Facts { return readOnly{Facts: s} }
 
-// ReportFacts shares identical package observations within one read-only report.
-func ReportFacts(s Facts) Facts { return readOnly{Facts: s, packages: new(sync.Map)} }
+// ReportFacts shares package observations and protected home entry checks within one report.
+func ReportFacts(s Facts) Facts { return readOnly{Facts: s, observations: new(sync.Map)} }
 
 type readOnly struct {
-	packages *sync.Map
+	observations *sync.Map
 	// Facts limits the wrapper's method set to observations, even after a type assertion.
 	Facts
 }
 
 // Query checks the invocation's read policy before forwarding argv.
 func (s readOnly) Query(argv ...string) Result {
-	if s.packages != nil && packageQuery(argv) {
+	if s.observations != nil && packageQuery(argv) {
 		key := strings.Join(argv, "\x00")
-		if r, ok := s.packages.Load(key); ok {
+		if r, ok := s.observations.Load(key); ok {
 			return r.(Result)
 		}
 		r := s.Facts.Query(argv...)
-		s.packages.Store(key, r)
+		s.observations.Store(key, r)
 		return r
 	}
 	if !canQuery(argv) {

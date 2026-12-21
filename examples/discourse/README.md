@@ -65,6 +65,7 @@ Repeat `discourse-root plan --exit-code` and `discourse-root status --exit-code`
 In a fresh developer login, check the actual PATH. The sample leaves shell startup alone. Include `$HOME/.local/bin` and `$HOME/.local/share/mise/shims` in the session PATH. Verify that `docker` resolves to `/usr/bin/docker` and `dv` to the mise shim. Check for Docker overrides and confirm the selected context is `rootless` at `unix://$XDG_RUNTIME_DIR/docker.sock` before contacting the engine.
 
 ```sh
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"
 command -v docker
 command -v dv
 docker context inspect --format '{{.Name}}|{{.Endpoints.docker.Host}}'
@@ -82,4 +83,4 @@ After an interrupted dv update check status and the active pin, finish any pendi
 
 The [Ubuntu 26.04 amd64 trial at `32f1c9a`](../../docs/results/2026-12-13-discourse.md) covered setup and reboot before developer login, repair of a stopped Docker user unit and cold, warm and stale dv checks. The preview returned HTTP 200 over SSH after an out-of-memory kill and the addition of temporary swap. Extraction copied one file byte for byte into a fresh clone.
 
-A stopped user manager required a manual restart in that trial. In [two recovery trials with the fix](../../docs/results/2026-12-13-manager-recovery.md), inspection left the manager stopped and one apply restored the manager and Docker each time. Archive checksum rejection, live dv updates, interrupted updates and tool resolution in a fresh login remain untested. Use a disposable clone for extraction. It can reset branches and discard local changes.
+A stopped user manager required a manual restart in that trial. In [two recovery trials with the fix](../../docs/results/2026-12-13-manager-recovery.md), inspection left the manager stopped and one apply restored the manager and Docker each time. An [arm64 guest trial](../../docs/results/2026-12-21-inspection.md#rootless-docker-upgrade-and-recovery) verified a fresh login after reboot. Plain Docker used the rootless context. The session PATH above exposed the dv shim. Archive checksum rejection, live dv updates and interrupted updates remain untested. Use a disposable clone for extraction. It can reset branches and discard local changes.

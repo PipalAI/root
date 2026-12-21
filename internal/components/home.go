@@ -47,8 +47,23 @@ type homeItem struct {
 // ID identifies a stock developer-home item by its relative path.
 func (r homeItem) ID() string { return "workbench/home:" + r.path }
 
+func (r homeItem) checkPath() error {
+	if !filepath.IsLocal(r.path) || filepath.Clean(r.path) != r.path || r.path == "." {
+		return errors.New("cannot establish a safe developer home")
+	}
+	for part := range strings.SplitSeq(r.path, "/") {
+		if len(part) > 255 {
+			return errors.New("a developer path component exceeds 255 bytes")
+		}
+	}
+	return nil
+}
+
 // Inspect checks the path as the developer, or describes it provisionally for a missing account.
 func (r homeItem) Inspect(f system.Facts) (bool, string, error) {
+	if err := r.checkPath(); err != nil {
+		return false, "", err
+	}
 	user, err := f.LookupUser(r.developer)
 	if errors.Is(err, fs.ErrNotExist) {
 		return true, r.pendingAccount(), nil
@@ -62,6 +77,9 @@ func (r homeItem) Inspect(f system.Facts) (bool, string, error) {
 
 // Apply creates the item or publishes the opted-in Bash PATH edit as the developer.
 func (r homeItem) Apply(ctx context.Context, s system.System) error {
+	if err := r.checkPath(); err != nil {
+		return err
+	}
 	user, err := s.LookupUser(r.developer)
 	if err != nil {
 		return errors.New("cannot look up the developer account")
@@ -108,20 +126,31 @@ func (r homeItem) pendingAccount() string {
 }
 
 func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
-	if !filepath.IsLocal(r.path) || filepath.Clean(r.path) != r.path || r.path == "." ||
-		user.UID <= 0 || !system.ValidTarget(user.Home) {
+	if user.UID <= 0 || !system.ValidTarget(user.Home) {
 		return homeState{}, errors.New("cannot establish a safe developer home")
 	}
 	target := user.Home
-	linked, err := r.test(f, user, target, "-L")
-	if err != nil {
-		return homeState{}, err
+	home := system.HomeLink(f, user)
+	if home.Err != "" || home.Code != 0 && home.Code != 1 {
+		return homeState{}, r.pathError()
 	}
+	linked := home.Code == 0
 	for part := range strings.SplitSeq(r.path, "/") {
 		if linked {
 			return r.unsafeParent()
 		}
 		child := filepath.Join(target, part)
+		// Reports usually find existing entries. A successful lstat also proves
+		// the parent is searchable. Apply goes straight to the creation checks.
+		if system.IsReport(f) && r.kind != homePATH && child == user.Home+"/"+r.path {
+			entry := f.DevQuery(user, "stat", "--printf=.", child)
+			if entry.Code == 0 && entry.Out == "." && entry.Err == "" {
+				return r.present(), nil
+			}
+			if entry.Code != 1 {
+				return homeState{}, r.pathError()
+			}
+		}
 		// GNU test evaluates every operand. Only follow a parent already checked for links.
 		step := f.DevQuery(user, "test", "-d", target, "-a", "-x", target, "-a", "!", "-L", child)
 		if step.Err != "" || step.Code != 0 && step.Code != 1 {
@@ -165,7 +194,11 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 			return r.create(f, user, target)
 		}
 	}
-	return homeState{message: "~/" + r.path + " is present; left unchanged."}, nil
+	return r.present(), nil
+}
+
+func (r homeItem) present() homeState {
+	return homeState{message: "~/" + r.path + " is present; left unchanged."}
 }
 
 func (r homeItem) create(f system.Facts, user system.User, target string) (homeState, error) {

@@ -39,8 +39,7 @@ func (p Packages) Apply(ctx context.Context, s system.System) error {
 	if err != nil || len(missing) == 0 {
 		return err
 	}
-	update := []string{"apt-get", "--error-on=any", "update"}
-	if err := Command(ctx, s, 15*time.Minute, "apt-get update", update); err != nil {
+	if err := Command(ctx, s, 15*time.Minute, "apt-get update", system.AptUpdate()); err != nil {
 		return err
 	}
 	// Another package manager can finish work while apt refreshes the lists.
@@ -48,11 +47,7 @@ func (p Packages) Apply(ctx context.Context, s system.System) error {
 	if err != nil || len(missing) == 0 {
 		return err
 	}
-	args := []string{
-		"apt-get", "install", "-o", "DPkg::Lock::Timeout=300", "--assume-yes",
-		"--no-install-recommends", "--no-remove", "--",
-	}
-	return Command(ctx, s, 30*time.Minute, "apt-get install", append(args, missing...))
+	return Command(ctx, s, 30*time.Minute, "apt-get install", system.AptInstall(missing...))
 }
 
 // Command runs a checked argument vector and reports a failed step.

@@ -45,7 +45,7 @@ reject() {
 printf 'different\n' >"$work/wrong"
 for arch in amd64 arm64; do
     CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOAMD64=v1 GOARM64=v8.0 GOFLAGS='' \
-        go build -mod=readonly -trimpath -buildvcs=false -ldflags=-buildid= -o "$work/expected" ./cmd/pipal-root
+        go build -mod=readonly -trimpath -buildvcs=false -ldflags='-buildid= -s -w' -o "$work/expected" ./cmd/pipal-root
     sha=$(shasum -a 256 "$work/expected" | cut -d' ' -f1)
     archive=$work/first/pipal-root-0.0.0-fixture-linux-$arch.tar.gz
     "${check[@]}" "$archive" THIRD-PARTY-NOTICES.md packaging/install.sh "$arch" "$sha"

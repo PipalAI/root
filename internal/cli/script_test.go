@@ -130,6 +130,8 @@ func TestScriptStatusScope(t *testing.T) {
 		t.Fatal(r)
 	}
 	for _, bad := range [][]string{
+		{"status", "dem"}, {"status", "demo/"}, {"status", "demo*"}, {"status", "demo", "job"},
+		{"plan", "demo"}, {"apply", "demo", "--yes"}, {"run", "demo"}, {"operations", "demo"},
 		{"status", "demo/other"}, {"status", "demo/job", "extra"}, {"status", "demo/*"},
 		{"status", "demo/file:/etc/demo"}, {"plan", "demo/job"}, {"apply", "demo/job", "--yes"},
 	} {

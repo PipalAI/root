@@ -24,4 +24,4 @@ case ${BASH_REMATCH[1]} in
 esac
 
 # logind derives Linger from this file. Calling loginctl could start logind.
-gnutest -f "/var/lib/systemd/linger/$PIPAL_ROOT_DEVELOPER"
+@GNU@test -f "/var/lib/systemd/linger/$PIPAL_ROOT_DEVELOPER"

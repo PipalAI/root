@@ -13,9 +13,11 @@ import (
 
 	"github.com/PipalAI/root/internal/apperr"
 	"github.com/PipalAI/root/internal/config"
+	"github.com/PipalAI/root/internal/distro"
 	"github.com/PipalAI/root/internal/doctor"
 	"github.com/PipalAI/root/internal/output"
 	"github.com/PipalAI/root/internal/paths"
+	"github.com/PipalAI/root/internal/platform"
 	"github.com/PipalAI/root/internal/resources"
 	"github.com/PipalAI/root/internal/system"
 	"github.com/PipalAI/root/internal/version"
@@ -66,10 +68,15 @@ func dispatch(
 	// The zero-config pass validates the compiled declarations before the first host query.
 	var declared composition
 	err := errors.Join(parseErr, ctx.Err())
-	if err == nil && (len(extra) > 0 || o.command == "run" || o.command == "operations" || o.singleScriptStatus()) {
+	if err == nil && (len(extra) > 0 || o.command == "run" || o.command == "operations" || o.scopedStatus()) {
 		declared, err = compose(ctx, config.Config{}, extra, o, composition{})
 	}
-	if err == nil && !o.help && o.command != "" && o.command != "version" && o.command != "operations" {
+	if err == nil && o.interactive && !o.help && !terminalPair(s, streams.In, streams.Out) {
+		err = usage("Interactive status requires a terminal for input and output. Use status --json for a pipe.")
+	}
+	showHelp := o.help || o.command == ""
+	offline := showHelp || o.command == "version" || o.command == "operations"
+	if err == nil && !offline {
 		err = o.machine.check(system.NewReadOnly(s))
 	}
 	if err != nil {
@@ -81,14 +88,13 @@ func dispatch(
 	if o.command == "run" {
 		messages = streams.Err
 	}
-	showHelp := o.help || o.command == ""
-	w := output.New(s, messages, streams.Err, o.noColor || showHelp || o.json || o.command == "operations")
+	w := output.New(s, messages, streams.Err, o.noColor || offline || o.json)
 	w.Compact = o.compact
 	var report *jsonReport
 	if o.json && !showHelp {
 		report = &jsonReport{Schema: 1, Command: o.command}
-		if o.singleScriptStatus() {
-			report.Selector = o.operand // Matched a validated compiled script in compose.
+		if o.scopedStatus() {
+			report.Selector = o.operand
 		}
 	}
 	code := apperr.OK
@@ -108,12 +114,25 @@ func dispatch(
 			err = w.Text("No compiled operations.")
 		}
 	case o.command == "version":
-		err = w.Text(fmt.Sprintf("Pipal Root %s  (configuration schema %d)",
-			version.Version, version.ConfigSchemaVersion))
+		if report != nil {
+			report.versionInfo = &versionInfo{
+				Version: version.Version, ConfigSchemaVersion: version.ConfigSchemaVersion,
+				StatusSelectors: []string{"component", "script"},
+				Target: map[string]string{
+					"id": distro.ID, "version_id": distro.Release, "required_init": platform.RequiredInit,
+					"stable_arch": platform.StableArch, "experimental_arch": platform.ExperimentalArch,
+				},
+			}
+		} else {
+			err = w.Text(fmt.Sprintf("Pipal Root %s  (configuration schema %d)",
+				version.Version, version.ConfigSchemaVersion))
+		}
 	case o.command == "init":
 		err = initConfig(s, o, w)
 	case o.command == "doctor":
 		code, err = runDoctor(ctx, system.NewReadOnly(system.WithQueryContext(s, ctx)), o, w, report)
+	case o.interactive:
+		code, err = interactiveStatus(ctx, s, streams, w, o, extra, declared)
 	case o.command == "secret":
 		if _, _, err = loadConfig(system.NewReadOnly(s), o, false); err == nil {
 			err = storeSecret(ctx, s, streams.In, w, o)

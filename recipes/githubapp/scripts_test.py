@@ -33,7 +33,7 @@ GIT_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/dev/null", "GIT_CONFIG_GLOBAL": "/
 
 
 def script(name):
-    return (SCRIPTS / name).read_text()
+    return (SCRIPTS / name).read_text().replace("@GNU@", "gnu")
 
 
 def fixture_git(*args, **kwargs):

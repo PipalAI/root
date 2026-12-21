@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/PipalAI/root/internal/apperr"
 	"github.com/PipalAI/root/internal/components"
@@ -104,21 +103,14 @@ func runConfiguredCommand(
 		}
 		return 0, nil
 	default: // plan, status
-		// Keep the full catalog and query policy for guards. Only narrow inspection.
-		if o.singleScriptStatus() {
-			name, _, _ := strings.Cut(o.operand, "/")
-			selected.components = []resources.Component{{
-				Name: name, Resources: []resources.Resource{selected.scripts[o.operand]},
-			}}
-		}
 		var pending []engine.PendingRow
 		if report != nil {
 			count := 0
-			for _, c := range selected.components {
+			for _, c := range selected.inspection {
 				count += len(c.Resources)
 			}
 			report.Resources = make([]resourceRow, 0, count)
-			pending, err = engine.InspectRows(ctx, facts, selected.components, nil, report.row)
+			pending, err = engine.InspectRows(ctx, facts, selected.inspection, nil, report.row)
 			if err == nil && review && trusted && len(pending) > 0 {
 				report.PlanID, err = planID(s, o.machine, cfg, pending)
 				if ctx.Err() != nil {
@@ -126,7 +118,7 @@ func runConfiguredCommand(
 				}
 			}
 		} else {
-			pending, err = engine.Inspect(ctx, facts, selected.components, w)
+			pending, err = engine.Inspect(ctx, facts, selected.inspection, w)
 		}
 		if err == nil && o.exitCode && len(pending) > 0 {
 			return apperr.Pending, nil
@@ -176,9 +168,7 @@ func loadConfig(s system.Facts, o options, probes bool) (config.Config, bool, er
 				errors.New(o.command + " requires the root administration session")
 		}
 	} else if !host.Supported(o.experimental) {
-		return config.Config{}, false, apperr.New(apperr.Unsupported,
-			"Unsupported platform. Use Ubuntu Server 26.04 on amd64 or opt into arm64 "+
-				"with --allow-experimental-platform.")
+		return config.Config{}, false, apperr.New(apperr.Unsupported, platform.UnsupportedHint)
 	}
 
 	path := cmp.Or(o.config, paths.Config)

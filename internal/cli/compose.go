@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/PipalAI/root/internal/components"
 	"github.com/PipalAI/root/internal/config"
@@ -16,6 +19,7 @@ import (
 
 type composition struct {
 	components []resources.Component
+	inspection []resources.Component // Keep the full catalog and query policy for guards.
 	extraNames []string
 	scripts    map[string]*resources.Script
 }
@@ -51,8 +55,8 @@ func compose(
 		extraNames: make([]string, 0, len(extra)),
 		scripts:    make(map[string]*resources.Script, len(declared.scripts)),
 	}
-	hasComponent := func(name string) bool {
-		return slices.ContainsFunc(result.components, func(c resources.Component) bool {
+	componentIndex := func(name string) int {
+		return slices.IndexFunc(result.components, func(c resources.Component) bool {
 			return c.Name == name
 		})
 	}
@@ -68,11 +72,19 @@ func compose(
 		if declared.scripts != nil && c.Name != declared.extraNames[index] {
 			return composition{}, usage("Component name differs from its compile-time declaration: " + declared.extraNames[index])
 		}
-		if c.Name == "" || hasComponent(c.Name) {
+		if c.Name == "" || componentIndex(c.Name) >= 0 {
 			return composition{}, usage("Invalid or duplicate extension name: " + c.Name)
 		}
+		// A displayed component must round-trip as one literal status operand,
+		// never as a flag, a script ID or a different redacted name.
+		if !utf8.ValidString(c.Name) || strings.TrimSpace(c.Name) != c.Name ||
+			strings.HasPrefix(c.Name, "-") || strings.ContainsAny(c.Name, "/*?[]") ||
+			strings.ContainsFunc(c.Name, func(r rune) bool { return !unicode.IsPrint(r) }) || output.Redact(c.Name) != c.Name {
+			return composition{}, usage("Invalid extension name. Use a printable name without surrounding spaces, " +
+				"options, paths, patterns or sensitive text.")
+		}
 		for _, required := range c.Requires {
-			if !hasComponent(required) {
+			if componentIndex(required) < 0 {
 				return composition{}, usage(fmt.Sprintf("Component %q requires %q to be listed before it.", c.Name, required))
 			}
 		}
@@ -101,8 +113,22 @@ func compose(
 		result.components = append(result.components, c)
 		result.extraNames = append(result.extraNames, c.Name)
 	}
-	if o.singleScriptStatus() && result.scripts[o.operand] == nil {
-		return composition{}, usage("Unknown script. Use an exact COMPONENT/NAME from status.")
+	result.inspection = result.components
+	if o.scopedStatus() {
+		name, _, script := strings.Cut(o.operand, "/")
+		if script {
+			s := result.scripts[o.operand]
+			if s == nil {
+				return composition{}, usage("Unknown script. Use an exact COMPONENT/NAME from status.")
+			}
+			result.inspection = []resources.Component{{Name: name, Resources: []resources.Resource{s}}}
+		} else {
+			i := componentIndex(name)
+			if i < 0 {
+				return composition{}, usage("Unknown component. Use an exact component name from status.")
+			}
+			result.inspection = result.components[i : i+1]
+		}
 	}
 	if (o.command == "run" || o.command == "operations") && o.operand != "" {
 		if op := result.scripts[o.operand]; op == nil || op.Kind != "operation" {
@@ -119,6 +145,10 @@ func compose(
 	if err := resources.CheckDestinations(result.components); err != nil {
 		return composition{}, usage(err.Error())
 	}
+	// Optional components can be empty until the configured pass.
+	if o.scopedStatus() && declared.scripts != nil && len(result.inspection[0].Resources) == 0 {
+		return composition{}, usage("The selected component has no configured resources.")
+	}
 	return result, nil
 }
 
@@ -130,7 +160,8 @@ func (c composition) bindScripts(
 		return system.ErrUnsupported
 	}
 	for id, script := range c.scripts {
-		allowProbe := trusted && o.command != "run" && (o.operand == "" || id == o.operand)
+		component, _, _ := strings.Cut(id, "/")
+		allowProbe := trusted && o.command != "run" && (o.operand == "" || id == o.operand || component == o.operand)
 		allowAction := (o.command == "apply" && script.Kind == "setup") ||
 			(o.command == "run" && id == o.operand)
 		script.BindCalls(binder, developer, streams, allowAction, allowProbe)

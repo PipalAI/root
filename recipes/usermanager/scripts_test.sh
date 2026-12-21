@@ -37,8 +37,9 @@ export row='user@1234.service loaded active running User Manager for UID 1234'
 
 # fd 3 records every child command. Unexpected output also fails the comparison.
 expect() {
-    local actual code
-    actual=$(/bin/bash "scripts/$1" 3>&1 2>&1)
+    local actual code template
+    template=$(<"scripts/$1")
+    actual=$(/bin/bash -c "${template//@GNU@/gnu}" 3>&1 2>&1)
     code=$?
     if [[ $code != "$2" || $actual != "$3" ]]; then
         printf '%s exit %s (want %s)\n%s\nexpected\n%s\n' "$1" "$code" "$2" "$actual" "$3" >&2

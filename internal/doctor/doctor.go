@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"slices"
 	"strings"
 
 	"github.com/PipalAI/root/internal/apperr"
@@ -43,9 +42,8 @@ func Run(ctx context.Context, s system.Facts, configPath string, experimental bo
 	if err := ctx.Err(); err != nil {
 		return Diagnosis{}, err
 	}
-	const target = "Use Ubuntu Server 26.04 on amd64. Arm64 requires --allow-experimental-platform."
 	if !host.Supported(experimental) {
-		finding := Finding{"Platform", fail, "Unsupported platform. " + target}
+		finding := Finding{"Platform", fail, platform.UnsupportedHint}
 		return Diagnosis{Findings: []Finding{finding}, ExitCode: apperr.Unsupported}, nil
 	}
 	cfg, configStatus, err := configuration(s, configPath)
@@ -54,14 +52,14 @@ func Run(ctx context.Context, s system.Facts, configPath string, experimental bo
 	}
 	developer, sudo := access(s, cfg)
 	login, updates := packageFindings(s)
-	base := Finding{"Platform", pass, "Ubuntu 26.04 " + host.Arch + "."}
-	if host.Arch == "arm64" {
+	base := Finding{"Platform", pass, platform.Target + " " + host.Arch + "."}
+	if host.Arch == platform.ExperimentalArch {
 		base.Status = warn
 		base.Message += " Experimental support enabled."
 	}
 	d := Diagnosis{Findings: []Finding{
 		base, systemd(s, host.PIDOne), configStatus, developer, sudo, login,
-		disk(s), memory(s), dpkg(s), updates, reboot(s),
+		disk(s), memory(s), packageAudit(s), updates, reboot(s),
 	}}
 	for _, f := range d.Findings {
 		if f.Status == fail {
@@ -70,22 +68,6 @@ func Run(ctx context.Context, s system.Facts, configPath string, experimental bo
 		}
 	}
 	return d, ctx.Err()
-}
-
-func packageFindings(s system.Facts) (Finding, Finding) {
-	const server, updates = "openssh-server", "unattended-upgrades"
-	var serverAbsent bool
-	if s.Euid() == 0 {
-		missing, err := system.MissingPackages(s, []string{server, updates})
-		if err == nil {
-			return ssh(s, slices.Contains(missing, server)), unattended(s, !slices.Contains(missing, updates), nil)
-		}
-		// Retry independently so one incomplete package cannot obscure the other finding.
-		present, err := system.PackageStatus(s, server)
-		serverAbsent = err == nil && !present
-	}
-	present, err := system.PackageStatus(s, updates)
-	return ssh(s, serverAbsent), unattended(s, present, err)
 }
 
 const (

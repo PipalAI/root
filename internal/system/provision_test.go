@@ -52,6 +52,36 @@ func TestMutationCommandPolicy(t *testing.T) {
 	}
 }
 
+func TestPackageCommandAdmission(t *testing.T) {
+	for _, argv := range [][]string{
+		{"dpkg", "--audit"}, {"apt-config", "dump"}, {"dpkg", "--print-architecture"},
+		{"dpkg-query", "-W", "-f", PackageFormat, "curl", "git:amd64"},
+	} {
+		if !allowedQuery(argv) || allowedExecute(argv) {
+			t.Fatalf("expected query only: %q", argv)
+		}
+	}
+	for _, argv := range [][]string{
+		{"dpkg", "--audit", "git"}, {"dpkg", "--print-architecture", "extra"},
+		{"apt-config", "dump", "extra"}, {"dpkg-query", "-W", "-f", PackageFormat},
+		{"dpkg-query", "-W", "-f", "${Package}", "git"}, AptInstall(), AptInstall("git", "curl*"),
+	} {
+		if allowedQuery(argv) || allowedExecute(argv) {
+			t.Fatalf("admitted %q", argv)
+		}
+	}
+	// Commands returned to callers must not alias the vectors used for admission.
+	for _, argv := range [][]string{PackageLookup("git"), PackageAudit(), AptConfig(), AptUpdate(), AptInstall("git")} {
+		argv[1] = "other"
+		if allowedQuery(argv) || allowedExecute(argv) {
+			t.Fatalf("caller changed policy: %q", argv)
+		}
+	}
+	if packageQuery(PackageAudit()) || packageQuery(AptConfig()) {
+		t.Fatal("health probes must stay live")
+	}
+}
+
 func TestDeveloperCommandPolicy(t *testing.T) {
 	u := User{Name: "dev", UID: 1000, Home: "/home/dev"}
 	for _, a := range [][]string{

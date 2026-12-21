@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,6 +21,59 @@ func TestPackageStatusRequiresCompleteInstallation(t *testing.T) {
 		if installed, err := system.PackageStatus(system.NewReadOnly(f), "git"); installed || err == nil {
 			t.Errorf("accepted incomplete or mismatched package status %q", out)
 		}
+	}
+}
+
+func TestPackageQueriesRejectAmbiguousDiagnostics(t *testing.T) {
+	const absent = "dpkg-query: no packages found matching git\n"
+	const row = "git\tii \t1\n"
+	f := systemtest.New()
+	f.Package("curl", "")
+	for _, r := range []system.Result{
+		{Code: 1, Err: absent, Out: row}, {Code: 1, Err: absent, Out: "\n"},
+		{Code: 1, Err: "no packages found matching curl", Out: row},
+		{Code: 1, Err: absent + "unexpected warning\n"}, {Code: 1, Err: absent + absent},
+		{Code: 1, Out: row}, {Err: absent},
+		{Err: absent, Out: row}, {Err: "unexpected warning\n", Out: row},
+	} {
+		f.Script(r, system.PackageLookup("git")...)
+		for _, names := range [][]string{{"git"}, {"git", "git"}, {"git", "git", "curl"}} {
+			if _, err := system.MissingPackages(f, names); err == nil {
+				t.Errorf("%v accepted ambiguous reply %+v", names, r)
+			}
+		}
+	}
+}
+
+func TestPackageBatchHonorsIndividualOverride(t *testing.T) {
+	f := systemtest.Workbench()
+	f.OnQuery = func(argv []string) (system.Result, bool) {
+		return system.Result{Code: 1, Err: "dpkg-query: no packages found matching git"},
+			slices.Equal(argv, system.PackageLookup("git"))
+	}
+	got, err := system.MissingPackages(f, []string{"git", "git", "curl"})
+	if err != nil || !slices.Equal(got, []string{"git", "git"}) || len(f.Calls) != 1 {
+		t.Fatal(got, err, f.Calls)
+	}
+}
+
+func TestRepeatedPackagesUseOneLiveQueryPerRequest(t *testing.T) {
+	f := systemtest.New()
+	names := []string{"make", "curl", "make", "git", "curl"}
+	query := []string{"dpkg-query", "-W", "-f", system.PackageFormat, "make", "curl", "git"}
+	f.Package("make", "")
+	f.Package("curl", "1")
+	f.Package("git", "")
+	for i, want := range [][]string{{"make", "make", "git"}, {"git"}} {
+		got, err := system.MissingPackages(f, names)
+		if err != nil || !slices.Equal(got, want) || len(f.Calls) != i+1 || !slices.Equal(f.Calls[i].Args, query) {
+			t.Fatal(got, err, f.Calls)
+		}
+		f.Package("make", "1")
+	}
+	f.Script(system.Result{Out: "curl\tii \t1\ncurl\tii \t1\nmake\tii \t1\ngit\tii \t1\n"}, query...)
+	if _, err := system.MissingPackages(f, names); err == nil {
+		t.Fatal("accepted duplicate dpkg rows")
 	}
 }
 

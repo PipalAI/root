@@ -108,7 +108,7 @@ When the recognized, enabled Docker unit is `activating/start`, the probes repor
 
 Status checks `rootless-docker/cgroup-driver` for the systemd driver and `rootless-docker/cgroup-v2` for version 2. An unmet check needs attention and schedules no reinstall. Docker can ignore [cgroup limits](https://docs.docker.com/engine/security/rootless/tips/#limiting-resources) without both. Delegation may cover only memory and process counts.
 
-**Evidence.** In the [amd64 trial](results/2026-12-13-discourse.md#repair-and-manual-recovery), Docker was running after reboot and apply repaired a stopped Docker user unit. A stopped user manager required a manual restart. In [two recovery trials with the fix](results/2026-12-13-manager-recovery.md), one apply restored the manager and Docker each time. The original trial used a clean `runuser` environment. Plain Docker in a fresh developer login remains untested.
+**Evidence.** In the [amd64 trial](results/2026-12-13-discourse.md#repair-and-manual-recovery), Docker was running after reboot and apply repaired a stopped Docker user unit. A stopped user manager required a manual restart. In [two recovery trials with the fix](results/2026-12-13-manager-recovery.md), one apply restored the manager and Docker each time. A [later arm64 trial](results/2026-12-21-inspection.md#rootless-docker-upgrade-and-recovery) verified the same repair, startup before login and plain `docker info` in a new developer SSH login.
 
 ### Developer choices
 

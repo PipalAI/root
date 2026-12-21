@@ -88,6 +88,16 @@ The host baseline design is approved. The switches are implemented and unrelease
 | Skip a vendor group when its apt source path is occupied | Reviewed | 2026-12-11. Check the declared source in the vendor's skip predicate. A differing file or another occupant stays intact, and every resource for that vendor reports the reason. Package installation uses the ordinary `Packages` resource. [Shared rules](baseline.md#shared-rules) |
 | Share the Docker conflict check with extensions | Adopted | 2026-12-13. `root.DockerConflict` returns the same skip reason or inspection error as the built-in Docker resources. Extensions can check for conflicts without duplicating the rules. They check `Config.DockerRootless` separately. [Docker](baseline.md#docker) |
 
+## Inspection and host support, 2026-12-21
+
+| Decision | Reason |
+| --- | --- |
+| Keep one [compiled distribution profile](porting.md) and a separate platform gate | Release names, GNU command names, packages and signed vendor sources can move together. The operator cannot bypass the gate with a configuration value. |
+| Offer exact component and script selections on status | A narrow question can skip unrelated probes. The full catalog still validates names, order and permissions. Apply always reviews the complete plan. |
+| Make interactive browsing explicit and read-only | Navigation uses the last snapshot. Only a refresh runs inspection again. No pager, service, automatic polling or new module is required. |
+| Add selector discovery and status counts to schema 1 | Agents can check the build offline and distinguish current work, deferred resources and old attempts without parsing prose. |
+| Omit debug data from release archives | Smaller static binaries reduce transfer and disk use. Ordinary development builds retain symbols. |
+
 ## Earlier engineering decisions
 
 On 2026-12-10 this log retired the entries for apt simulation, receipts, transient units and automatic Claude Code downloads. The Core and Workbench design removed those mechanisms. The entries remain in Git history. Build on Root is implemented and unreleased.

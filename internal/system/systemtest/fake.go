@@ -51,7 +51,7 @@ type Fake struct {
 	// OnDevExecute handles commands for the supplied developer account.
 	OnDevExecute func(system.User, []string) (system.Result, error)
 	// OnQuery may answer a query before the scripted result is consulted.
-	// For a batch, it can also supply missing individual package fixtures.
+	// The same precedence applies to individual package fixtures in a batch.
 	OnQuery func([]string) (system.Result, bool)
 	lockMu  sync.Mutex
 	locks   map[string]chan struct{}
@@ -210,20 +210,29 @@ func (f *Fake) Query(argv ...string) system.Result {
 	if r, ok := f.Commands[strings.Join(argv, "\x00")]; ok {
 		return r
 	}
-	if len(argv) > 5 && slices.Equal(argv[:4], []string{"dpkg-query", "-W", "-f", system.PackageFormat}) {
-		prefix := strings.Join(argv[:4], "\x00") + "\x00"
+	lookup := system.PackageLookup()
+	if len(argv) > len(lookup)+1 && slices.Equal(argv[:len(lookup)], lookup) {
+		prefix := strings.Join(lookup, "\x00") + "\x00"
 		var out, stderr strings.Builder
 		code := 0
-		for _, name := range argv[4:] {
-			r, ok := f.Commands[prefix+name]
-			if !ok && f.OnQuery != nil {
-				r, ok = f.OnQuery(append(argv[:4:4], name))
+		for _, name := range argv[len(lookup):] {
+			var r system.Result
+			var ok bool
+			if f.OnQuery != nil {
+				r, ok = f.OnQuery(system.PackageLookup(name))
+			}
+			if !ok {
+				r, ok = f.Commands[prefix+name]
 			}
 			if !ok {
 				return system.Result{Code: 127, Err: "command unavailable"}
 			}
 			if r.Code != 0 && r.Code != 1 {
 				return r
+			}
+			// Combining contradictory replies can make a failed lookup look valid.
+			if r.Code == 0 && r.Err != "" || r.Code == 1 && r.Out != "" {
+				return system.Result{Code: -1, Err: "ambiguous package fixture"}
 			}
 			code = max(code, r.Code)
 			out.WriteString(r.Out)

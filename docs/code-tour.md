@@ -16,7 +16,8 @@ Run these from the repository root while editing. With dependencies cached, `exp
 
 | Change | Start here | Check |
 | --- | --- | --- |
-| Script status and JSON | [Command selection](../internal/cli/configured.go), [report fields](../internal/cli/json.go) | `go test -count=1 ./internal/cli ./internal/output` |
+| Host support | [Porting checklist](porting.md), [target data](../internal/distro/ubuntu.go), [package commands](../internal/system/apt.go) | `go test -count=1 ./internal/distro ./internal/platform ./internal/system ./internal/doctor ./packaging` |
+| Status, interactive views and JSON | [Command selection](../internal/cli/configured.go), [report fields](../internal/cli/json.go), [browser](../internal/cli/interactive.go) | `go test -count=1 ./internal/cli ./internal/output` |
 | Plan and apply | [Engine](../internal/engine/), [resources](../internal/resources/) | `go test -count=1 ./internal/engine ./internal/resources` |
 | Workbench and host queries | [Components](../internal/components/), [system boundary](../internal/system/) | `go test -count=1 ./internal/components ./internal/system` |
 | Recipe scripts on Linux | [User manager](../recipes/usermanager/) | `go test -count=1 ./recipes/usermanager`, `bash recipes/usermanager/scripts_test.sh` and `python3 -IB recipes/usermanager/scripts_test.py` |

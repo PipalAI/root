@@ -96,6 +96,21 @@ func TestUnsupportedPlatformStopsBeforeHostChecks(t *testing.T) {
 	}
 }
 
+func TestExperimentalPlatformFinding(t *testing.T) {
+	f := systemtest.Ubuntu()
+	f.Script(system.Result{Out: "arm64\n"}, "dpkg", "--print-architecture")
+	d, err := runDoctor(t, f, "")
+	if err != nil || d.ExitCode != apperr.Unsupported || len(d.Findings) != 1 {
+		t.Fatal(d, err)
+	}
+	finding(t, d, "Platform", "fail", "--allow-experimental-platform")
+	d, err = doctor.Run(t.Context(), system.NewReadOnly(f), "", true)
+	if err != nil || d.ExitCode != 0 || len(f.Mutations()) != 0 {
+		t.Fatal(d, err, f.Mutations())
+	}
+	finding(t, d, "Platform", "warn", "Ubuntu 26.04 arm64. Experimental support enabled.")
+}
+
 func TestDeveloperHomeReadiness(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -191,6 +206,24 @@ func TestPackageFindingsShareOneQueryAndFailIndependently(t *testing.T) {
 		if queries != tc.queries {
 			t.Errorf("absent %q, broken %q: got %d package queries, want %d", tc.absent, tc.broken, queries, tc.queries)
 		}
+	}
+}
+
+func TestUbuntuUpdateSettings(t *testing.T) {
+	const origin = "Unattended-Upgrade::Origins-Pattern:: \"archive=ubuntu-security\";\n"
+	for _, tc := range []struct{ enable, interval, status string }{
+		{"1", "always", "pass"}, {"1", "0", "warn"}, {"0", "1", "warn"},
+		{"other", "1", "unknown"}, {"0", "other", "unknown"},
+	} {
+		f := systemtest.Ubuntu()
+		settings := origin + "APT::Periodic::Enable \"" + tc.enable + "\";\n" +
+			"APT::Periodic::Unattended-Upgrade \"" + tc.interval + "\";\n"
+		f.Script(system.Result{Out: settings}, "apt-config", "dump")
+		d, err := runDoctor(t, f, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		finding(t, d, "Security updates", tc.status, "")
 	}
 }
 
