@@ -122,6 +122,9 @@ func TestRetryAndInspection(t *testing.T) {
 
 func TestAccountAndWorkbenchPending(t *testing.T) {
 	f := testsupport.Workbench()
+	mise := f.Nodes["/usr/local/bin/mise"].Target
+	delete(f.Nodes, mise)
+	delete(f.Nodes, strings.TrimSuffix(mise, "/mise"))
 	delete(f.Nodes, "/usr/local/bin/mise")
 	f.File("/etc/pipal-root/config.toml", "schema_version = 1\n[machine]\ndeveloper = \"dev-alt\"\ncreate_developer = true\n", 0, 0644)
 	s := Component(root.Config{}).Resources[0].(root.Script)

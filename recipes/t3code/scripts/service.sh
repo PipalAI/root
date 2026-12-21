@@ -44,7 +44,8 @@ ready() {
     active || return 1
     [[ $pid =~ ^[1-9][0-9]*$ && -f $runtime && ! -L $runtime ]] || return 1
     jq -se --argjson pid "$pid" 'length == 1 and
-        (.[0] | .pid == $pid and .host == "127.0.0.1" and .port == 3773)' "$runtime" >/dev/null || return 1
+        (.[0] | .pid == $pid and .host == "127.0.0.1" and .port == 3773 and
+         (.serverVersion | type == "string" and test("\\A[0-9]+[.][0-9]+[.][0-9]+\\z")))' "$runtime" >/dev/null || return 1
     sockets=$(ss -H -ltnp 'sport = :3773') || exit 2
     read -r _ _ _ address _ <<<"$sockets"
     [[ $sockets != *$'\n'* && $address == 127.0.0.1:3773 &&
@@ -60,11 +61,10 @@ probe() {
     local manager enabled
     manager=$(systemctl list-units --state=active,reloading,refreshing --no-legend --no-pager "user@$uid.service") || exit 2
     [[ -n $manager ]] || exit 1
-    enabled=$(systemctl --user is-enabled "$unit") || {
-        [[ $enabled == disabled ]] && exit 1
-        exit 2
-    }
-    [[ $enabled == enabled ]] || exit 1
+    enabled=$(systemctl --user is-enabled "$unit") || [[ $enabled == disabled ]] || exit 2
     unit_state
-    loaded && ready || exit 1
+    # Setup can start an inactive service, but refuses to touch a conflicting live one.
+    active || exit 1
+    loaded && ready || exit 2
+    [[ $enabled == enabled ]] || exit 1
 }

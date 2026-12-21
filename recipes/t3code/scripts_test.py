@@ -10,6 +10,7 @@ unit = (here / "testdata/editor.service").read_bytes()
 prefix = f"#!/bin/bash\nunit=editor.service\ndigest={sha256(unit).hexdigest()}\n"
 common = prefix + (here / "scripts/service.sh").read_text()
 actions = common + (here / "scripts/manage.sh").read_text()
+version_check = (here / "scripts/cli.check").read_text() + (here / "scripts/version.sh").read_text()
 status = {"lan": {"enabled": False}, "connect": {"enabled": False}, "service": {"installed": False}}
 state = {"host": "127.0.0.1", "port": 3773, "pid": 42, "serverVersion": "1.0.0"}
 
@@ -65,34 +66,46 @@ fi
 [[ $* == "-q --noproxy * -fs --max-time 2 http://127.0.0.1:3773/api/auth/session" ]]
 echo "$SESSION"
 """)
-    tool("t3", """
-[[ $T3CODE_HOME == "$HOME/.t3" ]]
+    cli = """
 echo "$*" >> actions
+[[ $T3CODE_HOME == "$HOME/.t3" ]]
 case $* in
     "status --json") echo "$STATUS" ;;
-    "--version") if [[ -e upgraded ]]; then echo 't3 v1.1.0'; else echo 't3 v1.0.0'; fi ;;
+    "--version") version=${0%/*}; echo "t3 v${version##*/}" ;;
     "update --channel stable")
         [[ -z ${ERROR-} ]]
         if [[ -n ${DOWN-} ]]; then rm active; fi
-        if [[ -n ${UPGRADE-} ]]; then touch upgraded; fi ;;
+        if [[ -n ${UPGRADE-} ]]; then sed -i 's|/1.0.0/t3|/1.1.0/t3|' .local/bin/t3; fi ;;
     *) exit 2 ;;
 esac
-""")
+"""
+    versions = home / ".t3/runtime/versions"
+    for version in ("1.0.0", "1.1.0"):
+        target = versions / version
+        target.mkdir(parents=True)
+        (target / ".install-complete").write_text(version + "\n")
+        tool(target / "t3", cli)
+    launcher = tools / "t3"
+    launcher.write_text(f"#!/bin/sh\nexec '{versions}/1.0.0/t3' \"$@\"\n")
+    launcher.chmod(0o700)
 
     def run(command, code=0, **options):
         body = common if command == "probe" else actions
+        body = version_check if command == "version" else body + command + "\n"
         env = dict(USER="dev", HOME=tmp, PATH=f"{tools}:/usr/bin:/bin", STATUS=json.dumps(status),
                    SESSION='{"authenticated":false,"auth":{}}')
         log.write_text("")
         queries = home / "queries"
         queries.write_text("")
-        r = subprocess.run(["/bin/bash", "-c", body + command + "\n"], env=env | options,
+        r = subprocess.run(["/bin/bash", "-c", body], env=env | options,
                            cwd=tmp, capture_output=True, timeout=10)
         assert r.returncode == code, (command, options, r.returncode, r.stderr)
         calls = log.read_text().splitlines()
-        if command == "probe":
+        if command in ("probe", "version"):
             assert not calls and not r.stdout and not r.stderr
-            if code == 0:
+            if command == "version":
+                assert not queries.read_text()
+            elif code == 0:
                 assert queries.read_text() == "show\n"
         return calls
 
@@ -114,9 +127,29 @@ esac
             assert run(action, 1, STATUS=unsafe) == ["status --json"]
     assert run("setup") == ["status --json", "reload", "enable"]
     run("probe")
+    run("version")
+    for value in (None, 1, "", "1.0", "1.0.0\n", "1.0.0-rc1"):
+        invalid = state | {"serverVersion": value}
+        if value is None:
+            del invalid["serverVersion"]
+        runtime.write_text(json.dumps(invalid))
+        run("probe", 2)
+        assert run("update", 1) == ["status --json"]
+    for bad in ("", "{", "{}", json.dumps(state | {"serverVersion": 1}), json.dumps(state) * 2):
+        runtime.write_text(bad)
+        run("version", 1)
+    runtime.unlink()
+    run("version", 1)
+    saved = home / "saved-runtime"
+    saved.write_text(json.dumps(state))
+    runtime.symlink_to(saved)
+    run("version", 1)
+    runtime.unlink()
+    runtime.write_text(json.dumps(state))
     run("probe", 1, STOPPED="yes")
     run("probe", 2, ENABLE_ERROR="yes")
     run("probe", 2, ACTIVE="unknown")
+    run("probe", 1, ACTIVE="inactive")
     run("probe", ACTIVE="reloading")
     run("probe", ACTIVE="refreshing")
     for fault in (dict(FAIL="yes"), dict(FRAGMENT="/other"), dict(DROPIN="local.conf"),
@@ -124,16 +157,17 @@ esac
                   dict(RELOAD="yes"), dict(PID="420"), dict(BIND="0.0.0.0"), dict(EXTRA="yes"),
                   dict(SESSION='{"authenticated":true,"auth":{}}'), dict(SESSION='{}')):
         code = 2 if "FAIL" in fault else 1
-        run("probe", code, **fault)
+        run("probe", 2, **fault)
         for action in ("setup", "update"):
             assert run(action, code, **fault) == ["status --json"]
     for drift in (dict(host="0.0.0.0"), dict(port=3774), dict(pid=43)):
         runtime.write_text(json.dumps(state | drift))
-        run("probe", 1)
+        run("probe", 2)
         assert run("update", 1) == ["status --json"]
     runtime.write_text(json.dumps(state))
     (home / "enabled").unlink()
     run("probe", 1)
+    run("probe", 2, DROPIN="foreign.conf")
     assert run("setup") == ["status --json", "reload", "enable"]
     update = ["status --json", "--version", "update --channel stable"]
     assert run("update", 1, ERROR="yes") == update
@@ -141,5 +175,14 @@ esac
     assert run("update", 1, DOWN="yes") == update + ["--version"]
     assert run("setup") == ["status --json", "reload", "enable"]
     assert run("update", 1, UPGRADE="yes", STALE="yes") == update + ["--version", "restart"]
+    run("probe")
+    run("version", 1)
     assert run("update") == update + ["--version", "restart"]
     run("probe")
+    run("version")
+    (versions / "1.1.0/.install-complete").write_text("1.0.0\n")
+    run("version", 2)
+    launcher.write_text("#!/bin/sh\necho executed >> actions\n")
+    run("version", 2)
+    launcher.unlink()
+    run("version", 1)

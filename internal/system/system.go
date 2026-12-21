@@ -92,6 +92,9 @@ type File struct {
 	UID, GID int
 	// Links counts the hard links to the inode.
 	Links uint64
+	// Inode and ChangedNS distinguish atomic publications with identical content.
+	Inode     uint64
+	ChangedNS int64
 }
 
 // RootOwnedFile reports whether f is a regular file owned by UID and GID 0 with one link.

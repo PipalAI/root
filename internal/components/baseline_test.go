@@ -18,6 +18,7 @@ const (
 	undoSSH   = "rm /etc/ssh/sshd_config.d/10-pipal-root.conf && systemctl try-reload-or-restart ssh"
 	sshConfig = "PermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nX11Forwarding no\n"
 	sshBefore = "permitrootlogin prohibit-password\nauthorizedkeysfile .ssh/authorized_keys\npubkeyauthentication yes\n"
+	sshAfter  = sshBefore + "passwordauthentication no\nkbdinteractiveauthentication no\nx11forwarding no\n"
 	swapPath  = "/etc/systemd/system/swapfile.swap"
 	sysPath   = "/etc/sysctl.d/60-pipal-root.conf"
 )
@@ -34,12 +35,13 @@ var (
 
 func TestBaselineSSH(t *testing.T) {
 	validProjection := system.Result{Out: "pubkeyauthentication yes\n"}
+	override := func(from, to string) string { return strings.Replace(sshAfter, from, to, 1) }
 	r := components.All(config.Config{SSH: true})[3].Resources[0]
 	for _, tc := range []struct {
 		name, present, after string
 		prepare              func(*systemtest.Fake)
 		project              system.Result
-		reload               int
+		reload, queryExit    int
 		wantErr              string
 	}{
 		{name: "no plain key", present: "contain no supported plain public keys", prepare: func(f *systemtest.Fake) {
@@ -54,15 +56,21 @@ func TestBaselineSSH(t *testing.T) {
 		{name: "occupied", present: "occupied", prepare: func(f *systemtest.Fake) {
 			f.Link(sshDropIn, "/etc/ssh/sshd_config")
 		}},
-		{name: "already present", present: "is present", prepare: func(f *systemtest.Fake) {
-			f.File(sshDropIn, sshConfig, 0, 0644)
-		}},
 		{name: "bad exit", project: system.Result{Code: 255, Out: "pubkeyauthentication yes\n"}, wantErr: "SSH settings left unchanged"},
 		{name: "bad projection", project: system.Result{Out: "notpubkeyauthentication yes\npubkeyauthentication yes-extra\n"}, wantErr: "SSH settings left unchanged"},
 		{name: "reload fails", project: validProjection, reload: 1, wantErr: undoSSH},
-		{name: "password still on", project: validProjection, after: "passwordauthentication yes\nkbdinteractiveauthentication no\n", wantErr: undoSSH},
-		{name: "keyboard interactive still on", project: validProjection, after: "passwordauthentication no\nkbdinteractiveauthentication yes\n", wantErr: undoSSH},
-		{name: "applied", project: validProjection, after: "passwordauthentication no\nkbdinteractiveauthentication no\n"},
+		{name: "query fails", project: validProjection, queryExit: 255, after: sshAfter, wantErr: undoSSH},
+		{name: "password still on", project: validProjection, after: override("passwordauthentication no", "passwordauthentication yes"), wantErr: undoSSH},
+		{name: "keyboard interactive still on", project: validProjection, after: override("kbdinteractiveauthentication no", "kbdinteractiveauthentication yes"), wantErr: undoSSH},
+		{name: "X11 still on", project: validProjection, after: override("x11forwarding no", "x11forwarding yes"), wantErr: undoSSH},
+		{name: "missing public key setting", project: validProjection, after: override("pubkeyauthentication yes\n", ""), wantErr: undoSSH},
+		{name: "public keys off", project: validProjection, after: override("pubkeyauthentication yes", "pubkeyauthentication no"), wantErr: undoSSH},
+		{name: "conflicting settings", project: validProjection, after: sshAfter + "x11forwarding yes\n", wantErr: undoSSH},
+		{name: "root unrestricted", project: validProjection, after: override("prohibit-password", "yes"), wantErr: undoSSH},
+		{name: "root forbidden", project: validProjection, after: override("prohibit-password", "no"), wantErr: undoSSH},
+		{name: "forced commands", project: validProjection, after: override("prohibit-password", "forced-commands-only"), wantErr: undoSSH},
+		{name: "old spelling", project: validProjection, after: override("prohibit-password", "without-password")},
+		{name: "applied", project: validProjection, after: sshAfter},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := systemtest.Ubuntu()
@@ -89,7 +97,7 @@ func TestBaselineSSH(t *testing.T) {
 			}
 			f.Script(tc.project, projection...)
 			f.OnExecute = func(a []string) (system.Result, error) {
-				f.Script(system.Result{Out: tc.after}, sshFacts...)
+				f.Script(system.Result{Code: tc.queryExit, Out: tc.after}, sshFacts...)
 				return system.Result{Code: tc.reload}, nil
 			}
 			f.Calls = nil
@@ -106,8 +114,10 @@ func TestBaselineSSH(t *testing.T) {
 				checkRootFile(t, f, sshDropIn, sshConfig)
 				want = append(want,
 					systemtest.Call{Method: "WriteFileAtomic", Args: []string{sshDropIn, "false"}},
-					systemtest.Call{Method: "Execute", Args: reloadSSH},
-					systemtest.Call{Method: "Query", Args: sshFacts})
+					systemtest.Call{Method: "Execute", Args: reloadSSH})
+				if tc.reload == 0 {
+					want = append(want, systemtest.Call{Method: "Query", Args: sshFacts})
+				}
 			}
 			var steps []systemtest.Call
 			for _, c := range f.Calls {
@@ -117,6 +127,53 @@ func TestBaselineSSH(t *testing.T) {
 			}
 			if !reflect.DeepEqual(steps, want) {
 				t.Fatal(steps, want)
+			}
+			if err == nil {
+				f.Calls = nil
+				f.Script(system.Result{Out: override("x11forwarding no", "x11forwarding yes")}, sshFacts...)
+				pending, message, err := r.Inspect(system.ReportFacts(f))
+				if pending || err == nil || !strings.Contains(err.Error(), "X11Forwarding") ||
+					strings.Contains(message+err.Error(), undoSSH) || len(f.Mutations()) != 0 {
+					t.Fatal("missed override after apply", pending, err, f.Calls)
+				}
+			}
+		})
+	}
+}
+
+func TestBaselineSSHReview(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, message string
+		uid, queries, exit  int
+		disabled            bool
+	}{
+		{name: "disabled", file: sshConfig, disabled: true},
+		{name: "foreign", file: "# custom\n", message: "occupied"},
+		{name: "developer", uid: 1000, file: sshConfig, message: "Run as root"},
+		{name: "verified", file: sshConfig, queries: 1, message: "is present"},
+		{name: "query failed", file: sshConfig, queries: 1, exit: 255, message: "Check sshd -T -C user=root"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := systemtest.Ubuntu()
+			f.UID = tc.uid
+			f.File(sshDropIn, tc.file, 0, 0644)
+			queries := 0
+			f.OnQuery = func(a []string) (system.Result, bool) {
+				if !slices.Equal(a, sshFacts) {
+					t.Fatal("unexpected query", a)
+				}
+				queries++
+				return system.Result{Out: sshAfter, Code: tc.exit}, true
+			}
+			f.Calls = nil
+			for _, r := range components.All(config.Config{SSH: !tc.disabled})[3].Resources {
+				pending, message, err := r.Inspect(system.ReportFacts(f))
+				if pending || (err != nil) != (tc.exit != 0) || !strings.Contains(message, tc.message) {
+					t.Fatal(pending, message, err)
+				}
+			}
+			if queries != tc.queries || len(f.Mutations()) != 0 {
+				t.Fatal(f.Calls)
 			}
 		})
 	}

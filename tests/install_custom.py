@@ -1,6 +1,7 @@
 """Run the custom installer in an isolated Linux filesystem fixture as the test user."""
 import fcntl
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import platform
@@ -26,8 +27,19 @@ script = script.replace("EUID == 0", f"EUID == {uid}")
 script = script.replace('stat -c %u "$path") == 0', f'stat -c %u "$path") == {uid}')
 script = script.replace("0:0:", f"{uid}:{gid}:").replace("chown 0:0", f"chown {uid}:{gid}")
 script = script.replace("-o root -g root", f"-o {uid} -g {gid}")
+# Intercept staged commands. Only offline version probes may reach a real binary.
+script = re.sub(r'"\$stage/\$name" (?=[a-z])', 'candidate ', script)
 script = """
 dpkg() { echo "$ARCH"; return "$DPKG_STATUS"; }
+candidate() {
+    echo "$*" >> calls
+    [[ $* == version || $* == 'version --json' ]] || return 99
+    if [[ $* == 'version --json' && -f report ]]; then
+        cat report
+        return "$REPORT_STATUS"
+    fi
+    "$stage/$name" "$@"
+}
 mv() {
     command mv "$@"
     if [[ ${!#} == "$INTERRUPT" ]]; then exit 19; fi
@@ -41,13 +53,25 @@ class CustomInstall(unittest.TestCase):
     def setUpClass(cls):
         with TemporaryDirectory() as build:
             binary = Path(build) / "ops-root"
-            subprocess.run(["go", "build", "-mod=readonly", "-o", binary, "-ldflags",
-                            "-X github.com/PipalAI/root/internal/paths.Command=ops-root", "./machines/dev"],
-                           cwd=repo / "examples/personal", check=True,
-                           env=dict(os.environ, CGO_ENABLED="0", GOWORK="off", GOPROXY="off"))
-            cls.first = binary.read_bytes()
+
+            def compile_example(*options):
+                subprocess.run(["go", "build", "-mod=readonly", *options, "-o", binary, "-ldflags",
+                                "-X github.com/PipalAI/root/internal/paths.Command=ops-root", "./machines/dev"],
+                               cwd=repo / "examples/personal", check=True,
+                               env=dict(os.environ, CGO_ENABLED="0", GOWORK="off", GOPROXY="off"))
+                return binary.read_bytes()
+
+            cls.first = compile_example()
             cls.second = cls.first + b"second"
             cls.third = cls.first + b"third"
+            cls.report = subprocess.check_output([binary, "version", "--json"], cwd=build)
+            cls.version = subprocess.check_output([binary, "version"], cwd=build)
+            overlay = Path(build) / "profile.json"
+            overlay.write_text(json.dumps({"Replace": {
+                str(repo / "internal/distro/ubuntu.go"): str(repo / "packaging/testdata/distro_test.go")
+            }}))
+            cls.other = compile_example("-overlay", overlay)
+            cls.other_version = subprocess.check_output([binary, "version"], cwd=build)
 
     def setUp(self):
         work = TemporaryDirectory()
@@ -65,7 +89,7 @@ class CustomInstall(unittest.TestCase):
         self.receipt = self.bin / ".ops-root.pipal-root.sha256"
 
     def install(self, data=b"", *, name="ops-root", expected=None, code=0, machine=arch,
-                experimental=None, interrupt=None, dpkg_status=0):
+                experimental=None, interrupt=None, dpkg_status=0, report_status=0):
         args = [name, digest(data) if expected is None else expected]
         if experimental is None:
             experimental = machine == "arm64"
@@ -73,7 +97,8 @@ class CustomInstall(unittest.TestCase):
             args.append("--allow-experimental-platform")
         stop = "./" + str(interrupt.relative_to(self.host)) if interrupt else ""
         result = subprocess.run(["/bin/bash", "-c", script, "install-custom.sh", *args], cwd=self.host,
-                                env={"ARCH": machine, "INTERRUPT": stop, "DPKG_STATUS": str(dpkg_status)}, input=data,
+                                env={"ARCH": machine, "INTERRUPT": stop, "DPKG_STATUS": str(dpkg_status), "BASHOPTS": "nocasematch",
+                                     "REPORT_STATUS": str(report_status)}, input=data,
                                 capture_output=True, timeout=10)
         self.assertEqual(result.returncode, code, result.stderr)
         if code == 0:
@@ -137,6 +162,62 @@ class CustomInstall(unittest.TestCase):
         self.install(Path("/usr/bin/true").read_bytes(), code=1)
         self.install(self.second, machine="arm64" if arch == "amd64" else "amd64", code=3)
         self.check(self.first)
+
+    def test_refuse_different_compiled_target_before_publication(self):
+        self.assertEqual(self.version, self.other_version)
+        self.install(self.other, code=3)
+        self.assertFalse(list(self.bin.iterdir()))
+        self.install(self.first)
+        self.install(self.second)
+        config = self.host / "etc/pipal-root/config.toml"
+        config.parent.mkdir()
+        config.write_text("schema_version = 1\n")
+        paths = [self.target, self.backup, self.receipt, config]
+        before = [path.stat().st_ino for path in paths]
+        calls = self.host / "calls"
+        calls.write_text("")
+        self.install(self.other, code=3)
+        self.assertEqual(calls.read_text().splitlines(), ["version", "version --json"])
+        self.assertEqual([path.stat().st_ino for path in paths], before)
+        self.assertEqual(config.read_text(), "schema_version = 1\n")
+        self.check(self.second, self.first)
+
+    def test_additive_version_fields_and_escaped_component_names(self):
+        data = json.loads(self.report)
+        data["extra_components"] = ['Demo café', 'quoted "name"', 'one,two', '🛠']
+        data["new_field"] = True
+        body = json.dumps(dict(reversed(data.items())), ensure_ascii=False, separators=(",", ":"))
+        (self.host / "report").write_text(body + "\n")
+        self.install(self.first)
+        self.check(self.first)
+
+    def test_require_complete_matching_report_except_legacy_usage(self):
+        self.install(self.first)
+        report = self.host / "report"
+        for field in ("id", "version_id", "required_init", "stable_arch", "experimental_arch"):
+            with self.subTest(field=field):
+                data = json.loads(self.report)
+                data["target"][field] += "0"
+                report.write_text(json.dumps(data, separators=(",", ":")) + "\n")
+                self.install(self.second, code=3)
+        for data, status in ((b"", 0), (b"{}\n", 0), (self.report[:-2] + b"\n", 0), (self.report * 2, 0),
+                             (self.report.replace(b'"target":', b'"target":{},"target":'), 0),
+                             (self.report.replace(b'"ubuntu"', b'"ubuntu\x00"'), 0),
+                             (self.report.replace(b'"ubuntu"', b'"Ubuntu"'), 0),
+                             (self.report.replace(b'"workspace"', b'broken'), 0),
+                             (self.report.replace(b'workspace', b'\xff'), 0),
+                             (self.report.replace(b'workspace', b'\xf4\x90\x80\x80'), 0),
+                             (self.report.replace(b'workspace', b'\xf8\x88\x80\x80\x80'), 0),
+                             (self.report.replace(b'"exit_code":0', b'"exit_code":1'), 0),
+                             (self.report.replace(b'"complete":true', b'"complete":false'), 0),
+                             (self.report, 1), (self.report, 2), (b"", 1), (b"\n", 2)):
+            with self.subTest(data=data, status=status):
+                report.write_bytes(data)
+                self.install(self.second, code=3, report_status=status)
+        self.check(self.first)
+        report.write_bytes(b"")
+        self.install(self.second, report_status=2)
+        self.check(self.second, self.first)
 
     def test_invalid_names_and_platform(self):
         for name in ("-option", "../other", "X", "a" * 64, "fd", "mise", "gh", "hc", "tree-sitter", "codex"):

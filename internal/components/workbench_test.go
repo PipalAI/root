@@ -431,6 +431,30 @@ const (
 
 var bashrcItem = homeItem{developer: "dev", path: ".bashrc", kind: homePATH}
 
+func TestWorkbenchBashrcReport(t *testing.T) {
+	f := systemtest.Workbench()
+	file := f.File(bashrc, pathBlock, 1000, 0400)
+	report := system.ReportFacts(f)
+	if pending, message, err := bashrcItem.Inspect(report); err != nil || pending || !strings.Contains(message, "block is present") {
+		t.Fatal(pending, message, err)
+	}
+	checkHomeQueries(t, f, 4, 0, 1) // Home, path step including -L, file suitability and cat.
+
+	file.UID, file.Mode = 0, 0644
+	if pending, message, err := bashrcItem.Inspect(report); err != nil || pending || !strings.Contains(message, "does not own") {
+		t.Fatal(pending, message, err)
+	}
+	file.UID = 1000
+	file.Data = ""
+	if pending, message, err := bashrcItem.Inspect(report); err != nil || !pending || !strings.Contains(message, "Prepend") {
+		t.Fatal(pending, message, err)
+	}
+	file.Mode = 0
+	if _, _, err := bashrcItem.Inspect(report); err == nil || len(f.Mutations()) != 0 {
+		t.Fatal("unreadable .bashrc", err, f.Mutations())
+	}
+}
+
 func TestWorkbenchPlansForBashrcAppearingDuringConfirmation(t *testing.T) {
 	const original = "# developer settings\n"
 	f := systemtest.Workbench()
@@ -491,6 +515,7 @@ func TestWorkbenchEditsBashrcAsDeveloper(t *testing.T) {
 	if err := bashrcItem.Apply(t.Context(), f); err != nil || len(f.Mutations()) != 0 {
 		t.Fatal("repeat PATH apply changed the existing block", err)
 	}
+	checkHomeQueries(t, f, 7, 0, 1)
 }
 
 func TestWorkbenchSkipsUnsuitableBashrc(t *testing.T) {
@@ -505,7 +530,7 @@ func TestWorkbenchSkipsUnsuitableBashrc(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := systemtest.Workbench()
 			setup(f)
-			missing, message, err := bashrcItem.Inspect(system.NewReadOnly(f))
+			missing, message, err := bashrcItem.Inspect(system.ReportFacts(f))
 			if err != nil || missing || !strings.Contains(message, "left unchanged") ||
 				!strings.HasSuffix(message, pathBlock) || strings.Contains(message, bashrcFixture) {
 				t.Fatal("expected the manual PATH block without a pending action or private contents")
@@ -534,6 +559,15 @@ func (f failedPATHQuery) DevQuery(u system.User, a ...string) system.Result {
 }
 
 func TestWorkbenchStopsOnBashrcInspectionErrors(t *testing.T) {
+	for _, result := range []system.Result{{Code: -1}, {Code: 1, Err: bashrcFixture}, {Code: 1, Out: bashrcFixture}} {
+		f := systemtest.Workbench()
+		f.File(bashrc, pathBlock, 1000, 0600)
+		report := system.ReportFacts(failedPATHQuery{f, "-f", result})
+		if _, message, err := bashrcItem.Inspect(report); err == nil || strings.Contains(message+err.Error(), bashrcFixture) {
+			t.Fatal("expected a redacted error for a failed combined test")
+		}
+		checkHomeQueries(t, f, 2, 0, 1) // Stop before the individual tests.
+	}
 	for _, flag := range []string{"", "-L", "-e", "-f", "-O"} {
 		t.Run(flag, func(t *testing.T) {
 			f := systemtest.Workbench()

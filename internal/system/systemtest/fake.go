@@ -52,9 +52,10 @@ type Fake struct {
 	OnDevExecute func(system.User, []string) (system.Result, error)
 	// OnQuery may answer a query before the scripted result is consulted.
 	// The same precedence applies to individual package fixtures in a batch.
-	OnQuery func([]string) (system.Result, bool)
-	lockMu  sync.Mutex
-	locks   map[string]chan struct{}
+	OnQuery   func([]string) (system.Result, bool)
+	nextInode uint64
+	lockMu    sync.Mutex
+	locks     map[string]chan struct{}
 }
 
 // Call records a method name and a copy of its arguments.

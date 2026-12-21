@@ -34,13 +34,15 @@ func Service(cfg root.Config, name, unit string) root.Component {
 	file := name + ".service"
 	common := fmt.Sprintf("#!/bin/bash\nunit=%s\ndigest=%x\n", file, sha256.Sum256([]byte(unit))) + text("scripts/service.sh")
 	actions := common + text("scripts/manage.sh")
+	cli := CLI()
 	update := root.DeveloperOperation("update", "Update T3 Code to stable and restart the user service if needed",
 		15*time.Minute, actions+"update\n")
+	update.Check = cli.Check + text("scripts/version.sh")
 	update.Effect, update.Stdin, update.Output = "changes", "none", "Before and after versions and service readiness"
 	update.Prerequisites = "Run outside T3 Code with explicit approval to interrupt active turns."
 	update.Verify = "Check the running version, loopback listener and authenticated access over SSH."
 	return root.Component{Name: "t3code", Requires: []string{"user-manager"}, Resources: []root.Resource{
-		CLI(), update,
+		cli, update,
 		root.DeveloperFile(cfg.Developer, ".config/systemd/user/"+file, unit),
 		root.Script{Name: "service", Kind: "setup", As: "developer", Timeout: 3 * time.Minute,
 			Summary: "Enable and start " + file + " on 127.0.0.1:3773",

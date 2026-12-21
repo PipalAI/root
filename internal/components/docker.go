@@ -2,6 +2,7 @@ package components
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"slices"
 
@@ -33,7 +34,7 @@ func docker(cfg config.Config) resources.Component {
 		Content: "nf_tables\n",
 		Then:    [][]string{{"/usr/sbin/modprobe", "nf_tables"}},
 	}
-	packages := resources.Packages{Names: distro.DockerPackages()}
+	packages := resources.Packages{Names: distro.DockerPackages(), BeforeInstall: requireDockerMasks}
 	linger := resources.RootFile{Path: "/var/lib/systemd/linger/" + cfg.Developer}
 	c.Resources = append(c.Resources,
 		resources.WithID(modules, "docker/modules"),
@@ -45,6 +46,16 @@ func docker(cfg config.Config) resources.Component {
 		c.Resources[i] = resources.Unless(r, DockerConflict)
 	}
 	return c
+}
+
+// Missing masks are normal during planning, but unsafe at package installation.
+func requireDockerMasks(f system.Facts) error {
+	for _, unit := range dockerUnits {
+		if target, err := f.Readlink("/etc/systemd/system/" + unit); err != nil || target != "/dev/null" {
+			return fmt.Errorf("cannot confirm the mask for %s. Run plan again.", unit)
+		}
+	}
+	return nil
 }
 
 // DockerConflict detects foreign unit paths. Before all masks exist it also looks for

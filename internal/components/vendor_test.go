@@ -84,6 +84,35 @@ func TestVendorFreshHostConverges(t *testing.T) {
 	}
 }
 
+func TestDockerRequiresMasksThroughInstallation(t *testing.T) {
+	for _, stage := range []string{modprobe[0], "apt-get"} {
+		for _, unit := range []string{"docker.service", "docker.socket", "containerd.service"} {
+			t.Run(stage+"/"+unit, func(t *testing.T) {
+				f := systemtest.Workbench()
+				f.VendorHost()
+				execute := f.OnExecute
+				f.OnExecute = func(a []string) (system.Result, error) {
+					if a[0] == stage {
+						delete(f.Nodes, "/etc/systemd/system/"+unit)
+					}
+					return execute(a)
+				}
+				var out bytes.Buffer
+				err := engine.Apply(t.Context(), f, vendor(false, true), output.New(f, &out, &out, true),
+					func([]engine.PendingRow) error { return nil })
+				for _, c := range f.Mutations() {
+					if c.Method == "Execute" && slices.Contains(c.Args, "docker-ce") {
+						t.Fatalf("requested packages with a missing mask: %v", c)
+					}
+				}
+				if err == nil || !strings.Contains(err.Error(), unit) {
+					t.Fatal(err, out.String())
+				}
+			})
+		}
+	}
+}
+
 func TestForeignSetupsAreLeftAlone(t *testing.T) {
 	for _, tc := range []struct {
 		name, product string

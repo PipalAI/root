@@ -19,9 +19,10 @@ const (
 	UpdatesPackage      = "example-updates"
 	FirewallPackage     = "example-firewall"
 	TailscalePackage    = "example-tailscale"
+	FDExecutable        = "/usr/bin/example-fd"
 )
 
-func CorePackages() []string   { return []string{"example-tools", "fd-find"} }
+func CorePackages() []string   { return []string{"example-tools", "example-fd"} }
 func DockerPackages() []string { return []string{"example-docker"} }
 func DockerSource() string     { return "fixture Docker source\n" }
 func TailscaleSource() string  { return "fixture Tailscale source\n" }

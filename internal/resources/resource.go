@@ -6,7 +6,10 @@ package resources
 import (
 	"context"
 	"fmt"
+	"slices"
+	"unicode/utf8"
 
+	"github.com/PipalAI/root/internal/output"
 	"github.com/PipalAI/root/internal/system"
 )
 
@@ -75,6 +78,9 @@ type Component struct {
 // Inspection describes the row for one resource. Pending work takes precedence over
 // status-only attention when both apply to a script.
 type Inspection struct {
+	// Keep the precise change set behind the human-readable row.
+	files    []fileChange
+	packages []string
 	// Pending reports whether apply has work to do.
 	Pending bool
 	// Waiting marks an unmet prerequisite that apply cannot supply in this plan.
@@ -87,11 +93,71 @@ type Inspection struct {
 	Skipped, Preserved bool
 	// Replaces marks a pending replacement of an owned file or script.
 	Replaces bool
+	// KeyWarning describes a missing or unavailable default developer key file.
+	KeyWarning string
+	// InstalledVersion comes from a verified, single managed launcher.
+	InstalledVersion string
 	ScriptStatus
 	// Message explains the inspection result or failure.
 	Message string
-	// Brief optionally abbreviates the plan for new script files.
+	// Brief abbreviates long details for compact text reports.
 	Brief string
+}
+
+// PlanDetails describes direct requests. Setup and package dependencies can do more.
+type PlanDetails struct {
+	CreateFiles       []string `json:"create_files,omitempty"`
+	ReplaceFiles      []string `json:"replace_files,omitempty"`
+	RequestedPackages []string `json:"requested_packages,omitempty"`
+	MayRunSetup       bool     `json:"may_run_setup,omitempty"`
+}
+
+// PlanDetails uses the reviewed actions without another host inspection.
+func (i Inspection) PlanDetails() *PlanDetails {
+	setup := i.ScriptKind == "setup"
+	if !i.Pending || !setup && len(i.files)+len(i.packages) == 0 {
+		return nil
+	}
+	// Never give a client a partial list or an altered name to match against a policy.
+	for _, name := range i.packages {
+		if output.Redact(name) != name {
+			return nil
+		}
+	}
+	d := &PlanDetails{RequestedPackages: i.packages, MayRunSetup: setup}
+	for _, f := range i.files {
+		if !utf8.ValidString(f.path) || output.Redact(f.path) != f.path {
+			return nil
+		}
+		if f.state == drift {
+			d.ReplaceFiles = append(d.ReplaceFiles, f.path)
+		} else {
+			d.CreateFiles = append(d.CreateFiles, f.path)
+		}
+	}
+	return d
+}
+
+type reviewKey struct{}
+
+// CheckChanges lets a pending row shrink without approving another file or package.
+func (i Inspection) CheckChanges(next Inspection) error {
+	for _, change := range next.files {
+		if err := i.checkFile(change.path, change.state); err != nil {
+			return err
+		}
+	}
+	for _, pkg := range next.packages {
+		if !slices.Contains(i.packages, pkg) {
+			return fmt.Errorf("%s was not in the reviewed package request. Run plan again.", pkg)
+		}
+	}
+	return nil
+}
+
+// ApplyPlanned carries the original review through wrappers to the final write.
+func ApplyPlanned(ctx context.Context, s system.System, r Resource, reviewed Inspection) error {
+	return r.Apply(context.WithValue(ctx, reviewKey{}, &reviewed), s)
 }
 
 // ScriptStatus contains only reportable script fields, including the identity
@@ -120,10 +186,18 @@ func Describe(ctx context.Context, r Resource, f system.Facts) (Inspection, erro
 		return Describe(ctx, item.Resource, f)
 	case RootFile:
 		state, detail, err := item.inspect(f)
-		return Inspection{Pending: state == absent || state == drift, CreateOnly: state == absent,
-			Preserved: state == occupied, Replaces: state == drift, Message: detail}, err
+		result := Inspection{Pending: state == absent || state == drift, CreateOnly: state == absent,
+			Preserved: state == occupied, Replaces: state == drift, Message: detail}
+		if result.Pending {
+			result.files = []fileChange{{item.Path, state}}
+		}
+		return result, err
 	case *RootFile:
 		return Describe(ctx, *item, f)
+	case interface {
+		InspectDetails(system.Facts) (Inspection, error)
+	}:
+		return item.InspectDetails(f)
 	case *Script:
 		return item.describe(f)
 	}

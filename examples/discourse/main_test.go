@@ -28,6 +28,9 @@ const (
 func fresh(cfg string) *testsupport.Fake {
 	f := testsupport.Workbench()
 	f.VendorHost()
+	mise := f.Nodes["/usr/local/bin/mise"].Target
+	delete(f.Nodes, mise)
+	delete(f.Nodes, strings.TrimSuffix(mise, "/mise"))
 	delete(f.Nodes, "/usr/local/bin/mise")
 	f.Dir("/home/dev/.local", 1000, 0755)
 	f.Dir("/home/dev/.config/mise", 1000, 0755)

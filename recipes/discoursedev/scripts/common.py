@@ -198,12 +198,13 @@ def inspect():
     if directory(root):
         require(all(p.name in ("dv", "LICENSE", "README.md") and regular(p)
                     for p in root.iterdir()))
-    regular(INSTALLS / ".mise.backend.toml")
+    backend = regular(INSTALLS / ".mise.backend.toml")
     resolved = not pending() and shim
     installed = regular(executable)
     if ready and not (installed and resolved):
         reviewed_mise(arch)
     if installed:
+        require(backend)
         require(digest(executable) == binary)
         verify(executable, version)
     return ready, resolved, installed, arch, version, checksum, binary

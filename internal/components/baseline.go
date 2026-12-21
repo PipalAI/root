@@ -82,19 +82,26 @@ func (baselineSSH) ID() string { return "baseline/ssh" }
 
 func (baselineSSH) FilePaths() []string { return []string{sshFile.Path} }
 
-// Inspect checks the drop-in path and root key login before proposing SSH changes.
+// Inspect checks root key access before creation and the effective policy for a matching file.
 func (baselineSSH) Inspect(f system.Facts) (bool, string, error) {
-	missing, message, err := sshFile.Inspect(f)
-	if errors.Is(err, fs.ErrNotExist) {
+	file, err := resources.Describe(context.Background(), sshFile, f)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return false, "No sshd drop-in directory. SSH settings left unchanged.", nil
-	}
-	if err != nil || !missing {
-		return missing, message, err
+	case err != nil || file.Preserved:
+		return false, file.Message, err
+	case !file.Pending && f.Euid() != 0:
+		return false, file.Message + " Run as root to verify the effective SSH settings.", nil
+	case !file.Pending:
+		if err := verifySSH(f); err != nil {
+			return false, "Cannot verify " + sshFile.Path + ". Check sshd -T -C user=root.", err
+		}
+		return false, file.Message, nil
 	}
 	if reason := resources.RootKeyLogin(f); reason != "" {
 		return false, reason + " SSH settings left unchanged.", nil
 	}
-	return true, message + " Root will log in by key only. Password logins and X11 forwarding " +
+	return true, file.Message + " Root will log in by key only. Password logins and X11 forwarding " +
 		"will be turned off. Keep this session open and test a new login from a second terminal." +
 		"\n  Undo: " + sshUndo, nil
 }
@@ -108,12 +115,30 @@ func (baselineSSH) Apply(ctx context.Context, s system.System) error {
 		return err
 	}
 	err := resources.Command(ctx, s, time.Minute, "SSH reload", sshReload)
-	settings := resources.RootSSHSettings(s)
+	if err == nil {
+		err = verifySSH(s)
+	}
 	if err != nil {
 		return fmt.Errorf("%w. Undo: %s", err, sshUndo)
 	}
-	if settings["passwordauthentication"] != "no" || settings["kbdinteractiveauthentication"] != "no" {
-		return errors.New("sshd did not confirm both password methods are off. Undo: " + sshUndo)
+	return nil
+}
+
+func verifySSH(f system.Facts) error {
+	settings := resources.RootSSHSettings(f)
+	if settings == nil {
+		return errors.New("cannot read effective sshd settings for root")
+	}
+	if settings["permitrootlogin"] == "without-password" {
+		settings["permitrootlogin"] = "prohibit-password"
+	}
+	// Check the existing public key access requirement alongside every drop-in directive.
+	for line := range strings.Lines("PubkeyAuthentication yes\n" + sshFile.Content) {
+		setting := strings.TrimSpace(line)
+		key, want, ok := strings.Cut(setting, " ")
+		if !ok || settings[strings.ToLower(key)] != want {
+			return fmt.Errorf("sshd did not confirm %s for root", setting)
+		}
 	}
 	return nil
 }

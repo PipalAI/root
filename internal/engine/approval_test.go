@@ -15,6 +15,7 @@ import (
 	"github.com/PipalAI/root/internal/output"
 	"github.com/PipalAI/root/internal/paths"
 	"github.com/PipalAI/root/internal/resources"
+	"github.com/PipalAI/root/internal/system"
 	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
@@ -33,6 +34,138 @@ func TestApplyRefusesNewScriptFileReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCreationCollision(t, file, paths.Scripts+"/example/job.check")
+}
+
+func TestApplyKeepsReplacementPermissionSpecificToEachFile(t *testing.T) {
+	for _, changed := range []string{"body", "check"} {
+		for _, stage := range []string{"confirmation", "publication"} {
+			t.Run(changed+"/"+stage, func(t *testing.T) {
+				f := systemtest.New()
+				job, err := resources.BindScript(root.Script{Kind: "operation", Name: "job", As: "root",
+					Summary: "Example job", Body: "#!/bin/sh\n", Check: "#!/bin/sh\n", Timeout: time.Minute},
+					"example", t.Context(), "apply", "", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				path := paths.Scripts + "/example/job"
+				approved, extra := path, path+".check"
+				if changed == "body" {
+					approved, extra = extra, approved
+				}
+				f.File(approved, "old", 0, 0755)
+				compete := func(at string) {
+					if at == stage {
+						f.File(extra, "independent", 0, 0755)
+					}
+				}
+				out := &progressWriter{onApply: func() { compete("publication") }}
+				group := []root.Component{{Name: "example", Resources: []root.Resource{job}}}
+				err = engine.Apply(t.Context(), f, group, output.New(f, out, out, true), func(rows []engine.PendingRow) error {
+					if len(rows) != 1 || !rows[0].Replaces || !strings.Contains(rows[0].Message, "Create "+extra) {
+						t.Fatal(rows)
+					}
+					compete("confirmation")
+					return nil
+				})
+				if !errors.Is(err, resources.ErrCreationConflict) || f.Nodes[extra].Data != "independent" {
+					t.Fatal(err, f.Nodes[extra], out.String())
+				}
+				if stage == "confirmation" && f.Nodes[approved].Data != "old" {
+					t.Fatal("recheck did not stop the row before publication")
+				}
+			})
+		}
+	}
+}
+
+func TestApplyRefusesUnplannedCompanionCreation(t *testing.T) {
+	for _, stage := range []string{"confirmation", "publication"} {
+		t.Run(stage, func(t *testing.T) {
+			f := systemtest.New()
+			job, err := resources.BindScript(root.Script{Kind: "setup", Name: "job", As: "root",
+				Summary: "Example job", Body: "#!/bin/sh\n", Check: "#!/bin/sh\n", Timeout: time.Minute},
+				"example", t.Context(), "apply", "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job.BindCalls(f, "dev", &system.Streams{}, true, true)
+			path := paths.Scripts + "/example/job"
+			f.File(path, job.Body, 0, 0755)
+			f.File(path+".check", job.Check, 0, 0755)
+			f.Script(root.Result{Code: 1}, path+".check")
+			remove := func(at string) {
+				if stage == at {
+					delete(f.Nodes, path+".check")
+				}
+			}
+			out := &progressWriter{onApply: func() { remove("publication") }}
+			group := []root.Component{{Name: "example", Resources: []root.Resource{job}}}
+			err = engine.Apply(t.Context(), f, group, output.New(f, out, out, true), func(rows []engine.PendingRow) error {
+				if len(rows) != 1 || strings.Contains(rows[0].Message, ".check") {
+					t.Fatal(rows)
+				}
+				remove("confirmation")
+				return nil
+			})
+			if err == nil || !strings.Contains(err.Error(), "Run plan again") || f.Nodes[path+".check"] != nil {
+				t.Fatal(err, out.String(), f.Mutations())
+			}
+		})
+	}
+}
+
+func TestApplyCannotExpandPackageSelection(t *testing.T) {
+	for _, stage := range []string{"confirmation", "publication", "refresh", "shrink", "wrapped", "wrapped-refresh", "wrapped-confirmation"} {
+		t.Run(stage, func(t *testing.T) {
+			f := systemtest.New()
+			f.Package("git", "1")
+			f.Package("make", "")
+			f.Package("gcc", "")
+			item := root.Unless(root.AptPackages("git", "gcc", "make"), func(system.Facts) (string, error) { return "", nil })
+			if strings.HasPrefix(stage, "wrapped") {
+				item = struct{ root.Resource }{item}
+			}
+			group := []root.Component{{Name: "example", Resources: []root.Resource{item}}}
+			change := func(at string) {
+				if at == strings.TrimPrefix(stage, "wrapped-") {
+					f.Package("git", "")
+				} else if stage == "shrink" && at == "confirmation" {
+					f.Package("make", "1")
+				}
+			}
+			f.OnExecute = func(a []string) (system.Result, error) {
+				if slices.Equal(a, system.AptUpdate()) {
+					change("refresh")
+				}
+				return system.Result{}, nil
+			}
+			out := &progressWriter{onApply: func() { change("publication") }}
+			err := engine.Apply(t.Context(), f, group, output.New(f, out, out, true), func(rows []engine.PendingRow) error {
+				if len(rows) != 1 || !strings.Contains(rows[0].Message, "gcc, make.") {
+					t.Fatal(rows)
+				}
+				change("confirmation")
+				return nil
+			})
+			var installs [][]string
+			for _, c := range f.Mutations() {
+				if c.Method == "Execute" && slices.Contains(c.Args, "install") {
+					installs = append(installs, c.Args)
+				}
+			}
+			if stage == "wrapped" {
+				if err != nil || len(installs) != 1 || !slices.Equal(installs[0], system.AptInstall("gcc", "make")) {
+					t.Fatal(err, installs)
+				}
+			} else if stage == "shrink" {
+				if err != nil || len(installs) != 1 || !slices.Equal(installs[0], system.AptInstall("gcc")) {
+					t.Fatal(err, installs)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "plan again") || len(installs) != 0 {
+				t.Fatal(err, installs)
+			}
+		})
+	}
 }
 
 type progressWriter struct {

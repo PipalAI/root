@@ -171,7 +171,7 @@ func (v *statusBrowser) choose(key string) {
 		v.list, v.start, v.detail, v.filter = []resourceRow{}, 0, nil, key
 		for _, row := range v.rows {
 			if key == "o" && row.ScriptKind == "operation" ||
-				key == "f" && (row.State != "present" || row.Skipped || row.Preserved) ||
+				key == "f" && (row.State != "present" || row.Skipped || row.Preserved || row.KeyWarning != "") ||
 				searching && row.matches(search) {
 				v.list = append(v.list, row)
 			}
@@ -187,7 +187,8 @@ func (v *statusBrowser) choose(key string) {
 func (r resourceRow) matches(query string) bool {
 	return strings.Contains(strings.ToLower(r.ID+" "+r.Message+" "+r.State+" "+r.ScriptKind), query) ||
 		r.HistoryOnly && strings.Contains("history only", query) || r.Preserved && strings.Contains("preserved", query) ||
-		r.Skipped && strings.Contains("skipped", query) || r.Waiting && strings.Contains("waiting", query)
+		r.Skipped && strings.Contains("skipped", query) || r.Waiting && strings.Contains("waiting", query) ||
+		r.KeyWarning != "" && strings.Contains("ssh key warning", query)
 }
 
 func statusCounts(w output.Writer, rows []resourceRow) string {
@@ -204,6 +205,7 @@ func statusCounts(w output.Writer, rows []resourceRow) string {
 	add(s.HistoryOnly, "muted", "history only")
 	add(s.Skipped, "warn", "skipped")
 	add(s.Preserved, "warn", "preserved")
+	add(s.KeyWarnings, "warn", "SSH key warning")
 	if len(counts) == 0 {
 		return w.Label("pass", "present")
 	}
@@ -260,6 +262,8 @@ func (v statusBrowser) screen(w output.Writer, header string, declared compositi
 			switch {
 			case row.HistoryOnly:
 				state, role = "history", "muted"
+			case row.KeyWarning != "":
+				state, role = "SSH key", "warn"
 			case row.Skipped && state == "present":
 				state, role = "skipped", "warn"
 			case row.Preserved && state == "present":

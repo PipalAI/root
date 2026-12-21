@@ -158,7 +158,7 @@ var commandHelp = map[string]string{
 	"doctor": " [--config PATH] [--compact | --json]\n\nInspect the host. Use --compact to hide passing findings.",
 	"plan": " [--config PATH] [--exit-code] [--compact | --json]\n\n" +
 		"Inspect configured resources. With --exit-code, pending changes return 10.\n" +
-		"Use --compact to hide present resources.",
+		"Use --compact to hide present resources except SSH key warnings.",
 	"apply": " [--config PATH] [--yes [--expect-plan ID]] [--compact]\n\n" +
 		"Review and apply the plan as root. Use --yes for a noninteractive run.\n" +
 		"Use --expect-plan with the ID from a reviewed root plan --json to refuse changed work.\n" +
@@ -172,7 +172,7 @@ var commandHelp = map[string]string{
 		"History only means a completed failure is the sole reason for attention on that row.\n" +
 		"Give an exact component name or the exact ID of one setup, check or operation.\n" +
 		"With --exit-code, pending changes or items needing attention return 10.\n" +
-		"Use --compact to show pending and waiting resources and items needing attention.\n" +
+		"Use --compact to show pending work, waiting resources, SSH key warnings and items needing attention.\n" +
 		"Use -i or --interactive in a terminal to browse, search and refresh a read-only snapshot.",
 	"secret": " NAME [--config PATH]\n\n" +
 		"Store or rotate a secret as root. Redirect a protected file or pipe 1 byte to 1 MiB " +

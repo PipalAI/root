@@ -313,7 +313,7 @@ func TestApplyAndStatelessRepeat(t *testing.T) {
 				opts = []string{"apply", "--yes"}
 			}
 			code, report, err := run(f, opts...)
-			if code != 0 || err != "" || !strings.Contains(report, "Nothing to change.") || !strings.Contains(report, "a second SSH login") {
+			if code != 0 || err != "" || !strings.Contains(report, "No managed changes.") || !strings.Contains(report, "a second SSH login") {
 				t.Fatal(cmd, code, report, err)
 			}
 			if cmd != "apply" {

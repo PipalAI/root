@@ -20,7 +20,9 @@ The profile supplies data at build time. Only [the system boundary](architecture
 
 ## Test the profile offline
 
-Run `go test -count=1 -run '^TestAlternateProfile$' ./packaging` at the module root. The [overlay](../packaging/testdata/profile.json) replaces only the production profile with a [fictitious target](../packaging/testdata/distro_test.go). The [test](../packaging/testdata/profile_test.go) checks version and help, refuses the Ubuntu fixture, then uses the alternate release, package names and apt directories on an in-memory host. It exercises doctor, plan, apply and status with both vendor switches enabled. No privileged access or network connection is needed with the Go dependencies cached.
+Run `go test -count=1 -run '^TestAlternateProfile$' ./packaging` at the module root. The [overlay](../packaging/testdata/profile.json) replaces only the production profile with a [fictitious target](../packaging/testdata/distro_test.go). The [test](../packaging/testdata/profile_test.go) checks version and help, refuses the Ubuntu fixture, then runs doctor and reviews a JSON plan on an in-memory host. No privileged access or network connection is needed with the Go dependencies cached.
+
+The test changes the observed SSH port list and checks that `apply --yes --expect-plan` refuses the stale plan. With the reviewed ports restored, it checks the alternate package names and apt directories, the target of `/usr/local/bin/fd`, the SSH service reload and the UFW commands that allow the reviewed port before enabling the firewall. Both vendor switches are on. A second plan and status must report no pending work.
 
 The fixture uses placeholder sources. An actual port needs verified source definitions and fresh guest tests.
 
@@ -39,4 +41,6 @@ The test build created `dev`, installed the stock core packages and pinned Workb
 
 A separate guest ran the Discourse example with an existing local developer. The temporary profile provided Docker's Debian repository for the `trixie` suite and retained the embedded signing key. Rootless Docker, the user manager and dv worked. Plan and status stayed clean across reboot with 25 resources. Adding the Debian Tailscale source and enabling its switch produced three pending resources. After the reviewed apply all 28 were present. Tailscale remained signed out. The [guest record](results/2026-12-21-inspection.md#debian-profile-experiment) gives the test scope and binary digests.
 
-The normal builds still target Ubuntu. A Debian release needs its own installer checks, source tests, access and firewall review, service recovery and upgrade and migration tests. These runs staged test binaries directly in disposable guests. No Debian build or runtime platform switch ships with Root.
+A [second profile trial](results/2026-12-21-review.md#debian-13) tested SSH, UFW, swap and kernel settings on a fresh Debian 13 arm64 guest. A conflicting SSH setting stopped inspection. The approved changes survived a reboot and all 18 resources stayed present.
+
+The normal builds still target Ubuntu. A Debian release needs its own installer checks, source tests, supported-architecture coverage, service recovery exercises, upgrade tests and a verified migration procedure. These runs staged test binaries directly in disposable guests. No Debian build or runtime platform switch ships with Root.

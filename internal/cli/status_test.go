@@ -49,6 +49,35 @@ func TestBuiltinComponentStatus(t *testing.T) {
 	}
 }
 
+func TestAccountStatusWithInaccessibleKeys(t *testing.T) {
+	f := systemtest.Workbench()
+	f.Dir("/home/dev/.ssh", 0, 0700)
+	r := inspectJSON(t, f, []string{"status", "account", "--exit-code"}, 0, true)
+	if len(r.Resources) != 1 || r.Resources[0].State != "present" || r.Resources[0].KeyWarning != "unavailable" ||
+		r.Summary["key_warnings"] != 1 || r.Summary["current_attention"] != 0 ||
+		!strings.Contains(r.Resources[0].Message, "Cannot inspect") || strings.Contains(r.Resources[0].Message, "cat >>") {
+		t.Fatal("expected an access warning without instructions to append to the inaccessible file")
+	}
+}
+
+func TestWorkbenchStatusRequiresSearchableLauncherDirectory(t *testing.T) {
+	f := systemtest.Workbench()
+	if code, _, diag := run(f, "apply", "--yes"); code != 0 {
+		t.Fatal(code, diag)
+	}
+	args := []string{"status", "workbench", "--exit-code"}
+	inspectJSON(t, f, args, 0, true)
+	f.Dir("/usr/local/bin", 0, 0700)
+	inspectJSON(t, f, []string{"status", "--exit-code"}, 1, false)
+	if code, _, diag := run(f, "upgrade", "mise"); code != 1 || len(f.Mutations()) != 0 {
+		t.Fatal(code, diag, f.Mutations())
+	}
+	r := inspectJSON(t, f, args, 1, false)
+	if len(r.Resources) != 1 || r.Resources[0].ID != "workbench/tool:mise" || r.Resources[0].State != "error" {
+		t.Fatal(r)
+	}
+}
+
 func TestExtensionComponentStatus(t *testing.T) {
 	f := systemtest.Workbench()
 	const query = "/usr/bin/example-query"

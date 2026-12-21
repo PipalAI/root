@@ -23,7 +23,7 @@ type PendingRow struct {
 func Inspect(
 	ctx context.Context, s system.Facts, components []resources.Component, w output.Writer,
 ) ([]PendingRow, error) {
-	var attention bool
+	var attention, keyWarning bool
 	var waiting, history int
 	heading := w.Heading
 	if w.Compact {
@@ -35,6 +35,9 @@ func Inspect(
 				return nil
 			}
 			return w.Text("  " + id + "  " + result.Message)
+		}
+		if result.KeyWarning != "" {
+			keyWarning, state = true, "warn"
 		}
 		if w.Compact && state == "present" {
 			return nil
@@ -67,6 +70,9 @@ func Inspect(
 		}
 	}
 	if len(pending) == 0 {
+		if keyWarning {
+			return nil, w.Summary("warn", "No managed changes. Test a second SSH login.")
+		}
 		return nil, w.Summary("pass", "Nothing to change.")
 	}
 	if history > 0 {

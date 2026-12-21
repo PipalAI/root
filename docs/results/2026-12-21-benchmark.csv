@@ -1,0 +1,626 @@
+series,command,sample,wall_ms,cpu_ms,output_bytes,max_rss_kib
+before-no-pyc,Pipal Root core,1,5.905729,5.978,489,
+before-no-pyc,Pipal Root core,2,5.829188,6.066,489,
+before-no-pyc,Pipal Root core,3,5.611979,5.665,489,
+before-no-pyc,Pipal Root core,4,5.976104,6.133,489,
+before-no-pyc,Pipal Root core,5,6.011605,6.268,489,
+before-no-pyc,Pipal Root core,6,7.855195,7.956,489,
+before-no-pyc,Pipal Root core,7,6.060480,6.434,489,
+before-no-pyc,Pipal Root core,8,7.181359,7.355,489,
+before-no-pyc,Pipal Root core,9,7.003483,7.369,489,
+before-no-pyc,Pipal Root core,10,7.673778,7.877,489,
+before-no-pyc,Pipal Root core,11,5.730396,5.519,489,
+before-no-pyc,Pipal Root core,12,5.245810,5.314,489,
+before-no-pyc,Pipal Root core,13,5.691020,5.873,489,
+before-no-pyc,Pipal Root core,14,5.563187,5.819,489,
+before-no-pyc,Pipal Root core,15,5.474144,5.591,489,
+before-no-pyc,Pipal Root core,16,6.879025,7.354,489,
+before-no-pyc,Pipal Root core,17,5.532395,5.787,489,
+before-no-pyc,Pipal Root core,18,7.326860,7.716,489,
+before-no-pyc,Pipal Root core,19,7.479610,7.895,489,
+before-no-pyc,Pipal Root core,20,7.018525,7.369,489,
+before-no-pyc,Pipal Root core,1,,,,7296
+before-no-pyc,Pipal Root core,2,,,,7552
+before-no-pyc,Pipal Root core,3,,,,7296
+before-no-pyc,Pipal Root core,4,,,,7168
+before-no-pyc,Pipal Root core,5,,,,7296
+before-no-pyc,pyinfra,1,760.354600,761.682,683,
+before-no-pyc,pyinfra,2,759.408680,760.724,683,
+before-no-pyc,pyinfra,3,759.942348,761.222,683,
+before-no-pyc,pyinfra,4,760.902810,762.370,683,
+before-no-pyc,pyinfra,5,759.395971,760.518,683,
+before-no-pyc,pyinfra,6,757.899841,758.664,683,
+before-no-pyc,pyinfra,7,761.372145,762.718,683,
+before-no-pyc,pyinfra,8,761.461687,762.967,683,
+before-no-pyc,pyinfra,9,762.488150,763.715,683,
+before-no-pyc,pyinfra,10,757.803466,759.014,683,
+before-no-pyc,pyinfra,11,764.098322,765.367,683,
+before-no-pyc,pyinfra,12,763.576987,764.862,683,
+before-no-pyc,pyinfra,13,760.789727,762.336,683,
+before-no-pyc,pyinfra,14,748.419183,749.639,683,
+before-no-pyc,pyinfra,15,795.926186,797.333,683,
+before-no-pyc,pyinfra,16,758.365092,759.941,683,
+before-no-pyc,pyinfra,17,751.486985,752.919,683,
+before-no-pyc,pyinfra,18,762.580317,764.161,683,
+before-no-pyc,pyinfra,19,760.145182,761.432,683,
+before-no-pyc,pyinfra,20,758.525635,759.788,683,
+before-no-pyc,pyinfra,1,,,,77180
+before-no-pyc,pyinfra,2,,,,76988
+before-no-pyc,pyinfra,3,,,,76656
+before-no-pyc,pyinfra,4,,,,76408
+before-no-pyc,pyinfra,5,,,,77380
+before-no-pyc,Ansible,1,1259.970724,1266.803,754,
+before-no-pyc,Ansible,2,1263.814613,1277.007,754,
+before-no-pyc,Ansible,3,1268.092837,1283.021,754,
+before-no-pyc,Ansible,4,1248.875976,1263.723,754,
+before-no-pyc,Ansible,5,1253.048116,1265.233,754,
+before-no-pyc,Ansible,6,1319.599771,1338.178,754,
+before-no-pyc,Ansible,7,1286.316277,1302.515,754,
+before-no-pyc,Ansible,8,1258.297301,1273.675,754,
+before-no-pyc,Ansible,9,1251.771403,1266.804,754,
+before-no-pyc,Ansible,10,1244.139167,1259.324,754,
+before-no-pyc,Ansible,11,1290.987460,1304.736,754,
+before-no-pyc,Ansible,12,1247.557138,1261.214,754,
+before-no-pyc,Ansible,13,1292.488924,1308.036,754,
+before-no-pyc,Ansible,14,1246.634176,1260.852,754,
+before-no-pyc,Ansible,15,1258.410677,1273.914,754,
+before-no-pyc,Ansible,16,1328.247343,1347.878,754,
+before-no-pyc,Ansible,17,1256.329211,1270.664,754,
+before-no-pyc,Ansible,18,1255.296790,1269.765,754,
+before-no-pyc,Ansible,19,1257.041839,1271.009,754,
+before-no-pyc,Ansible,20,1249.837313,1263.698,754,
+before-no-pyc,Ansible,1,,,,124028
+before-no-pyc,Ansible,2,,,,124312
+before-no-pyc,Ansible,3,,,,123452
+before-no-pyc,Ansible,4,,,,123576
+before-no-pyc,Ansible,5,,,,124480
+before-no-pyc,Pipal Root prior,1,57.727957,59.513,2736,
+before-no-pyc,Pipal Root prior,2,57.164038,59.080,2736,
+before-no-pyc,Pipal Root prior,3,58.770461,60.231,2736,
+before-no-pyc,Pipal Root prior,4,102.210449,104.626,2736,
+before-no-pyc,Pipal Root prior,5,57.741915,58.776,2736,
+before-no-pyc,Pipal Root prior,6,62.266640,63.743,2736,
+before-no-pyc,Pipal Root prior,7,62.584308,64.560,2736,
+before-no-pyc,Pipal Root prior,8,66.235196,68.733,2736,
+before-no-pyc,Pipal Root prior,9,61.019010,62.122,2736,
+before-no-pyc,Pipal Root prior,10,64.027146,65.455,2736,
+before-no-pyc,Pipal Root prior,11,62.474807,64.492,2736,
+before-no-pyc,Pipal Root prior,12,69.079039,70.977,2736,
+before-no-pyc,Pipal Root prior,13,65.823861,67.956,2736,
+before-no-pyc,Pipal Root prior,14,63.918063,65.713,2736,
+before-no-pyc,Pipal Root prior,15,82.849464,86.672,2736,
+before-no-pyc,Pipal Root prior,16,57.587915,58.360,2736,
+before-no-pyc,Pipal Root prior,17,61.305970,63.118,2736,
+before-no-pyc,Pipal Root prior,18,60.978344,62.146,2736,
+before-no-pyc,Pipal Root prior,19,62.930226,64.405,2736,
+before-no-pyc,Pipal Root prior,20,65.838486,67.532,2736,
+before-no-pyc,Pipal Root prior,1,,,,7912
+before-no-pyc,Pipal Root prior,2,,,,7784
+before-no-pyc,Pipal Root prior,3,,,,7784
+before-no-pyc,Pipal Root prior,4,,,,7784
+before-no-pyc,Pipal Root prior,5,,,,7912
+before-no-pyc,Pipal Root full,1,56.535827,57.854,2936,
+before-no-pyc,Pipal Root full,2,58.235625,60.069,2936,
+before-no-pyc,Pipal Root full,3,49.019050,50.105,2936,
+before-no-pyc,Pipal Root full,4,54.387112,55.440,2936,
+before-no-pyc,Pipal Root full,5,58.695835,60.760,2936,
+before-no-pyc,Pipal Root full,6,58.909378,60.883,2936,
+before-no-pyc,Pipal Root full,7,55.266406,56.368,2936,
+before-no-pyc,Pipal Root full,8,61.336761,62.874,2936,
+before-no-pyc,Pipal Root full,9,55.256990,56.570,2936,
+before-no-pyc,Pipal Root full,10,58.249292,59.906,2936,
+before-no-pyc,Pipal Root full,11,58.329167,60.051,2936,
+before-no-pyc,Pipal Root full,12,50.212346,51.175,2936,
+before-no-pyc,Pipal Root full,13,51.875728,52.933,2936,
+before-no-pyc,Pipal Root full,14,59.705756,61.314,2936,
+before-no-pyc,Pipal Root full,15,52.306229,53.716,2936,
+before-no-pyc,Pipal Root full,16,59.859548,61.813,2936,
+before-no-pyc,Pipal Root full,17,55.689117,57.210,2936,
+before-no-pyc,Pipal Root full,18,62.367682,64.513,2936,
+before-no-pyc,Pipal Root full,19,61.264345,63.120,2936,
+before-no-pyc,Pipal Root full,20,53.983652,55.236,2936,
+before-no-pyc,Pipal Root full,1,,,,7936
+before-no-pyc,Pipal Root full,2,,,,7936
+before-no-pyc,Pipal Root full,3,,,,7936
+before-no-pyc,Pipal Root full,4,,,,7808
+before-no-pyc,Pipal Root full,5,,,,7936
+before-cached,Pipal Root core,1,6.084729,6.454,489,
+before-cached,Pipal Root core,2,5.749560,5.860,489,
+before-cached,Pipal Root core,3,6.127186,6.253,489,
+before-cached,Pipal Root core,4,5.693559,5.857,489,
+before-cached,Pipal Root core,5,5.590184,5.708,489,
+before-cached,Pipal Root core,6,7.321231,7.425,489,
+before-cached,Pipal Root core,7,5.277892,5.404,489,
+before-cached,Pipal Root core,8,7.257564,7.290,489,
+before-cached,Pipal Root core,9,7.736649,8.027,489,
+before-cached,Pipal Root core,10,7.941733,8.001,489,
+before-cached,Pipal Root core,11,5.631560,5.804,489,
+before-cached,Pipal Root core,12,7.332731,7.399,489,
+before-cached,Pipal Root core,13,6.094644,6.336,489,
+before-cached,Pipal Root core,14,6.452395,6.474,489,
+before-cached,Pipal Root core,15,5.323350,5.475,489,
+before-cached,Pipal Root core,16,8.027567,8.187,489,
+before-cached,Pipal Root core,17,5.899852,6.011,489,
+before-cached,Pipal Root core,18,8.303442,8.639,489,
+before-cached,Pipal Root core,19,8.754319,8.801,489,
+before-cached,Pipal Root core,20,7.978066,8.037,489,
+before-cached,Pipal Root core,1,,,,7552
+before-cached,Pipal Root core,2,,,,7552
+before-cached,Pipal Root core,3,,,,7296
+before-cached,Pipal Root core,4,,,,7168
+before-cached,Pipal Root core,5,,,,7424
+before-cached,pyinfra,1,360.268526,361.252,683,
+before-cached,pyinfra,2,340.457526,341.515,683,
+before-cached,pyinfra,3,348.502677,349.896,683,
+before-cached,pyinfra,4,350.406557,351.483,683,
+before-cached,pyinfra,5,343.913621,345.094,683,
+before-cached,pyinfra,6,344.250080,345.380,683,
+before-cached,pyinfra,7,349.779555,351.338,683,
+before-cached,pyinfra,8,366.407983,367.936,683,
+before-cached,pyinfra,9,351.866271,352.751,683,
+before-cached,pyinfra,10,360.221463,361.304,683,
+before-cached,pyinfra,11,375.487053,377.376,683,
+before-cached,pyinfra,12,389.399180,390.249,683,
+before-cached,pyinfra,13,393.814278,395.138,683,
+before-cached,pyinfra,14,361.213092,362.422,683,
+before-cached,pyinfra,15,340.853194,341.900,683,
+before-cached,pyinfra,16,344.979916,345.954,683,
+before-cached,pyinfra,17,388.303427,390.059,683,
+before-cached,pyinfra,18,462.355867,463.695,683,
+before-cached,pyinfra,19,448.268990,449.415,683,
+before-cached,pyinfra,20,386.347171,388.088,683,
+before-cached,pyinfra,1,,,,73472
+before-cached,pyinfra,2,,,,71816
+before-cached,pyinfra,3,,,,72416
+before-cached,pyinfra,4,,,,73388
+before-cached,pyinfra,5,,,,72656
+before-cached,Ansible,1,972.254620,986.078,754,
+before-cached,Ansible,2,1070.426516,1090.553,754,
+before-cached,Ansible,3,987.546807,999.965,754,
+before-cached,Ansible,4,949.489854,963.598,754,
+before-cached,Ansible,5,958.597257,971.300,754,
+before-cached,Ansible,6,987.716641,1006.445,754,
+before-cached,Ansible,7,958.697425,972.785,754,
+before-cached,Ansible,8,993.695202,1007.782,754,
+before-cached,Ansible,9,983.923796,998.937,754,
+before-cached,Ansible,10,959.712220,974.428,754,
+before-cached,Ansible,11,961.909060,975.296,754,
+before-cached,Ansible,12,1117.926591,1144.447,754,
+before-cached,Ansible,13,988.836228,1007.368,754,
+before-cached,Ansible,14,958.297465,971.530,754,
+before-cached,Ansible,15,948.527809,962.287,754,
+before-cached,Ansible,16,1050.795339,1072.049,754,
+before-cached,Ansible,17,1280.708227,1305.538,754,
+before-cached,Ansible,18,1081.217059,1100.788,754,
+before-cached,Ansible,19,1192.016990,1228.250,754,
+before-cached,Ansible,20,1164.435112,1189.525,754,
+before-cached,Ansible,1,,,,124372
+before-cached,Ansible,2,,,,122876
+before-cached,Ansible,3,,,,124672
+before-cached,Ansible,4,,,,124316
+before-cached,Ansible,5,,,,124396
+before-cached,Pipal Root prior,1,66.189144,68.369,2736,
+before-cached,Pipal Root prior,2,65.675581,67.428,2736,
+before-cached,Pipal Root prior,3,69.476218,72.682,2736,
+before-cached,Pipal Root prior,4,67.716296,68.757,2736,
+before-cached,Pipal Root prior,5,68.179839,70.603,2736,
+before-cached,Pipal Root prior,6,58.913602,60.443,2736,
+before-cached,Pipal Root prior,7,61.009108,62.367,2736,
+before-cached,Pipal Root prior,8,57.944515,59.764,2736,
+before-cached,Pipal Root prior,9,63.150073,64.317,2736,
+before-cached,Pipal Root prior,10,61.819236,63.144,2736,
+before-cached,Pipal Root prior,11,110.513347,108.842,2736,
+before-cached,Pipal Root prior,12,105.534623,109.096,2736,
+before-cached,Pipal Root prior,13,62.344113,63.812,2736,
+before-cached,Pipal Root prior,14,101.485486,104.006,2736,
+before-cached,Pipal Root prior,15,61.579735,62.742,2736,
+before-cached,Pipal Root prior,16,68.105172,69.767,2736,
+before-cached,Pipal Root prior,17,72.387853,76.437,2736,
+before-cached,Pipal Root prior,18,69.998386,71.494,2736,
+before-cached,Pipal Root prior,19,75.441612,74.606,2736,
+before-cached,Pipal Root prior,20,67.593462,68.414,2736,
+before-cached,Pipal Root prior,1,,,,7912
+before-cached,Pipal Root prior,2,,,,7784
+before-cached,Pipal Root prior,3,,,,7912
+before-cached,Pipal Root prior,4,,,,7912
+before-cached,Pipal Root prior,5,,,,7784
+before-cached,Pipal Root full,1,67.926858,68.948,2936,
+before-cached,Pipal Root full,2,62.272903,63.966,2936,
+before-cached,Pipal Root full,3,59.155103,61.383,2936,
+before-cached,Pipal Root full,4,59.119477,60.455,2936,
+before-cached,Pipal Root full,5,61.888652,63.880,2936,
+before-cached,Pipal Root full,6,56.984929,58.356,2936,
+before-cached,Pipal Root full,7,50.301158,51.330,2936,
+before-cached,Pipal Root full,8,56.497469,57.260,2936,
+before-cached,Pipal Root full,9,58.904518,60.435,2936,
+before-cached,Pipal Root full,10,61.848860,64.062,2936,
+before-cached,Pipal Root full,11,69.347009,67.658,2936,
+before-cached,Pipal Root full,12,67.556337,69.372,2936,
+before-cached,Pipal Root full,13,56.201718,57.472,2936,
+before-cached,Pipal Root full,14,58.984185,60.314,2936,
+before-cached,Pipal Root full,15,58.769268,60.607,2936,
+before-cached,Pipal Root full,16,61.136150,62.741,2936,
+before-cached,Pipal Root full,17,63.960034,65.645,2936,
+before-cached,Pipal Root full,18,64.490452,64.013,2936,
+before-cached,Pipal Root full,19,80.451127,78.845,2936,
+before-cached,Pipal Root full,20,64.826412,65.837,2936,
+before-cached,Pipal Root full,1,,,,7936
+before-cached,Pipal Root full,2,,,,7936
+before-cached,Pipal Root full,3,,,,7808
+before-cached,Pipal Root full,4,,,,7808
+before-cached,Pipal Root full,5,,,,7808
+unrestricted,Pipal Root core,1,5.654184,5.791,489,
+unrestricted,Pipal Root core,2,9.407653,9.667,489,
+unrestricted,Pipal Root core,3,7.482398,7.793,489,
+unrestricted,Pipal Root core,4,7.753899,7.986,489,
+unrestricted,Pipal Root core,5,11.356326,11.940,489,
+unrestricted,Pipal Root core,6,14.799212,15.224,489,
+unrestricted,Pipal Root core,7,15.807381,16.346,489,
+unrestricted,Pipal Root core,8,16.510759,16.782,489,
+unrestricted,Pipal Root core,9,18.765723,19.483,489,
+unrestricted,Pipal Root core,10,18.739599,19.076,489,
+unrestricted,Pipal Root core,11,8.240900,8.644,489,
+unrestricted,Pipal Root core,12,7.154730,7.448,489,
+unrestricted,Pipal Root core,13,6.613896,6.862,489,
+unrestricted,Pipal Root core,14,7.234022,7.541,489,
+unrestricted,Pipal Root core,15,6.297727,6.606,489,
+unrestricted,Pipal Root core,16,16.993260,17.655,489,
+unrestricted,Pipal Root core,17,28.838462,29.387,489,
+unrestricted,Pipal Root core,18,10.709782,10.926,489,
+unrestricted,Pipal Root core,19,7.768273,8.021,489,
+unrestricted,Pipal Root core,20,21.176398,21.673,489,
+unrestricted,Pipal Root core,1,,,,7296
+unrestricted,Pipal Root core,2,,,,7424
+unrestricted,Pipal Root core,3,,,,7424
+unrestricted,Pipal Root core,4,,,,7168
+unrestricted,Pipal Root core,5,,,,7424
+unrestricted,pyinfra,1,388.350971,390.304,683,
+unrestricted,pyinfra,2,502.051774,504.468,683,
+unrestricted,pyinfra,3,380.705906,381.991,683,
+unrestricted,pyinfra,4,465.565122,468.830,683,
+unrestricted,pyinfra,5,431.357226,432.005,683,
+unrestricted,pyinfra,6,377.946980,379.198,683,
+unrestricted,pyinfra,7,365.372692,365.717,683,
+unrestricted,pyinfra,8,375.586682,377.110,683,
+unrestricted,pyinfra,9,396.648913,398.273,683,
+unrestricted,pyinfra,10,426.061836,427.779,683,
+unrestricted,pyinfra,11,369.817873,371.018,683,
+unrestricted,pyinfra,12,493.674248,495.371,683,
+unrestricted,pyinfra,13,393.965154,396.040,683,
+unrestricted,pyinfra,14,382.224785,384.074,683,
+unrestricted,pyinfra,15,445.282352,446.771,683,
+unrestricted,pyinfra,16,411.516207,412.999,683,
+unrestricted,pyinfra,17,411.710458,413.469,683,
+unrestricted,pyinfra,18,369.807789,371.274,683,
+unrestricted,pyinfra,19,368.152659,368.896,683,
+unrestricted,pyinfra,20,372.544048,373.790,683,
+unrestricted,pyinfra,1,,,,73688
+unrestricted,pyinfra,2,,,,73192
+unrestricted,pyinfra,3,,,,73200
+unrestricted,pyinfra,4,,,,71756
+unrestricted,pyinfra,5,,,,73164
+unrestricted,Ansible,1,1113.538547,1141.750,754,
+unrestricted,Ansible,2,1125.277250,1155.167,754,
+unrestricted,Ansible,3,1183.517385,1214.770,754,
+unrestricted,Ansible,4,1119.742108,1145.523,754,
+unrestricted,Ansible,5,1141.033006,1160.305,754,
+unrestricted,Ansible,6,1165.373579,1194.253,754,
+unrestricted,Ansible,7,1193.231331,1228.071,754,
+unrestricted,Ansible,8,1191.982827,1222.941,754,
+unrestricted,Ansible,9,1239.803473,1270.923,754,
+unrestricted,Ansible,10,1233.819579,1264.754,754,
+unrestricted,Ansible,11,1292.848675,1330.667,754,
+unrestricted,Ansible,12,1116.056013,1143.915,754,
+unrestricted,Ansible,13,1187.822022,1223.497,754,
+unrestricted,Ansible,14,1108.269073,1134.426,754,
+unrestricted,Ansible,15,1143.052179,1172.836,754,
+unrestricted,Ansible,16,1144.119182,1176.773,754,
+unrestricted,Ansible,17,1225.645430,1259.552,754,
+unrestricted,Ansible,18,1197.505052,1222.280,754,
+unrestricted,Ansible,19,1240.456641,1274.622,754,
+unrestricted,Ansible,20,1160.672774,1194.250,754,
+unrestricted,Ansible,1,,,,124604
+unrestricted,Ansible,2,,,,124800
+unrestricted,Ansible,3,,,,122888
+unrestricted,Ansible,4,,,,123396
+unrestricted,Ansible,5,,,,124924
+unrestricted,Pipal Root prior,1,81.176830,84.019,2736,
+unrestricted,Pipal Root prior,2,150.330623,154.915,2736,
+unrestricted,Pipal Root prior,3,165.842753,168.736,2736,
+unrestricted,Pipal Root prior,4,178.968419,182.654,2736,
+unrestricted,Pipal Root prior,5,132.561195,137.134,2736,
+unrestricted,Pipal Root prior,6,71.132800,72.973,2736,
+unrestricted,Pipal Root prior,7,94.781454,98.269,2736,
+unrestricted,Pipal Root prior,8,101.667892,103.323,2736,
+unrestricted,Pipal Root prior,9,85.334717,87.528,2736,
+unrestricted,Pipal Root prior,10,75.762064,75.986,2736,
+unrestricted,Pipal Root prior,11,98.540633,102.609,2736,
+unrestricted,Pipal Root prior,12,207.879423,212.608,2736,
+unrestricted,Pipal Root prior,13,119.725197,122.442,2736,
+unrestricted,Pipal Root prior,14,185.923856,191.575,2736,
+unrestricted,Pipal Root prior,15,83.921796,87.043,2736,
+unrestricted,Pipal Root prior,16,71.815760,74.088,2736,
+unrestricted,Pipal Root prior,17,91.768904,94.428,2736,
+unrestricted,Pipal Root prior,18,60.626768,61.266,2736,
+unrestricted,Pipal Root prior,19,60.081640,61.091,2736,
+unrestricted,Pipal Root prior,20,65.048448,66.366,2736,
+unrestricted,Pipal Root prior,1,,,,8040
+unrestricted,Pipal Root prior,2,,,,7912
+unrestricted,Pipal Root prior,3,,,,7912
+unrestricted,Pipal Root prior,4,,,,7912
+unrestricted,Pipal Root prior,5,,,,7912
+unrestricted,Pipal Root full,1,66.766286,68.218,2936,
+unrestricted,Pipal Root full,2,106.466115,109.347,2936,
+unrestricted,Pipal Root full,3,101.005349,104.974,2936,
+unrestricted,Pipal Root full,4,97.434713,99.488,2936,
+unrestricted,Pipal Root full,5,149.843788,154.104,2936,
+unrestricted,Pipal Root full,6,68.304624,69.801,2936,
+unrestricted,Pipal Root full,7,134.906659,139.286,2936,
+unrestricted,Pipal Root full,8,151.851170,154.619,2936,
+unrestricted,Pipal Root full,9,151.251001,153.204,2936,
+unrestricted,Pipal Root full,10,139.491340,143.036,2936,
+unrestricted,Pipal Root full,11,73.154681,76.030,2936,
+unrestricted,Pipal Root full,12,91.309860,94.567,2936,
+unrestricted,Pipal Root full,13,70.375755,73.173,2936,
+unrestricted,Pipal Root full,14,83.654879,86.339,2936,
+unrestricted,Pipal Root full,15,84.161589,86.820,2936,
+unrestricted,Pipal Root full,16,63.956653,65.243,2936,
+unrestricted,Pipal Root full,17,153.268632,158.282,2936,
+unrestricted,Pipal Root full,18,120.033031,123.523,2936,
+unrestricted,Pipal Root full,19,51.910949,53.206,2936,
+unrestricted,Pipal Root full,20,168.973888,169.659,2936,
+unrestricted,Pipal Root full,1,,,,7936
+unrestricted,Pipal Root full,2,,,,7936
+unrestricted,Pipal Root full,3,,,,7808
+unrestricted,Pipal Root full,4,,,,7808
+unrestricted,Pipal Root full,5,,,,7552
+performance,Pipal Root core,1,5.040181,5.200,489,
+performance,Pipal Root core,2,5.093057,5.289,489,
+performance,Pipal Root core,3,5.211391,5.315,489,
+performance,Pipal Root core,4,5.467558,5.658,489,
+performance,Pipal Root core,5,5.491934,5.647,489,
+performance,Pipal Root core,6,7.326147,7.539,489,
+performance,Pipal Root core,7,5.792018,6.022,489,
+performance,Pipal Root core,8,7.452605,7.594,489,
+performance,Pipal Root core,9,7.150230,7.417,489,
+performance,Pipal Root core,10,7.479023,7.622,489,
+performance,Pipal Root core,11,5.261891,5.346,489,
+performance,Pipal Root core,12,5.402516,5.495,489,
+performance,Pipal Root core,13,5.243433,5.422,489,
+performance,Pipal Root core,14,5.688767,5.757,489,
+performance,Pipal Root core,15,5.577975,5.617,489,
+performance,Pipal Root core,16,7.085230,7.330,489,
+performance,Pipal Root core,17,5.311808,5.450,489,
+performance,Pipal Root core,18,7.263314,7.423,489,
+performance,Pipal Root core,19,8.481067,8.662,489,
+performance,Pipal Root core,20,7.724356,7.807,489,
+performance,Pipal Root core,1,,,,7552
+performance,Pipal Root core,2,,,,7296
+performance,Pipal Root core,3,,,,7424
+performance,Pipal Root core,4,,,,7424
+performance,Pipal Root core,5,,,,7552
+performance,pyinfra,1,357.006917,357.831,683,
+performance,pyinfra,2,346.367926,347.083,683,
+performance,pyinfra,3,352.618695,353.766,683,
+performance,pyinfra,4,381.476534,382.355,683,
+performance,pyinfra,5,381.549284,382.763,683,
+performance,pyinfra,6,346.028926,346.891,683,
+performance,pyinfra,7,360.398177,361.560,683,
+performance,pyinfra,8,359.793926,360.706,683,
+performance,pyinfra,9,364.320690,365.451,683,
+performance,pyinfra,10,357.544585,358.446,683,
+performance,pyinfra,11,359.438092,360.174,683,
+performance,pyinfra,12,348.855309,349.500,683,
+performance,pyinfra,13,347.550139,348.462,683,
+performance,pyinfra,14,373.116383,373.889,683,
+performance,pyinfra,15,351.155857,351.960,683,
+performance,pyinfra,16,346.494427,347.385,683,
+performance,pyinfra,17,352.099152,353.170,683,
+performance,pyinfra,18,356.041081,357.082,683,
+performance,pyinfra,19,366.573238,367.852,683,
+performance,pyinfra,20,346.737928,347.792,683,
+performance,pyinfra,1,,,,72516
+performance,pyinfra,2,,,,72316
+performance,pyinfra,3,,,,73368
+performance,pyinfra,4,,,,73684
+performance,pyinfra,5,,,,72776
+performance,Ansible,1,961.681378,972.888,754,
+performance,Ansible,2,980.013476,991.112,754,
+performance,Ansible,3,1012.439907,1024.379,754,
+performance,Ansible,4,994.727895,1007.076,754,
+performance,Ansible,5,1009.139689,1021.649,754,
+performance,Ansible,6,981.606064,991.531,754,
+performance,Ansible,7,1013.249493,1025.555,754,
+performance,Ansible,8,1029.831210,1043.678,754,
+performance,Ansible,9,982.052440,993.847,754,
+performance,Ansible,10,1031.457132,1044.023,754,
+performance,Ansible,11,1021.527101,1034.366,754,
+performance,Ansible,12,1011.569529,1023.316,754,
+performance,Ansible,13,1010.718777,1023.520,754,
+performance,Ansible,14,1032.058883,1044.596,754,
+performance,Ansible,15,981.675272,994.279,754,
+performance,Ansible,16,989.629879,1001.946,754,
+performance,Ansible,17,1005.327594,1016.199,754,
+performance,Ansible,18,987.903000,999.171,754,
+performance,Ansible,19,981.046895,992.863,754,
+performance,Ansible,20,997.354986,1009.384,754,
+performance,Ansible,1,,,,122868
+performance,Ansible,2,,,,124932
+performance,Ansible,3,,,,124420
+performance,Ansible,4,,,,124808
+performance,Ansible,5,,,,123124
+performance,Pipal Root prior,1,57.982301,59.266,2736,
+performance,Pipal Root prior,2,57.630716,58.722,2736,
+performance,Pipal Root prior,3,58.223510,60.158,2736,
+performance,Pipal Root prior,4,65.287115,63.952,2736,
+performance,Pipal Root prior,5,67.367413,68.866,2736,
+performance,Pipal Root prior,6,53.011077,53.237,2736,
+performance,Pipal Root prior,7,55.755628,57.011,2736,
+performance,Pipal Root prior,8,55.689044,57.009,2736,
+performance,Pipal Root prior,9,56.053337,57.268,2736,
+performance,Pipal Root prior,10,55.635377,56.538,2736,
+performance,Pipal Root prior,11,57.901509,59.813,2736,
+performance,Pipal Root prior,12,57.286715,58.923,2736,
+performance,Pipal Root prior,13,58.956137,59.530,2736,
+performance,Pipal Root prior,14,64.033444,65.106,2736,
+performance,Pipal Root prior,15,57.962259,59.243,2736,
+performance,Pipal Root prior,16,52.898452,54.396,2736,
+performance,Pipal Root prior,17,54.063706,55.686,2736,
+performance,Pipal Root prior,18,55.858045,57.808,2736,
+performance,Pipal Root prior,19,53.293537,54.836,2736,
+performance,Pipal Root prior,20,52.234742,53.695,2736,
+performance,Pipal Root prior,1,,,,7912
+performance,Pipal Root prior,2,,,,7912
+performance,Pipal Root prior,3,,,,7912
+performance,Pipal Root prior,4,,,,7912
+performance,Pipal Root prior,5,,,,7912
+performance,Pipal Root full,1,51.282780,52.164,2936,
+performance,Pipal Root full,2,49.195816,50.491,2936,
+performance,Pipal Root full,3,49.197566,50.013,2936,
+performance,Pipal Root full,4,49.315608,50.072,2936,
+performance,Pipal Root full,5,55.082334,56.653,2936,
+performance,Pipal Root full,6,49.446734,50.343,2936,
+performance,Pipal Root full,7,51.934366,53.279,2936,
+performance,Pipal Root full,8,50.933196,52.221,2936,
+performance,Pipal Root full,9,50.864488,52.280,2936,
+performance,Pipal Root full,10,52.647868,53.682,2936,
+performance,Pipal Root full,11,50.365319,51.272,2936,
+performance,Pipal Root full,12,49.557900,50.573,2936,
+performance,Pipal Root full,13,50.193319,51.259,2936,
+performance,Pipal Root full,14,52.659160,54.153,2936,
+performance,Pipal Root full,15,53.970081,54.738,2936,
+performance,Pipal Root full,16,48.771982,49.845,2936,
+performance,Pipal Root full,17,51.033863,52.684,2936,
+performance,Pipal Root full,18,53.192204,54.635,2936,
+performance,Pipal Root full,19,60.647810,62.145,2936,
+performance,Pipal Root full,20,52.133534,53.231,2936,
+performance,Pipal Root full,1,,,,7680
+performance,Pipal Root full,2,,,,7936
+performance,Pipal Root full,3,,,,7808
+performance,Pipal Root full,4,,,,7808
+performance,Pipal Root full,5,,,,7808
+efficiency,Pipal Root core,1,13.501583,13.683,489,
+efficiency,Pipal Root core,2,13.721417,13.826,489,
+efficiency,Pipal Root core,3,13.013832,13.279,489,
+efficiency,Pipal Root core,4,15.168380,15.497,489,
+efficiency,Pipal Root core,5,13.019206,13.149,489,
+efficiency,Pipal Root core,6,21.473482,21.613,489,
+efficiency,Pipal Root core,7,22.530402,23.267,489,
+efficiency,Pipal Root core,8,35.536984,36.491,489,
+efficiency,Pipal Root core,9,35.559526,37.524,489,
+efficiency,Pipal Root core,10,34.765523,36.370,489,
+efficiency,Pipal Root core,11,14.240710,14.598,489,
+efficiency,Pipal Root core,12,14.403419,14.778,489,
+efficiency,Pipal Root core,13,14.180960,14.553,489,
+efficiency,Pipal Root core,14,14.678003,14.860,489,
+efficiency,Pipal Root core,15,13.682792,13.964,489,
+efficiency,Pipal Root core,16,20.619938,21.063,489,
+efficiency,Pipal Root core,17,20.210437,20.923,489,
+efficiency,Pipal Root core,18,32.612100,34.007,489,
+efficiency,Pipal Root core,19,33.284102,34.494,489,
+efficiency,Pipal Root core,20,32.245599,33.538,489,
+efficiency,Pipal Root core,1,,,,7296
+efficiency,Pipal Root core,2,,,,7424
+efficiency,Pipal Root core,3,,,,7424
+efficiency,Pipal Root core,4,,,,7296
+efficiency,Pipal Root core,5,,,,7552
+efficiency,pyinfra,1,982.125681,985.050,683,
+efficiency,pyinfra,2,989.205661,991.833,683,
+efficiency,pyinfra,3,956.762019,959.635,683,
+efficiency,pyinfra,4,980.055383,982.753,683,
+efficiency,pyinfra,5,1079.656938,1082.106,683,
+efficiency,pyinfra,6,986.080359,988.857,683,
+efficiency,pyinfra,7,1033.919173,1036.960,683,
+efficiency,pyinfra,8,1099.544374,1103.900,683,
+efficiency,pyinfra,9,1074.932215,1078.291,683,
+efficiency,pyinfra,10,1052.819314,1055.672,683,
+efficiency,pyinfra,11,1029.315284,1032.745,683,
+efficiency,pyinfra,12,988.069991,990.919,683,
+efficiency,pyinfra,13,1075.400925,1079.377,683,
+efficiency,pyinfra,14,1027.396403,1030.095,683,
+efficiency,pyinfra,15,1140.222374,1144.474,683,
+efficiency,pyinfra,16,1116.236050,1119.303,683,
+efficiency,pyinfra,17,1074.514881,1078.378,683,
+efficiency,pyinfra,18,994.061301,997.171,683,
+efficiency,pyinfra,19,1007.944260,1010.874,683,
+efficiency,pyinfra,20,980.585634,983.358,683,
+efficiency,pyinfra,1,,,,73616
+efficiency,pyinfra,2,,,,73356
+efficiency,pyinfra,3,,,,72444
+efficiency,pyinfra,4,,,,72472
+efficiency,pyinfra,5,,,,72984
+efficiency,Ansible,1,2657.277946,2708.758,754,
+efficiency,Ansible,2,2527.316214,2577.538,754,
+efficiency,Ansible,3,2546.048480,2595.855,754,
+efficiency,Ansible,4,2582.455425,2634.026,754,
+efficiency,Ansible,5,2673.792789,2726.861,754,
+efficiency,Ansible,6,3174.514492,3234.984,754,
+efficiency,Ansible,7,2667.518228,2721.853,754,
+efficiency,Ansible,8,2811.552212,2868.474,754,
+efficiency,Ansible,9,2900.760319,2957.207,754,
+efficiency,Ansible,10,2822.309953,2878.250,754,
+efficiency,Ansible,11,2577.314409,2629.820,754,
+efficiency,Ansible,12,2615.868652,2667.581,754,
+efficiency,Ansible,13,2837.093124,2885.810,754,
+efficiency,Ansible,14,2781.321161,2839.844,754,
+efficiency,Ansible,15,2952.362810,3007.115,754,
+efficiency,Ansible,16,2794.157284,2848.423,754,
+efficiency,Ansible,17,2961.994799,3018.859,754,
+efficiency,Ansible,18,2735.182477,2786.525,754,
+efficiency,Ansible,19,2663.448008,2717.511,754,
+efficiency,Ansible,20,2615.216443,2664.006,754,
+efficiency,Ansible,1,,,,124852
+efficiency,Ansible,2,,,,124952
+efficiency,Ansible,3,,,,125136
+efficiency,Ansible,4,,,,125064
+efficiency,Ansible,5,,,,124828
+efficiency,Pipal Root prior,1,156.305646,161.400,2736,
+efficiency,Pipal Root prior,2,194.480597,197.964,2736,
+efficiency,Pipal Root prior,3,189.136622,195.651,2736,
+efficiency,Pipal Root prior,4,174.797162,180.288,2736,
+efficiency,Pipal Root prior,5,161.202786,166.581,2736,
+efficiency,Pipal Root prior,6,137.577005,141.446,2736,
+efficiency,Pipal Root prior,7,154.298599,157.732,2736,
+efficiency,Pipal Root prior,8,150.080669,153.217,2736,
+efficiency,Pipal Root prior,9,169.404645,173.871,2736,
+efficiency,Pipal Root prior,10,150.011377,152.345,2736,
+efficiency,Pipal Root prior,11,226.994238,235.468,2736,
+efficiency,Pipal Root prior,12,185.005943,191.187,2736,
+efficiency,Pipal Root prior,13,197.209647,191.242,2736,
+efficiency,Pipal Root prior,14,213.620739,222.137,2736,
+efficiency,Pipal Root prior,15,187.463701,191.353,2736,
+efficiency,Pipal Root prior,16,168.733893,172.139,2736,
+efficiency,Pipal Root prior,17,142.179228,146.003,2736,
+efficiency,Pipal Root prior,18,145.520696,150.410,2736,
+efficiency,Pipal Root prior,19,140.517181,144.832,2736,
+efficiency,Pipal Root prior,20,139.934513,143.025,2736,
+efficiency,Pipal Root prior,1,,,,7784
+efficiency,Pipal Root prior,2,,,,7912
+efficiency,Pipal Root prior,3,,,,7912
+efficiency,Pipal Root prior,4,,,,7912
+efficiency,Pipal Root prior,5,,,,7912
+efficiency,Pipal Root full,1,125.938512,129.167,2936,
+efficiency,Pipal Root full,2,128.655520,131.461,2936,
+efficiency,Pipal Root full,3,126.852431,129.742,2936,
+efficiency,Pipal Root full,4,142.846480,146.354,2936,
+efficiency,Pipal Root full,5,139.692429,144.140,2936,
+efficiency,Pipal Root full,6,127.033724,130.952,2936,
+efficiency,Pipal Root full,7,175.826789,182.374,2936,
+efficiency,Pipal Root full,8,197.711898,206.731,2936,
+efficiency,Pipal Root full,9,226.452820,235.227,2936,
+efficiency,Pipal Root full,10,187.741368,193.978,2936,
+efficiency,Pipal Root full,11,134.017412,137.572,2936,
+efficiency,Pipal Root full,12,147.197952,151.710,2936,
+efficiency,Pipal Root full,13,138.737009,142.448,2936,
+efficiency,Pipal Root full,14,138.612134,142.724,2936,
+efficiency,Pipal Root full,15,158.740779,163.753,2936,
+efficiency,Pipal Root full,16,130.625193,135.144,2936,
+efficiency,Pipal Root full,17,181.493723,187.714,2936,
+efficiency,Pipal Root full,18,191.080878,198.601,2936,
+efficiency,Pipal Root full,19,204.429210,211.274,2936,
+efficiency,Pipal Root full,20,207.355928,216.145,2936,
+efficiency,Pipal Root full,1,,,,7936
+efficiency,Pipal Root full,2,,,,7936
+efficiency,Pipal Root full,3,,,,7936
+efficiency,Pipal Root full,4,,,,7936
+efficiency,Pipal Root full,5,,,,7808

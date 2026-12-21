@@ -29,12 +29,14 @@ func TestPinnedToolLauncherSet(t *testing.T) {
 	if pending, _, err := tool.Inspect(f); pending || err == nil || !strings.Contains(err.Error(), "partial launcher layout") {
 		t.Fatal("expected partial layout error", err)
 	}
-	f.File(bin+"a", "", 0, 0755)
+	f.Link(bin+"a", "/usr/bin/a")
+	f.Dir(bin, 0, 0700)
 	if pending, message, err := tool.Inspect(f); pending || err != nil || message != bin+"a, "+bin+"b is present, not installed by Root." {
 		t.Fatal(pending, message, err)
 	}
 
 	// A complete, trusted installation stays in place, even on an earlier version.
+	f.Dir(bin, 0, 0755)
 	for _, dir := range []string{"/opt/pipal-root/example-1/", "/opt/pipal-root/example-2/"} {
 		// The digit in sha256 is part of the filename, even when the pin is "2".
 		for name, member := range map[string]string{"a": "a", "b": "bin/sha256"} {

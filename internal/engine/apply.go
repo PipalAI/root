@@ -71,15 +71,15 @@ func applyPending(
 			}
 			continue
 		}
-		if r.CreateOnly && !result.CreateOnly {
-			return fmt.Errorf("%s: %w", r.ID(), resources.ErrCreationConflict)
+		if err := r.CheckChanges(result); err != nil {
+			return fmt.Errorf("%s: %w", r.ID(), err)
 		}
 		// Rechecking and printing progress can both block. File writes have no context.
 		script, ok := r.Resource.(*resources.Script)
 		if err := errors.Join(w.Applying(r.ID(), ok && script.Kind == "setup"), ctx.Err()); err != nil {
 			return err
 		}
-		if err := resources.ApplyPlanned(ctx, s, r.Resource, r.Replaces); err != nil {
+		if err := resources.ApplyPlanned(ctx, s, r.Resource, r.Inspection); err != nil {
 			if errors.Is(err, resources.ErrCreationConflict) {
 				return fmt.Errorf("%s: %w", r.ID(), resources.ErrCreationConflict)
 			}

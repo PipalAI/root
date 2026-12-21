@@ -19,6 +19,8 @@ For a binary built from your own module, follow [Install a custom binary](build-
 
 The [quick start](../README.md#quick-start) shows a first install. Run `install.sh` as root from the unpacked archive. It changes nothing until its checks pass. It needs Ubuntu 26.04 with systemd and a binary for this machine's architecture. Every unpacked file and every parent directory must be root-owned and not group- or world-writable, which rules out `/tmp`. `--dry-run` prints what it would do. It exits 3 on an unsupported platform, 2 for an unknown option or an empty or non-absolute source in `--activate=...`, and 1 for any other refusal.
 
+The stock installer reads the ELF architecture without executing the binary. It cannot check the compiled distribution or release that way. Verify the archive against the trusted checksum for the reviewed Ubuntu build before installation or activation.
+
 The installer copies the release to `/opt/pipal-root/<version>`, points `/opt/pipal-root/current` at it and links `/usr/local/bin/pipal-root` to `/opt/pipal-root/current/bin/pipal-root`. It refuses a different entry at that path.
 
 To upgrade, verify and run the newer release's `install.sh` the same way. It adds the new version, checks that `current` names an installed release, and replaces that link with `mv -Tf`. Earlier version directories stay. A default reinstall of an identical version preserves an existing active selection. The installer refuses a differing version directory. Installed tools keep their versions. [Bumping a pin](workbench.md#bump-a-pin)

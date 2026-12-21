@@ -12,6 +12,7 @@ import (
 
 	"github.com/PipalAI/root"
 	"github.com/PipalAI/root/internal/cli"
+	"github.com/PipalAI/root/internal/components"
 	"github.com/PipalAI/root/internal/paths"
 	"github.com/PipalAI/root/internal/system/systemtest"
 )
@@ -95,12 +96,16 @@ func FreshCloud() *Fake {
 }
 
 // Workbench returns an [Ubuntu] fake with no pending changes under its minimal
-// configuration. Existing launchers and home entries let tests focus on extensions.
+// configuration. Managed launchers and home entries let tests focus on extensions.
 func Workbench() *Fake {
 	f := systemtest.Workbench()
-	for _, name := range []string{"mise", "tree-sitter", "gh", "hc"} {
-		f.File("/usr/local/bin/"+name, "", 0, 0755)
+	for _, name := range []string{"mise", "tree-sitter", "gh", "herdr-core"} {
+		tool, ok := components.WorkbenchTool(root.Config{}, name)
+		if !ok || f.InstallTool(context.Background(), tool) != nil {
+			panic("cannot seed Workbench fixture for " + name)
+		}
 	}
+	f.Calls = nil
 	for _, dir := range []string{"projects", ".local/bin", ".config", ".config/nvim"} {
 		f.Dir("/home/dev/"+dir, 1000, 0755)
 	}

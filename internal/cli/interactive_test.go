@@ -14,6 +14,20 @@ import (
 	"github.com/PipalAI/root/internal/system/systemtest"
 )
 
+func TestInteractiveKeyWarning(t *testing.T) {
+	f := claimedHost()
+	f.Terminal = true
+	delete(f.Nodes, paths.AuthorizedKeys("/home/dev"))
+	var out, diag bytes.Buffer
+	code := cli.RunContext(t.Context(), new("example"), []string{"status", "account", "-i", "--exit-code", "--no-color"},
+		f, bytes.NewBufferString("f\n1\n/SSH key warning\nq\n"), &out, &diag)
+	if code != 0 || diag.Len() != 0 || len(f.Mutations()) != 0 || !strings.Contains(out.String(), "1 SSH key warning") ||
+		!strings.Contains(out.String(), "Search results  ·  1") ||
+		!strings.Contains(out.String(), "Findings") || !strings.Contains(out.String(), "missing or empty") {
+		t.Fatal(code, out.String(), diag.String())
+	}
+}
+
 func TestInteractiveStatusNavigation(t *testing.T) {
 	f := claimedHost()
 	f.Terminal = true

@@ -193,6 +193,7 @@ func (s Script) AttemptPath() string {
 type Attempt struct {
 	Started  string `json:"started,omitempty"`
 	ExitCode *int   `json:"exit_code,omitempty"`
+	source   system.File
 }
 
 // LastAttempt reads the operation's start and exit record. The bool flags an incomplete
@@ -232,7 +233,11 @@ func (s Script) readAttempt(f system.Facts) (*Attempt, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseAttempt(string(data))
+	last, err := parseAttempt(string(data))
+	if err == nil {
+		last.source = node
+	}
+	return last, err
 }
 
 type scriptBinding struct {
@@ -296,10 +301,33 @@ func (s Script) describe(f system.Facts) (Inspection, error) {
 	// Filter free text before appending the generated file, probe and attempt fields.
 	// A key or header in the summary could otherwise mask the rest of the line.
 	s.Summary = output.Redact(s.Summary)
+	// Read the attempt before the probe. A concurrent run can publish an identical
+	// timestamp and exit code, so compare the file itself after the probe.
+	operation := s.scriptBinding != nil && s.command == "status" && s.Kind == "operation"
+	var attempt *Attempt
+	var attemptErr error
+	if operation && s.Check != "" {
+		attempt, attemptErr = s.readAttempt(f)
+	}
 	result, err := s.evaluate(nil, f, nil)
 	result.ScriptKind, result.As = s.Kind, s.As
-	if err == nil && s.command == "status" && s.Kind == "operation" {
-		result.Last, err = s.readAttempt(f)
+	if err == nil && operation {
+		if result.Check == "" {
+			// Without a probe, report the latest attempt after checking guards and files.
+			attempt, attemptErr = s.readAttempt(f)
+		}
+		if attemptErr != nil {
+			return result, attemptErr
+		}
+		if result.Check != "" {
+			now, err := f.Lstat(s.AttemptPath())
+			if now != attempt.source || err != nil && !errors.Is(err, fs.ErrNotExist) {
+				result.Message = "Operation changed during inspection. Run status again."
+				result.Check = ""
+				return result, errors.New("cannot pair the check with the latest attempt")
+			}
+		}
+		result.Last = attempt
 		last, failed := result.Last.describe()
 		result.Message += "  last=" + last
 		if failed && !result.Pending {
@@ -347,7 +375,7 @@ func (s Script) evaluate(
 	if files.blocked && !status && setup {
 		return result, errors.New("setup path is occupied")
 	}
-	pending, attention := files.pending > 0, files.blocked
+	pending, attention := len(files.pending) > 0, files.blocked
 	if setup || status && (s.Check != "" || s.Kind == "check") {
 		health, err := s.check(ctx, files.checkReady)
 		if err != nil {
@@ -370,10 +398,11 @@ func (s Script) evaluate(
 		result.Message += "  run setup if the check is unmet"
 	}
 	result.Pending = pending && !files.blocked
+	result.files = files.pending
 	result.CreateOnly = !files.replaces
-	result.Replaces = result.Pending && files.replaces
+	result.Replaces = result.Pending && !result.CreateOnly
 	result.Attention = status && attention && !result.Pending
-	if !status && files.pending == len(s.files) && result.CreateOnly {
+	if !status && len(files.pending) == len(s.files) && result.CreateOnly {
 		result.Brief = fmt.Sprintf("Install %s (%s)  %s", s.Kind, s.As, s.Summary)
 		if setup {
 			result.Brief += "  run setup if the check is unmet"
@@ -385,7 +414,7 @@ func (s Script) evaluate(
 
 type scriptFiles struct {
 	detail     string
-	pending    int
+	pending    []fileChange
 	replaces   bool
 	blocked    bool
 	checkReady bool
@@ -411,7 +440,7 @@ func (s Script) prepareFiles(f system.Facts, publish filePublisher) (scriptFiles
 		case state == occupied:
 			files.blocked = true
 		case publish == nil:
-			files.pending++
+			files.pending = append(files.pending, fileChange{file.Path, state})
 			files.replaces = files.replaces || state == drift
 		default:
 			if err := publish(file, state); err != nil {

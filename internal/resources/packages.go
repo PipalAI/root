@@ -15,6 +15,8 @@ import (
 type Packages struct {
 	// Names gives the package names in their requested order.
 	Names []string
+	// BeforeInstall rechecks prerequisites that must hold after the apt refresh.
+	BeforeInstall func(system.Facts) error
 }
 
 // ID returns the stock package resource ID.
@@ -22,20 +24,31 @@ func (Packages) ID() string { return "core/apt-packages:tools" }
 
 // Inspect reports missing packages and stops on an ambiguous dpkg state.
 func (p Packages) Inspect(s system.Facts) (bool, string, error) {
+	r, err := p.InspectDetails(s)
+	return r.Pending, r.Message, err
+}
+
+// InspectDetails retains the exact names behind the displayed request.
+func (p Packages) InspectDetails(s system.Facts) (Inspection, error) {
 	missing, err := missingPackages(s, p.Names)
 	if err != nil {
-		return false, "", err
+		return Inspection{}, err
 	}
 	if len(missing) == 0 {
-		return false, "All requested packages are installed.", nil
+		return Inspection{Message: "All requested packages are installed."}, nil
 	}
-	return true, "Refresh apt lists and request missing packages: " + strings.Join(missing, ", ") +
-		". Apt resolves dependencies and refuses any package removal.", nil
+	return Inspection{Pending: true, packages: missing, Message: packageRequest(missing)}, nil
+}
+
+func packageRequest(missing []string) string {
+	return "Refresh apt lists and request missing packages: " + strings.Join(missing, ", ") +
+		". Apt resolves dependencies and refuses any package removal."
 }
 
 // Apply refreshes apt lists, rechecks missing packages, and requests them with removal disabled.
 func (p Packages) Apply(ctx context.Context, s system.System) error {
-	missing, err := missingPackages(s, p.Names)
+	plan, _ := ctx.Value(reviewKey{}).(*Inspection)
+	missing, err := p.requested(s, plan)
 	if err != nil || len(missing) == 0 {
 		return err
 	}
@@ -43,11 +56,29 @@ func (p Packages) Apply(ctx context.Context, s system.System) error {
 		return err
 	}
 	// Another package manager can finish work while apt refreshes the lists.
-	missing, err = missingPackages(s, missing)
+	missing, err = p.requested(s, &Inspection{packages: missing})
 	if err != nil || len(missing) == 0 {
 		return err
 	}
+	if p.BeforeInstall != nil {
+		if err := p.BeforeInstall(system.NewReadOnly(s)); err != nil {
+			return err
+		}
+	}
 	return Command(ctx, s, 30*time.Minute, "apt-get install", system.AptInstall(missing...))
+}
+
+func (p Packages) requested(s system.Facts, plan *Inspection) ([]string, error) {
+	missing, err := missingPackages(s, p.Names)
+	if err == nil && plan != nil {
+		// A wrapper embedding only Resource forwards the description but loses
+		// the structured list. Require the identical request in that case.
+		if plan.packages == nil && plan.Message == packageRequest(missing) {
+			return missing, nil
+		}
+		err = plan.CheckChanges(Inspection{packages: missing})
+	}
+	return missing, err
 }
 
 // Command runs a checked argument vector and reports a failed step.

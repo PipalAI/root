@@ -1,6 +1,7 @@
 #!/bin/bash
 # Install one trusted, owner-built Root binary from stdin. No host configuration.
 set -euo pipefail
+shopt -u nocasematch
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 
@@ -48,6 +49,34 @@ check_file() {
         fail "Unsafe file $1."
 }
 sha() { sha256sum < "$1" | cut -d ' ' -f 1; }
+
+# A fresh host may lack jq. Root writes one compact line with flat fields
+# and a single target object. Accept new fields of the same scalar/list types.
+check_target() {
+    local LC_ALL=C report target string list member key
+    local -A fields=()
+    IFS= read -r report < "$1" && cmp -s "$1" - <<<"$report" || return 1
+    [[ $report == '{'*'}' ]] || return 1
+    # Some C.UTF-8 locales also decode values beyond Unicode's U+10FFFF.
+    [[ $report != *[$'\xf5'-$'\xff']* && $report != *$'\xf4'[$'\x90'-$'\xbf']* ]] || return 1
+    LC_ALL=C.UTF-8
+    target='{"experimental_arch":"arm64","id":"ubuntu","required_init":"systemd","stable_arch":"amd64","version_id":"26.04"}'
+    string='"([^"\\[:cntrl:]]|\\["\\]|\\u[[:xdigit:]]{4})*"'
+    list="\[($string(,$string)*)?\]"
+    member='^,"([a-z][a-z0-9_]*)":'
+    # Give every member a leading comma, including the first.
+    report=,${report:1:-1}
+    while [[ $report =~ $member("$target"|true|false|null|0|[1-9][0-9]*|$string|$list) ]]; do
+        key=${BASH_REMATCH[1]}
+        [[ ! -v fields[$key] ]] || return 1
+        fields[$key]=${BASH_REMATCH[2]}
+        report=${report#"${BASH_REMATCH[0]}"}
+    done
+    [[ -z $report && ${fields[schema]-} == 1 && ${fields[command]-} == '"version"' &&
+       ${fields[complete]-} == true && ${fields[exit_code]-} == 0 && ${fields[target]-} == "$target" &&
+       ${fields[extra_components]-} =~ ^$list$ && ${fields[status_selectors]-} =~ ^$list$ &&
+       ${fields[config_schema_version]-} =~ ^[1-9][0-9]*$ && ${fields[version]-} == '"'?*'"' ]]
+}
 
 bin=/usr/local/bin
 target=$bin/$name backup=$bin/$name.previous receipt=$bin/.$name.pipal-root.sha256
@@ -104,6 +133,13 @@ chown 0:0 "$stage/$name"
 chmod 0755 "$stage/$name"
 version=$("$stage/$name" version </dev/null 7<&- 8<&- 9<&-)
 [[ $version == 'Pipal Root '* ]] || fail 'Expected a custom Pipal Root build.'
+if "$stage/$name" version --json </dev/null 7<&- 8<&- 9<&- > "$stage/version.json" 2>/dev/null; then
+    check_target "$stage/version.json" ||
+        fail 'Expected a complete version report targeting Ubuntu 26.04 with systemd on amd64 or experimental arm64.' 3
+else
+    # Older builds reject --json as a usage error without producing a report.
+    [[ $? == 2 && ! -s $stage/version.json ]] || fail 'Could not verify the binary target.' 3
+fi
 printf '%s\n' "$version"
 
 if [[ $current && $current != "$digest" && $previous != "$current" ]]; then

@@ -37,18 +37,20 @@ func WorkbenchTool(cfg config.Config, name string) (system.Tool, bool) {
 // WorkbenchUpgrade limits the plan to the selected release. Ordinary apply stays create-only.
 func WorkbenchUpgrade(t system.Tool) resources.Component {
 	return resources.Component{Name: "workbench", Resources: []resources.Resource{
-		&upgrade{pinnedTool: pinnedTool{t}},
+		&upgrade{tool: pinnedTool{t}},
 	}}
 }
 
 type upgrade struct {
-	pinnedTool
+	tool pinnedTool
 	plan system.ToolUpgrade
 }
 
+func (r *upgrade) ID() string { return r.tool.ID() }
+
 func (r *upgrade) Inspect(f system.Facts) (bool, string, error) {
 	if r.plan.From == "" {
-		u, err := system.InspectUpgrade(f, r.Tool)
+		u, err := system.InspectUpgrade(f, r.tool.Tool)
 		if err != nil {
 			return false, "", err
 		}
@@ -94,21 +96,28 @@ func (r pinnedTool) FilePaths() []string {
 
 // Inspect recognizes managed launchers, preserves foreign launchers and reports partial installs.
 func (r pinnedTool) Inspect(f system.Facts) (bool, string, error) {
+	item, err := r.InspectDetails(f)
+	return item.Pending, item.Message, err
+}
+
+// InspectDetails reports a managed version only when one launcher identifies it.
+func (r pinnedTool) InspectDetails(f system.Facts) (resources.Inspection, error) {
 	architecture, ok := system.Architecture(f)
 	if !ok {
-		return false, "", errors.New("cannot determine target architecture")
+		return resources.Inspection{}, errors.New("cannot determine target architecture")
 	}
 	asset, ok := system.ToolAsset(r.Tool, architecture)
 	if !ok {
-		return false, "", errors.New("unsupported target architecture for workbench")
+		return resources.Inspection{}, errors.New("unsupported target architecture for workbench")
 	}
 	launchers := slices.Sorted(maps.Keys(asset.Launchers))
 	if len(launchers) == 0 {
-		return false, "", fmt.Errorf("tool %s has no launchers for %s", r.Name, architecture)
+		return resources.Inspection{}, fmt.Errorf("tool %s has no launchers for %s", r.Name, architecture)
 	}
 
 	dir := filepath.Join(toolRoot, r.Name+"-"+r.Version)
 	var foreign, installed int
+	var version string
 	for i, name := range launchers {
 		launchers[i] = filepath.Join("/usr/local/bin", name)
 		target, err := r.managedLauncherTarget(f, launchers[i], asset.Launchers[name])
@@ -116,37 +125,40 @@ func (r pinnedTool) Inspect(f system.Facts) (bool, string, error) {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
-			return false, "", err
+			return resources.Inspection{}, err
 		case target == "":
 			foreign++
 		default:
 			installed++
+			if len(launchers) == 1 {
+				version = system.LauncherVersion(r.Tool, asset.Launchers[name], target)
+			}
 			launchers[i] += " points to " + target
 		}
 	}
 
 	if foreign == len(launchers) {
-		return false, strings.Join(launchers, ", ") + " is present, not installed by Root.", nil
+		return resources.Inspection{Preserved: true, Message: strings.Join(launchers, ", ") + " is present, not installed by Root."}, nil
 	}
 	if installed == len(launchers) {
-		return false, strings.Join(launchers, ", ") + ".", nil
+		return resources.Inspection{InstalledVersion: version, Message: strings.Join(launchers, ", ") + "."}, nil
 	}
 	info, err := f.Lstat(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, "", fmt.Errorf("cannot inspect managed installation at %s", dir)
+		return resources.Inspection{}, fmt.Errorf("cannot inspect managed installation at %s", dir)
 	}
 	if foreign > 0 || installed > 0 {
-		return false, "", fmt.Errorf("partial launcher layout for %s", dir)
+		return resources.Inspection{}, fmt.Errorf("partial launcher layout for %s", dir)
 	}
 	if err == nil {
 		if info.Mode.IsDir() {
-			return false, "", fmt.Errorf("incomplete or unsafe managed installation at %s. "+
+			return resources.Inspection{}, fmt.Errorf("incomplete or unsafe managed installation at %s. "+
 				"Remove that directory and run apply again.", dir)
 		}
-		return false, "", fmt.Errorf("unexpected entry at managed installation path %s", dir)
+		return resources.Inspection{}, fmt.Errorf("unexpected entry at managed installation path %s", dir)
 	}
-	return true, fmt.Sprintf("Install %s %s (%s) in %s and link %s.\n%s\nSHA-256 %s",
-		r.Name, r.Version, architecture, dir, strings.Join(launchers, ", "), asset.URL, asset.SHA256), nil
+	return resources.Inspection{Pending: true, Message: fmt.Sprintf("Install %s %s (%s) in %s and link %s.\n%s\nSHA-256 %s",
+		r.Name, r.Version, architecture, dir, strings.Join(launchers, ", "), asset.URL, asset.SHA256)}, nil
 }
 
 // Apply installs the selected asset only if its launchers and directory are still absent.
@@ -175,6 +187,7 @@ func (r pinnedTool) managedLauncherTarget(f system.Facts, launcher, member strin
 	if err != nil {
 		return "", fmt.Errorf("cannot read launcher %s", launcher)
 	}
+	raw := target
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(filepath.Dir(launcher), target)
 	}
@@ -182,7 +195,8 @@ func (r pinnedTool) managedLauncherTarget(f system.Facts, launcher, member strin
 	if target != toolRoot && !strings.HasPrefix(target, toolRoot+"/") {
 		return "", nil
 	}
-	if info.UID != 0 || info.GID != 0 || info.Links != 1 ||
+	if raw != target || info.UID != 0 || info.GID != 0 || info.Links != 1 ||
+		system.TrustedSearchPath(f, filepath.Dir(launcher), false) != nil ||
 		system.LauncherVersion(r.Tool, member, target) == "" || !system.ManagedExecutable(f, target) {
 		return "", fmt.Errorf("incomplete or unsafe managed launcher %s pointing to %s",
 			launcher, target)

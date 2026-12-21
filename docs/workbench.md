@@ -27,7 +27,11 @@ Each launcher links into `/opt/pipal-root/<name>-<version>/`: to `mise`, `tree-s
 
 ## Publication and setup
 
-Download over HTTPS into root-only staging under `/opt/pipal-root`, with one timeout and one size cap. Verify the hash before unpacking. Use `gzip -d` or `tar -xzf ARCHIVE --no-same-owner --no-same-permissions` as appropriate. Rename into `/opt/pipal-root/<name>-<version>/` and create the launcher link. For a managed tool, Root checks that the launcher symlink and executable each have a single link and are owned by `root:root`. The executable must be a regular file at `0755`. Both paths must be traversable by the developer. Preserve foreign launchers and refuse unexpected or partial layouts. If publication left a version directory without its launcher, inspect and remove only the named incomplete tool directory yourself, then rerun apply. Stock apply installs pinned Workbench tools without executing them.
+Download over HTTPS into root-only staging under `/opt/pipal-root`, with one timeout and one size cap. Verify the hash before unpacking. Use `gzip -d` or `tar -xzf ARCHIVE --no-same-owner --no-same-permissions` as appropriate. Rename into `/opt/pipal-root/<name>-<version>/` and create the launcher link.
+
+For a managed tool, Root checks that the launcher symlink and executable each have a single link and are owned by `root:root`. The executable must be a regular file at `0755`. Plan and status check every directory on the paths to the launcher and executable, including `/usr/local/bin`. Each directory must be root-owned, deny writes by group and others, and grant search permission to users outside the owning group. Root preserves foreign launchers and refuses unexpected or partial layouts. If publication left a version directory without its launcher, inspect and remove only the named incomplete tool directory yourself, then rerun apply. Stock apply installs pinned Workbench tools without executing them.
+
+For one managed launcher, plan and status JSON include `installed_version` when the link points directly to the canonical executable path. This is the version in the installed path. Root never executes the tool or downloads release metadata for this report. A foreign launcher has `preserved: true` and no managed version.
 
 For a new account, `/` and `/home` must grant search permission to users outside the owning group. An existing developer's missing or inaccessible home stops inspection. For a new entry, plan checks that the developer can write to its nearest existing parent. Replacing `~/.bashrc` also requires a writable home. Preserved entries need no write access. Apply rechecks before writing.
 
@@ -55,6 +59,8 @@ Seed the eleven-file Apache-2.0 LazyVim starter only at an absent `~/.config/nvi
 With `shell.path_block = true`, a block between `# >>> pipal-root PATH >>>` and `# <<< pipal-root PATH <<<` prepends the developer's mise shims and `~/.local/bin`. Apply then gives manual next steps for the first editor launch, `codex login` when enabled, and `git config --global --edit`. Claude Code is outside the installer. [Claude Code vendor setup](https://code.claude.com/docs/en/setup)
 
 Each part is added only when absent from `PATH`. Apply creates a missing `~/.bashrc` with the block alone. For an existing developer account, the plan for a missing file also covers prepending the block if a suitable file appears by recheck. Before publishing the edit with mode `0600`, Root checks that the file still contains the bytes it read. The plan shows the block for manual setup and leaves the file alone when the login shell is not Bash, or `~/.bashrc` is a link, not a regular file, not the developer's, or has stray markers.
+
+After ruling out a symbolic link, plan and status use one developer command to check whether `~/.bashrc` is a readable, nonempty regular file owned by the developer. If the test returns false without output, Root checks each case separately so an empty file can still receive the block. Apply always runs the individual checks.
 
 ## Bump a pin
 

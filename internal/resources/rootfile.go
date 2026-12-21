@@ -18,13 +18,6 @@ import (
 // ErrCreationConflict reports a planned creation that now needs replacement.
 var ErrCreationConflict = errors.New("a file now exists where the plan showed a creation. Run plan again.")
 
-type replacementKey struct{}
-
-// ApplyPlanned carries the row's decision through custom wrappers to publication.
-func ApplyPlanned(ctx context.Context, s system.System, r Resource, replaces bool) error {
-	return r.Apply(context.WithValue(ctx, replacementKey{}, replaces), s)
-}
-
 // Validation checks an installed candidate before publishing the same bytes.
 type Validation struct {
 	Candidate string                   // Absolute path of a matching owned file.
@@ -130,6 +123,25 @@ func (r RootFile) change(action string) string {
 
 type fileMatch uint8
 
+type fileChange struct {
+	path  string
+	state fileMatch
+}
+
+func (i Inspection) checkFile(path string, state fileMatch) error {
+	if slices.Contains(i.files, fileChange{path, state}) {
+		return nil
+	}
+	if state == drift {
+		return ErrCreationConflict
+	}
+	// A setup can be pending solely because of its check, with no file writes.
+	if i.ScriptKind != "" || i.Replaces {
+		return fmt.Errorf("the plan did not include creating %s. Run plan again.", path)
+	}
+	return nil
+}
+
 const (
 	exact fileMatch = iota
 	absent
@@ -183,8 +195,10 @@ func (r RootFile) inspect(f system.Facts) (fileMatch, string, error) {
 }
 
 func (r RootFile) publish(ctx context.Context, s system.System, state fileMatch) error {
-	if state == drift && ctx.Value(replacementKey{}) == false {
-		return ErrCreationConflict
+	if plan, ok := ctx.Value(reviewKey{}).(*Inspection); ok {
+		if err := plan.checkFile(r.Path, state); err != nil {
+			return err
+		}
 	}
 	if dir := filepath.Dir(r.Path); r.Replace && dir != "/" {
 		if err := s.MkdirAll(dir, 0755); err != nil {

@@ -168,5 +168,6 @@ func fileInfo(fi fs.FileInfo, err error) (File, error) {
 		return File{}, err
 	}
 	st := fi.Sys().(*syscall.Stat_t)
-	return File{Mode: fi.Mode(), UID: int(st.Uid), GID: int(st.Gid), Links: uint64(st.Nlink)}, nil
+	return File{Mode: fi.Mode(), UID: int(st.Uid), GID: int(st.Gid), Links: uint64(st.Nlink),
+		Inode: st.Ino, ChangedNS: st.Ctim.Nano()}, nil
 }

@@ -31,12 +31,122 @@ type reportContract struct {
 	Findings  []map[string]string
 	Resources []struct {
 		Component, ID, State, Message, Check, As string
-		ScriptKind                               string `json:"script_kind"`
-		HistoryOnly                              bool   `json:"history_only"`
+		ScriptKind                               string   `json:"script_kind"`
+		KeyWarning                               string   `json:"key_warning"`
+		InstalledVersion                         string   `json:"installed_version"`
+		CreateFiles                              []string `json:"create_files"`
+		ReplaceFiles                             []string `json:"replace_files"`
+		RequestedPackages                        []string `json:"requested_packages"`
+		MayRunSetup                              bool     `json:"may_run_setup"`
+		HistoryOnly                              bool     `json:"history_only"`
 		Skipped, Waiting, Preserved, Replaces    bool
 		Last                                     *struct {
 			Started  string
 			ExitCode *int `json:"exit_code"`
+		}
+	}
+}
+
+func TestKeyWarningDoesNotAuthorizeAccountRepair(t *testing.T) {
+	f := systemtest.Workbench()
+	key := paths.AuthorizedKeys("/home/dev")
+	check := func(want string) {
+		t.Helper()
+		report := inspectJSON(t, f, []string{"status", "account", "--exit-code"}, 0, true)
+		if len(report.Resources) != 1 || report.Resources[0].State != "present" ||
+			report.Resources[0].KeyWarning != want || (report.Summary["key_warnings"] == 1) != (want != "") ||
+			report.Summary["current_attention"] != 0 {
+			t.Fatal(report)
+		}
+	}
+	check("")
+	delete(f.Nodes, key)
+	check("missing_or_empty")
+	code, out, diag := run(f, "status", "--compact", "--no-color", "--exit-code", "account")
+	if code != 0 || !strings.Contains(out, "authorized_keys is missing or empty") || !strings.Contains(out, "  warn ") ||
+		!strings.Contains(out, "Test a second SSH login.") || strings.Contains(out, "cat >>") ||
+		strings.Contains(out, "Nothing to change.") || diag != "" || len(f.Mutations()) != 0 {
+		t.Fatal(code, out, diag)
+	}
+	f.UID = 1001
+	check("unavailable")
+}
+
+func TestToolStatusIdentifiesPublishedVersionAndForeignLauncher(t *testing.T) {
+	f := upgradeHost()
+	f.File("/usr/local/bin/mise", "independent", 1000, 0755)
+	r := inspectJSON(t, f, []string{"status", "workbench"}, 0, true)
+	var managed, foreign bool
+	for _, row := range r.Resources {
+		switch row.ID {
+		case "workbench/tool:codex":
+			managed = row.InstalledVersion == "0.9.0" && !row.Preserved
+		case "workbench/tool:mise":
+			foreign = row.InstalledVersion == "" && row.Preserved
+		default:
+			if row.InstalledVersion != "" {
+				t.Fatal(row)
+			}
+		}
+	}
+	if !managed || !foreign || r.Summary["preserved"] != 1 {
+		t.Fatal(r)
+	}
+	for _, link := range []string{"../../.." + previousCodex, "/opt/../" + previousCodex} {
+		f.Link(codexLink, link)
+		inspectJSON(t, f, []string{"status", "workbench"}, 1, false)
+	}
+}
+
+func TestOperationWithoutProbeReportsAttemptAfterGuard(t *testing.T) {
+	for _, next := range []string{"7", "-"} {
+		f := systemtest.Workbench()
+		op := job("operation")
+		f.File(jobPath, op.Body, 0, 0755)
+		if next == "-" {
+			f.File(recordPath, "2026-12-01T00:00:00Z 7\n", 0, 0644)
+		}
+		guarded := root.Unless(op, func(root.Facts) (string, error) {
+			f.File(recordPath, "2026-12-02T00:00:00Z "+next+"\n", 0, 0644)
+			return "", nil
+		})
+		r := inspectJSON(t, f, []string{"status", "demo/job", "--exit-code"}, 10, true, component(guarded))
+		if r.Resources[0].HistoryOnly != (next == "7") || !strings.Contains(r.Resources[0].Message, "2026-12-02") {
+			t.Fatal(r)
+		}
+	}
+}
+
+func TestOperationCannotReportAnOldProbeAgainstANewAttempt(t *testing.T) {
+	const failed = "2026-12-01T00:00:00Z 7\n"
+	for _, previous := range []string{"", "2026-12-01T00:00:00Z -\n", failed} {
+		f := systemtest.Workbench()
+		op := job("operation")
+		op.Check = op.Body
+		f.File(jobPath, op.Body, 0, 0755)
+		f.File(jobPath+".check", op.Check, 0, 0755)
+		if previous != "" {
+			f.File(recordPath, previous, 0, 0644)
+		}
+		f.OnQuery = func(argv []string) (root.Result, bool) {
+			if argv[0] != jobPath+".check" {
+				return root.Result{}, false
+			}
+			// A second failure can have the same second and exit code.
+			f.File(recordPath, failed, 0, 0644)
+			return root.Result{}, true
+		}
+		args := []string{"status", "demo/job", "--exit-code"}
+		r := inspectJSON(t, f, args, 1, false, component(op))
+		if len(r.Resources) != 1 || r.Resources[0].State != "error" || r.Resources[0].HistoryOnly ||
+			!strings.Contains(r.Resources[0].Message, "changed during inspection") {
+			t.Fatal(r)
+		}
+		f.OnQuery = nil
+		f.Script(root.Result{}, jobPath+".check")
+		r = inspectJSON(t, f, args, 10, true, component(op))
+		if !r.Resources[0].HistoryOnly {
+			t.Fatal(r)
 		}
 	}
 }
@@ -314,6 +424,39 @@ func TestJSONInspection(t *testing.T) {
 		}
 		inspectJSON(t, f, []string{command}, 0, true)
 		inspectJSON(t, f, []string{command, "--config", "/missing"}, 2, false)
+	}
+}
+
+func TestJSONPlanChangeScope(t *testing.T) {
+	f := systemtest.Workbench()
+	f.Package("jq", "")
+	f.Package("curl", "")
+	const masked = "sk-abcdefghijklmnop"
+	f.Package(masked, "")
+	f.File(jobPath, "private-fixture", 0, 0755)
+	f.File("/etc/other", "foreign", 1000, 0644)
+	extra := component(job("setup"), root.AptPackages(masked), root.OwnedFile("/etc/other", "private-fixture", 0644),
+		root.RootFile("/etc/new", "private-fixture"), root.OwnedFile("/etc/token=private-fixture", "private-fixture", 0644))
+	for _, command := range []string{"plan", "status"} {
+		r := inspectJSON(t, f, []string{command, "--exit-code"}, 10, true, extra)
+		var creates, replaces, packages, setups []string
+		for _, row := range r.Resources {
+			creates = append(creates, row.CreateFiles...)
+			replaces = append(replaces, row.ReplaceFiles...)
+			packages = append(packages, row.RequestedPackages...)
+			if row.MayRunSetup {
+				setups = append(setups, row.ID)
+			}
+		}
+		if command == "status" {
+			if len(creates)+len(replaces)+len(packages)+len(setups) != 0 {
+				t.Fatal("plan details in status")
+			}
+		} else if !slices.Equal(creates, []string{jobPath + ".check", "/etc/new"}) ||
+			!slices.Equal(replaces, []string{jobPath}) || !slices.Equal(packages, []string{"curl", "jq"}) ||
+			!slices.Equal(setups, []string{"demo/job"}) {
+			t.Fatalf("create %v, replace %v, request %v, setup %v", creates, replaces, packages, setups)
+		}
 	}
 }
 

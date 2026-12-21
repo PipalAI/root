@@ -75,7 +75,11 @@ bash ./install-custom.sh webapp-root "$digest" < ./webapp-root
 /usr/local/bin/webapp-root version
 ```
 
-The installer checks Ubuntu 26.04, systemd, the digest and the ELF architecture before running the staged binary's `version` as root. Compare the installed command name and components with your build. Installation changes only files under `/usr/local/bin`. Run `webapp-root init` separately if you need a configuration. Review a fresh plan before applying anything.
+The installer checks Ubuntu 26.04, systemd, the digest and the ELF architecture before running `version` and `version --json` on the staged binary as root. It checks the [compiled target](cli.md#version) in Root's compact schema 1 report against Ubuntu 26.04 with systemd, amd64 as stable and arm64 as experimental. A mismatch, invalid report or failed JSON probe exits 3 before the command, backup or receipt changes.
+
+The installer accepts an older build without a target report only when `version` succeeds and `version --json` exits 2 with empty stdout. Verify that build's target from the reviewed source before installation.
+
+Compare the installed command name and components with your build. Installation changes only files under `/usr/local/bin`. Run `webapp-root init` separately if you need a configuration. Review a fresh plan before applying anything.
 
 ### Update and recover
 

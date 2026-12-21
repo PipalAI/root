@@ -23,6 +23,7 @@ const (
 	FirewallPackage     = "ufw"
 	TailscalePackage    = "tailscale"
 	AptSources          = "/etc/apt/sources.list.d/"
+	FDExecutable        = "/usr/bin/fdfind"
 )
 
 // CorePackages returns a fresh list in plan order.

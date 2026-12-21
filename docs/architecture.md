@@ -112,7 +112,8 @@ output     ─► system
 config     ─► version, github.com/BurntSushi/toml
 system     ─► distro, paths (Linux only)
 systemtest ─► paths system        testsupport ─► root cli systemtest
-packaging  ─► version             apperr, distro, paths, version ─► standard library only
+paths      ─► distro
+packaging  ─► version             apperr, distro, version ─► standard library only
 ```
 
 The layering rule: imports point down the diagram. `system` imports no other product package except `paths`. `engine` does not know about components or configuration. `components` and `resources` never import `cli` or `engine`. Only `cli` and `root` see everything. Product code never imports `systemtest`.
@@ -279,14 +280,14 @@ Plain text, JSON and the interactive status browser share `engine.InspectRows`. 
 
 1. Check `/var/lib/pipal-root/logs` and its parents with `TrustedDirectory`, allowing missing parts. Create `/var/lib/pipal-root` (0755) if absent.
 2. `AcquireLock("/var/lib/pipal-root/lock")`. A held lock returns `apperr.Locked` (exit 4) at once. There is no wait.
-3. Inspect each resource on read-only facts. `resources.Describe` follows `WithID`, `Unless` and `WaitFor` wrappers. The same inspection that produces the plan message records whether the row permits only file creation. A bound script's body and companion check share one row. An inspection error stops apply.
+3. Inspect each resource on read-only facts. `resources.Describe` follows `WithID`, `Unless` and `WaitFor` wrappers. Each pending inspection keeps the planned action for each file and the direct package names alongside the description. A bound script's body and companion check share one row and have independent file actions. An inspection error stops apply.
 4. Pass the pending rows to the confirmation callback, even for an empty plan. For `apply --yes --expect-plan ID`, compare the [reviewed plan](cli.md#apply) using the same inspection. Linux streams the running image through SHA-256 without loading it into memory. Interactive confirmation only prompts for pending work. Revalidate the claim, executable trust and parsed configuration. A mismatch, decline or failure stops here.
 5. Create the logs directory (0755) and `NewLog` at `logs/apply-<UTC yyyymmddThhmmssZ>-<RunID>.log`. Print its path. A converged run still opens a log.
 6. Attach the log with `WithCommandLog` and `WithQueryContext`.
-7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. A blocked `WaitFor` item prints `waiting` even in compact mode. If the row now needs an owned-file replacement and none was planned for that row, stop and ask the operator to run plan again. Otherwise print `Applying ID` and check for cancellation again before calling `Apply`. `ApplyPlanned` carries the replacement decision through the resource context. Publication checks it again, including for owned files inside custom wrappers. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
+7. Check for cancellation and recheck each pending resource in order on live, read-only facts. An `Unless` guard can see files created by an earlier resource and skip its own change. For a skipped or satisfied item, print `present` and continue. A blocked `WaitFor` item prints `waiting` even in compact mode. Stop if a file action changes or the direct package request grows. Print `Applying ID` and check for cancellation before calling `Apply`. `ApplyPlanned` passes the review through the resource context to the file writer and package installer. The installer repeats its check after refreshing apt lists. A custom wrapper that exposes only the package description must preserve the exact request. Recheck errors and creation conflicts report the ID and reason. Other resource failures also name the log.
 8. Close the log, then release the lock.
 
-With [compact reports](cli.md#compact-reports), inspection omits headings and present rows. Only a fresh script installation can supply a shorter plan description. The engine still checks each progress write before applying the resource. `Writer.EndProgress` finishes a group of dots when the component changes, before a setup action and when apply returns.
+With [compact reports](cli.md#compact-reports), inspection omits headings and most present rows. SSH key warnings stay visible. Those warnings and fresh script installations can supply shorter descriptions. The engine still checks each progress write before applying the resource. `Writer.EndProgress` finishes a group of dots when the component changes, before a setup action and when apply returns.
 
 After a full apply report, `nextSteps` prints the developer's runtime, editor and Git setup. Enabled switches add instructions for Codex sign-in, rootless Docker setup, a fresh SSH login or Tailscale enrolment.
 
@@ -436,7 +437,7 @@ Owned-file inspection distinguishes exact matches from absent, drifted and occup
 
 `run` shares apply's nonblocking lock and the trusted state and log tree. A known attempt writes start metadata and atomically records a start time with no exit before testing body readiness and dispatching. It logs the fixed vector before launch. The child inherits the raw streams while Root reports on stderr. Completion records the direct child's outcome and atomically replaces the started record. A launch refusal after the start record is a failed attempt. A failed final write may leave an incomplete attempt. The lock covers dispatch and bookkeeping.
 
-The public last-attempt file `/var/lib/pipal-root/last-COMPONENT.NAME` contains one line with a UTC RFC 3339 start time and either `-` or a numeric result. Status reads it without taking the write lock. Atomic publication exposes a whole old or new record. An incomplete record can represent a live invocation or a controller that stopped. These records hold only the most recent attempt and carry no power-loss durability guarantee. Status attention from health or an attempt is separate from pending apply work. Apply never reruns the operation to clear its status. [CLI exit behavior](cli.md#run)
+The public last-attempt file `/var/lib/pipal-root/last-COMPONENT.NAME` contains one line with a UTC RFC 3339 start time and either `-` or a numeric result. Status reads it without taking the write lock. Atomic publication exposes a whole old or new record. Status compares file metadata, including the inode and nanosecond change time, before and after a probe. If the record changes, status stops with an incomplete report. Without a probe, status reads the latest record after inspecting guards and files. An incomplete record can represent a live invocation or a controller that stopped. These records hold only the most recent attempt and carry no power-loss durability guarantee. Status attention from health or an attempt is separate from pending apply work. Apply never reruns the operation to clear its status. [CLI exit behavior](cli.md#run)
 
 ## Build, packaging and release
 

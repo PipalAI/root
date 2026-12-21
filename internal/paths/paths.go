@@ -5,6 +5,8 @@ package paths
 import (
 	"path/filepath"
 	"regexp"
+
+	"github.com/PipalAI/root/internal/distro"
 )
 
 // Command is the CLI name compiled into this build. The configuration and state paths stay fixed.
@@ -33,10 +35,10 @@ const (
 	Logs = StateDir + "/logs"
 	// ApplyLock is shared by apply and named operations.
 	ApplyLock = StateDir + "/lock"
-	// FDLink is the launcher created for Ubuntu's fd-find package.
+	// FDLink is the fd launcher created by Root.
 	FDLink = "/usr/local/bin/fd"
-	// FDFind is the executable provided by fd-find.
-	FDFind = "/usr/bin/fdfind"
+	// FDFind is the executable provided by the target's core packages.
+	FDFind = distro.FDExecutable
 	// HomeBase is the parent of home directories for newly created accounts.
 	HomeBase = "/home"
 )

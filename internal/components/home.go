@@ -183,7 +183,7 @@ func (r homeItem) inspect(f system.Facts, user system.User) (homeState, error) {
 		target = child
 	}
 	if r.kind == homePATH {
-		return r.inspectPATH(f, user, target)
+		return r.inspectPATH(f, user, target, linked)
 	}
 	if !linked {
 		exists, err := r.test(f, user, target, "-e")

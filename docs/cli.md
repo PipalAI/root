@@ -33,7 +33,7 @@ The examples use the default command `pipal-root`. For a [custom build](build-on
 | `--developer NAME` | `init` | Name the developer account in the starter |
 | `--print` | `init` | Print the starter instead of writing it |
 | `--json` | `version`, `doctor`, `plan`, `status`, `operations` | Print one [JSON report](#json-reports) on stdout |
-| `--compact` | `doctor`, `plan`, `apply`, `status` | Hide passing checks and present resources. [Compact reports](#compact-reports) |
+| `--compact` | `doctor`, `plan`, `apply`, `status` | Hide passing checks and most present resources. Keep SSH key warnings. [Compact reports](#compact-reports) |
 | `-i`, `--interactive` | `status` | [Browse, search and refresh](#interactive-status) a read-only report in a terminal |
 | `--exit-code` | `plan`, `status` | Exit 10 for pending resources. Status also reports script attention with exit 10 |
 | `--yes` | `apply`, `upgrade` | Confirm the apply plan without a prompt or execute the selected upgrade |
@@ -50,8 +50,8 @@ An option given to a command it does not belong to exits 2. Root filters its own
 Use `--compact` to focus on remaining work. Omit it for the full report, including preserved files, guard reasons and manual steps that appear on `present` rows.
 
 - `doctor --compact` hides passing findings and the list of extra components. The summary still counts every check.
-- `plan --compact` and `apply --compact` omit component headings and `present` rows. A new script gets a short description when every file for that script is absent. Partial installations and replacements keep their file details.
-- `status --compact` shows `pending`, `waiting` and `attention` rows with their check results and operation history. A failed attempt stays visible even when the script also needs repair.
+- `plan --compact` and `apply --compact` omit component headings and `present` rows except SSH key warnings. A new script gets a short description when every file for that script is absent. Partial installations and replacements keep their file details.
+- `status --compact` shows SSH key warnings and `pending`, `waiting` and `attention` rows with their check results and operation history. A failed attempt stays visible even when the script also needs repair.
 - `apply --compact` writes a dot before each change under its component name. Each setup action gets its own `Applying ID` line. Apply keeps the confirmation and command log path. It keeps the login reminder when account creation, SSH configuration or the firewall is enabled. Other first-login steps appear only in the full report.
 
 Waiting rows remain visible in all three compact resource reports. The option leaves inspections, exit codes, command logging and script streams unchanged.
@@ -67,10 +67,10 @@ Type a shortcut and press Enter.
 | A number on the page | Open a component or see a resource's full ID and details |
 | Enter alone | Go back one level |
 | `n`, `p` | Next or previous page of 12 rows |
-| `f` | Show pending, waiting and attention rows, including past failures, plus skipped and preserved items |
+| `f` | Show pending, waiting and attention rows, past failures, SSH key warnings, skipped items and preserved paths |
 | `a` | List all resources in scope |
 | `o` | List operations. Open one to read its guide without running it |
-| `/text` | Search IDs, messages, states, script kinds and labels such as `history only`, ignoring case |
+| `/text` | Search IDs, messages, states, script kinds and labels such as `history only` and `SSH key warning`, ignoring case |
 | `r` | Inspect the original selection again |
 | `q` | Quit |
 
@@ -106,11 +106,27 @@ For machine-wide status, check that the top-level `selector` is absent. Otherwis
 
 A complete `plan --json` with pending work includes `plan_id` when run as root with a trusted executable and configuration. Developer reports, untrusted inputs, incomplete reports and converged plans omit it.
 
-A resource can have `waiting: true` for an unmet prerequisite (even when a failed attempt takes precedence as `attention`), `skipped: true` when an `Unless` guard prevented inspection, `preserved: true` when a root file or script path has a foreign occupant, or `replaces: true` when apply would replace an owned file or script. Other resource types can explain preservation or manual steps in the message. A `present` row alone gives no assurance of health.
+A pending plan row can describe the reviewed actions in these optional fields. They come from the same inspection as the plan ID and are omitted from status.
+
+| Field | What to review |
+| --- | --- |
+| `create_files`, `replace_files` | Absolute paths for root file resources and compiled scripts. One script row can replace its body and create its companion check. Review each list independently. |
+| `requested_packages` | Direct package names currently missing, in request order. Apt determines the dependency set at install time. |
+| `may_run_setup` | True for a pending setup script. If its check is unmet after file publication, apply can run the setup body. Review possible service changes before approval. |
+
+Absent fields convey no approval. Empty lists are omitted. Root omits details it cannot report literally, including a path that needs redaction. These fields do not describe every effect of a resource. Review the IDs, descriptions, follow-up commands and any setup actions. Treat a pending `script_kind: "setup"` as conditional execution even on older builds. A request limited to file replacements does not authorize a service restart.
+
+A resource can have `waiting: true` for an unmet prerequisite (even when a failed attempt takes precedence as `attention`), `skipped: true` when an `Unless` guard prevented inspection, `preserved: true` for a foreign entry at a managed file, script or tool launcher path, or `replaces: true` when apply would replace an owned file or script. Other resource types can explain preservation or manual steps in the message. A `present` row alone gives no assurance of health.
+
+On an existing developer account, `key_warning` can be `missing_or_empty` or `unavailable` if Root cannot confirm a nonempty default `authorized_keys`. The state stays `present`. Root never adds keys to an existing account. Test a second SSH login before closing your session, even when this field is absent. Other login methods and key contents are outside this check.
+
+For a [Workbench tool](workbench.md), `installed_version` identifies the release named by a single verified managed launcher. It can differ from the setup pin. This check examines the path and ownership without running the tool or recomputing its digest. Treat an absent field as unknown, including on older builds.
 
 Script rows include `script_kind` (`setup`, `check` or `operation`) and `as` (`root` or `developer`), even when a guard defers the script. The `check` field is `healthy`, `unhealthy` or `unavailable` when assessed. Plan assesses setup checks. Status also assesses standalone checks and operation probes. If a developer setup's files match and its check is unavailable, Root schedules setup only when the developer is absent and account creation is enabled. Otherwise status reports attention. A successful inspection of operation history adds `last` to the status row. A healthy check and an unsuccessful attempt can appear together, even if the row is pending.
 
 On a status row, `history_only: true` means a completed nonzero exit is the sole reason for `attention`. Root inspected the operation, found its files in place and passed any declared check. An operation without a check supplies no evidence of service health. A pending repair, preserved file, guard skip, unmet prerequisite, failed or unavailable check, or missing exit prevents the marker.
+
+If an operation record changes while its check runs, status exits 1 with `complete: false`. Wait for the operation to finish and inspect again. Root never reruns the operation to get a report.
 
 Only complete status reports include a top-level `summary`. It counts the returned resources once, without additional checks.
 
@@ -121,6 +137,7 @@ Only complete status reports include a top-level `summary`. It counts the return
 | `current_attention` | Rows in state `attention` excluding history-only failures |
 | `history_only` | Rows marked `history_only: true` |
 | `waiting`, `skipped`, `preserved` | Rows with each flag set. These counts can overlap the states above |
+| `key_warnings` | Rows with a `key_warning`. Omitted when zero. These rows remain `present` |
 
 Add `pending` and `current_attention` for current findings. Report `history_only` separately. All three count toward exit 10 with `--exit-code`. Review `waiting`, `skipped` and `preserved` even on exit 0. On older builds without a summary, count the rows directly and treat attention as current unless `history_only` is true.
 
@@ -136,7 +153,7 @@ Add `pending` and `current_attention` for current findings. Report `history_only
 
 The JSON report gives the release in `version`, the TOML schema in `config_schema_version` and the compiled extensions in `extra_components`. Check `status_selectors` for the accepted forms, currently `["component","script"]`. The stock build understands both forms and has no compiled scripts.
 
-The `target` object describes the platform the build supports. Its fields are `id` (`ubuntu`), `version_id` (`26.04`), `required_init` (`systemd` for changes), `stable_arch` (`amd64`) and `experimental_arch` (`arm64`).
+The `target` object describes Root's compiled platform checks. Its fields are `id` (`ubuntu`), `version_id` (`26.04`), `required_init` (`systemd` for changes), `stable_arch` (`amd64`) and `experimental_arch` (`arm64`). Verify the binary architecture and any narrower recipe requirements separately. For example, the [T3 Code installer](../recipes/t3code/scripts/cli) requires x86-64.
 
 If an older build rejects `version --json`, use `version` and check `status --help`. The usage `[COMPONENT | COMPONENT/NAME]` accepts both forms. The older `[COMPONENT/NAME]` accepts scripts only. If the requested form is missing or unclear, find the rows in a full status report. Its exit code covers the whole machine. Omit `--json` on builds without JSON support.
 
@@ -198,6 +215,7 @@ Only components with resources get a heading. Each resource entry shows its stat
 
 - `pending` means apply has a change to make, such as creating an absent item, adding the PATH block or updating an extension-owned file.
 - `present` means apply will skip the item. The message can indicate a matching item, a preserved foreign entry or a manual step. An extension guard can also give a reason to skip, such as an absent secret. That resource alone leaves `status --exit-code` at 0.
+- `warn` in a text resource report flags the existing developer account's default SSH key file. The warning remains visible in compact output. It schedules no changes and leaves the exit code alone.
 - `waiting` means an extension needs a separate prerequisite. Read the reason, supply the prerequisite and plan again. Waiting alone leaves both exit codes at 0 and schedules no work.
 - `attention` in status means a script needs attention without a pending apply change.
 - An inspection error prints the ID and message, stops the report and exits 1.
@@ -223,7 +241,9 @@ The ID covers the running binary, parsed configuration, machine name and system 
 
 `apply` checks, in order: the platform and systemd (exit 3), root (1), that it runs from an installed executable in root-owned directories (1), that the configuration is readable (2), root-owned along its path (1) and valid (2). It then takes the lock (exit 4 when held), prints the plan and asks for confirmation when anything is pending.
 
-After confirmation it opens the command log, prints `Command log: PATH`, and inspects each pending item again. Items that no longer need work print as `present`. An unmet `WaitFor` guard at recheck prints `waiting` and prevents the change. If a row showed no replacement, apply stops with exit 1 and asks you to run plan again if it needs to replace an owned file in that row. This also covers a file that appears after the recheck. For each remaining change, apply prints `Applying ID`. Recheck errors and creation conflicts report the ID and reason and exit 1. Other resource failures also report the log path. A run with nothing pending still opens a log. Apply ends with the developer's next steps. [Internals](architecture.md#engine)
+After confirmation it opens the command log, prints `Command log: PATH`, and inspects each pending item again. Items that no longer need work print as `present`. An unmet `WaitFor` guard at recheck prints `waiting` and prevents the change. For each remaining change, apply prints `Applying ID`. Recheck errors and creation conflicts report the ID and reason and exit 1. Other resource failures also report the log path. A run with nothing pending still opens a log. Apply ends with the developer's next steps. [Internals](architecture.md#engine)
+
+Apply rechecks the reviewed action for each owned file, including a script body and its companion check separately. A new file change or a switch between creating and replacing a file requires a new plan. The explicit package request may shrink as packages become available. It cannot grow, even after `apt-get update`. Apt still resolves dependencies. If apply stops partway through, inspect the host again. Earlier changes can remain.
 
 **Confirmation.** `--yes` confirms the printed plan without a prompt. Otherwise, when changes are pending, apply checks that standard input and output are both terminals. If either is not a terminal, apply exits 1 before prompting and reports `confirmation requires a terminal. Review pipal-root plan, then run apply --yes`. The prompt `Apply these changes? [y/N]` accepts `y` or `yes` in any case. Confirmation consumes only the answer through its newline. Later bytes stay on stdin for the setup action. Any other answer, an empty line or end of input declines and exits 1. By the confirmation check, apply holds the lock and may have created `/var/lib/pipal-root` and its lock file if they were absent. A missing terminal or a declined prompt leaves them in place and writes no command log.
 

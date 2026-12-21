@@ -41,6 +41,7 @@ type statusSummary struct {
 	Waiting          int `json:"waiting"`
 	Skipped          int `json:"skipped"`
 	Preserved        int `json:"preserved"`
+	KeyWarnings      int `json:"key_warnings,omitempty"`
 }
 
 func summarizeStatus(rows []resourceRow) *statusSummary {
@@ -63,20 +64,26 @@ func summarizeStatus(rows []resourceRow) *statusSummary {
 		if row.Preserved {
 			s.Preserved++
 		}
+		if row.KeyWarning != "" {
+			s.KeyWarnings++
+		}
 	}
 	return s
 }
 
 type resourceRow struct {
-	Component string `json:"component"`
-	ID        string `json:"id"`
-	State     string `json:"state"`
-	Message   string `json:"message"`
-	Waiting   bool   `json:"waiting,omitempty"`
-	Skipped   bool   `json:"skipped,omitempty"`
-	Preserved bool   `json:"preserved,omitempty"`
-	Replaces  bool   `json:"replaces,omitempty"`
+	Component        string `json:"component"`
+	ID               string `json:"id"`
+	State            string `json:"state"`
+	Message          string `json:"message"`
+	Waiting          bool   `json:"waiting,omitempty"`
+	Skipped          bool   `json:"skipped,omitempty"`
+	Preserved        bool   `json:"preserved,omitempty"`
+	Replaces         bool   `json:"replaces,omitempty"`
+	KeyWarning       string `json:"key_warning,omitempty"`
+	InstalledVersion string `json:"installed_version,omitempty"`
 	resources.ScriptStatus
+	*resources.PlanDetails
 }
 
 func (r *jsonReport) row(component, id, state string, result resources.Inspection) error {
@@ -84,11 +91,16 @@ func (r *jsonReport) row(component, id, state string, result resources.Inspectio
 	if result.ScriptKind == "" {
 		id, result.Message = output.Redact(id), output.Redact(result.Message)
 	}
-	r.Resources = append(r.Resources, resourceRow{
+	row := resourceRow{
 		Component: output.Redact(component), ID: id, State: state,
 		Message: result.Message, Skipped: result.Skipped, Waiting: result.Waiting,
+		KeyWarning: result.KeyWarning, InstalledVersion: output.Redact(result.InstalledVersion),
 		Preserved: result.Preserved, Replaces: result.Replaces, ScriptStatus: result.ScriptStatus,
-	})
+	}
+	if r.Command == "plan" && state == "pending" {
+		row.PlanDetails = result.PlanDetails()
+	}
+	r.Resources = append(r.Resources, row)
 	return nil
 }
 

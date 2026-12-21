@@ -143,7 +143,8 @@ func (f *Fake) put(path string, mode fs.FileMode, uid int) *Node {
 	if parent != path && f.Nodes[parent] == nil {
 		f.Dir(parent, 0, 0755)
 	}
-	node := &Node{File: system.File{Mode: mode, UID: uid, GID: uid, Links: 1}}
+	f.nextInode++
+	node := &Node{File: system.File{Mode: mode, UID: uid, GID: uid, Links: 1, Inode: f.nextInode}}
 	f.Nodes[path] = node
 	return node
 }

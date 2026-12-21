@@ -31,11 +31,20 @@ func manualPATH(reason string) (homeState, error) {
 		". As the developer, add these lines at the top of your Bash startup file:\n" + pathBlock}, nil
 }
 
-func (r homeItem) inspectPATH(f system.Facts, user system.User, target string) (homeState, error) {
+func (r homeItem) inspectPATH(f system.Facts, user system.User, target string, wasLinked bool) (homeState, error) {
 	if !filepath.IsAbs(user.Shell) || filepath.Base(user.Shell) != "bash" {
 		return manualPATH("the developer login shell is not Bash")
 	}
-	if linked, err := r.test(f, user, target, "-L"); err != nil {
+	if system.IsReport(f) && !wasLinked {
+		check := f.DevQuery(user, "test", "-f", target, "-a", "-O", target, "-a", "-r", target, "-a", "-s", target)
+		if check.Err != "" || check.Out != "" || check.Code != 0 && check.Code != 1 {
+			return homeState{}, r.pathError()
+		}
+		if check.Code == 0 {
+			return r.readPATH(f, user, target)
+		}
+		// A negative test can mean an empty file. Use the same detailed checks as apply.
+	} else if linked, err := r.test(f, user, target, "-L"); err != nil {
 		return homeState{}, err
 	} else if linked {
 		return manualPATH("it is a symbolic link")
@@ -59,6 +68,10 @@ func (r homeItem) inspectPATH(f system.Facts, user system.User, target string) (
 	} else if !owned {
 		return manualPATH("the developer does not own it")
 	}
+	return r.readPATH(f, user, target)
+}
+
+func (r homeItem) readPATH(f system.Facts, user system.User, target string) (homeState, error) {
 	cat := f.DevQuery(user, "cat", "--", target)
 	if cat.Code != 0 {
 		return homeState{}, r.pathError()

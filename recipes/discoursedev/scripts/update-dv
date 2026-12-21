@@ -36,7 +36,7 @@ def pin_identity():
 
 def current():
     ready, resolved, installed, arch, version, checksum, binary = inspect()
-    require(ready and resolved and installed and regular(INSTALLS / ".mise.backend.toml"))
+    require(ready and resolved and installed)
     reviewed_mise(arch)
     return arch, version, checksum, binary, pin_identity(), check_config()
 

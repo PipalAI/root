@@ -67,6 +67,51 @@ func TestExistingAccountUsesDeveloperProbeAndIsPreserved(t *testing.T) {
 	}
 }
 
+func TestExistingAccountKeyPath(t *testing.T) {
+	const dir = "/home/dev/.ssh"
+	key := paths.AuthorizedKeys("/home/dev")
+	a := Account{Config: config.Config{Developer: "dev"}}
+	for _, tc := range []struct {
+		name, warning string
+		setup         func(*systemtest.Fake)
+	}{
+		{"present", "", func(*systemtest.Fake) {}},
+		{"empty", "missing_or_empty", func(f *systemtest.Fake) { f.Nodes[key].Data = "" }},
+		{"missing directory", "missing_or_empty", func(f *systemtest.Fake) {
+			delete(f.Nodes, key)
+			delete(f.Nodes, dir)
+		}},
+		{"inaccessible home", "unavailable", func(f *systemtest.Fake) { f.Dir("/home/dev", 0, 0700) }},
+		{"inaccessible directory", "unavailable", func(f *systemtest.Fake) { f.Dir(dir, 0, 0700) }},
+		{"non-directory", "unavailable", func(f *systemtest.Fake) { f.File(dir, "", 1000, 0700) }},
+		{"dangling directory link", "unavailable", func(f *systemtest.Fake) { f.Link(dir, "/missing") }},
+		{"dangling key link", "unavailable", func(f *systemtest.Fake) { f.Link(key, "/missing") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := systemtest.Ubuntu()
+			tc.setup(f)
+			r, err := a.InspectDetails(f)
+			if err != nil || r.Pending || r.KeyWarning != tc.warning || len(f.Mutations()) != 0 {
+				t.Fatal("unexpected account status", r.KeyWarning, err)
+			}
+			probes := 0
+			for _, call := range f.Calls {
+				if call.Method == "LookupUser" {
+					continue
+				}
+				probes++
+				if call.Method != "DevQuery" || call.Args[1] != "test" ||
+					tc.warning == "" && !slices.Equal(call.Args, []string{"dev", "test", "-s", key}) {
+					t.Fatal("unexpected key inspection", call.Method)
+				}
+			}
+			if tc.warning == "" && probes != 1 {
+				t.Fatal("expected one size check for a nonempty key file")
+			}
+		})
+	}
+}
+
 func calledWith(f *systemtest.Fake, method, arg string) bool {
 	return slices.ContainsFunc(f.Calls, func(c systemtest.Call) bool {
 		return c.Method == method && slices.Contains(c.Args, arg)
@@ -136,7 +181,7 @@ func TestLinkKeepsInspectionErrors(t *testing.T) {
 }
 
 func TestPackagesOnlyRequestMissingAndStopOnFailure(t *testing.T) {
-	p := Packages{[]string{"git", "gcc", "make"}}
+	p := Packages{Names: []string{"git", "gcc", "make"}}
 	update := []string{"apt-get", "--error-on=any", "update"}
 	install := []string{"apt-get", "install", "-o", "DPkg::Lock::Timeout=300", "--assume-yes", "--no-install-recommends", "--no-remove", "--", "gcc", "make"}
 	for _, tc := range []struct {
@@ -197,7 +242,7 @@ func TestPackagesOnlyRequestMissingAndStopOnFailure(t *testing.T) {
 
 func TestPackageQueryPreservesOrderAndRechecks(t *testing.T) {
 	f := systemtest.New()
-	p := Packages{[]string{"make", "git", "gcc", "g++"}}
+	p := Packages{Names: []string{"make", "git", "gcc", "g++"}}
 	query := []string{"dpkg-query", "-W", "-f", system.PackageFormat, "make", "git", "gcc", "g++"}
 	f.Script(system.Result{
 		Code: 1, Out: "gcc\trc \t1\ngit\tii \t1\n",
@@ -210,9 +255,10 @@ func TestPackageQueryPreservesOrderAndRechecks(t *testing.T) {
 	}
 	f.OnExecute = func(a []string) (system.Result, error) {
 		if a[2] == "update" {
-			f.Package("make", "")
-			f.Package("gcc", "1")
-			f.Package("g++", "")
+			f.Script(system.Result{
+				Code: 1, Out: "gcc\tii \t1\ngit\tii \t1\n",
+				Err: "dpkg-query: no packages found matching g++\ndpkg-query: no packages found matching make\n",
+			}, query...)
 		}
 		return system.Result{}, nil
 	}
@@ -238,7 +284,7 @@ func TestAmbiguousPackageQueryStopsBeforeApt(t *testing.T) {
 	} {
 		f := systemtest.New()
 		f.Script(r, "dpkg-query", "-W", "-f", system.PackageFormat, "git", "curl")
-		p := Packages{[]string{"git", "curl"}}
+		p := Packages{Names: []string{"git", "curl"}}
 		if pending, _, err := p.Inspect(system.ReportFacts(f)); err == nil || pending {
 			t.Errorf("ambiguous reply %+v yielded pending=%t, err=%v", r, pending, err)
 		}

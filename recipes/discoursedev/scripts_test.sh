@@ -397,6 +397,10 @@ no_download() {
     if grep -Eq '^(latest|mise .* install )' "$tmp/calls"; then exit 1; fi
 }
 expect dv.check 0
+mv "$tool/.mise.backend.toml" "$tmp/no-backend"
+expect dv.check 2
+no_download
+mv "$tmp/no-backend" "$tool/.mise.backend.toml"
 ln -sfn "$other" "$mise"
 no_download
 if grep -q '^mise ' "$tmp/calls"; then exit 1; fi
