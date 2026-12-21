@@ -13,7 +13,7 @@ func TestPinnedToolLauncherSet(t *testing.T) {
 	const bin = "/usr/local/bin/"
 	tool := root.PinnedTool(root.Tool{
 		Name: "example", Version: "2", Format: "tar.gz",
-		AMD64: root.Asset{Launchers: map[string]string{"b": "b", "a": "a"}},
+		AMD64: root.Asset{Launchers: map[string]string{"b": "bin/sha256", "a": "a"}},
 	})
 	arm := systemtest.Ubuntu()
 	arm.Script(system.Result{Out: "arm64\n"}, "dpkg", "--print-architecture")
@@ -36,11 +36,12 @@ func TestPinnedToolLauncherSet(t *testing.T) {
 
 	// A complete, trusted installation stays in place, even on an earlier version.
 	for _, dir := range []string{"/opt/pipal-root/example-1/", "/opt/pipal-root/example-2/"} {
-		for _, name := range []string{"a", "b"} {
-			f.File(dir+name, "", 0, 0755)
-			f.Link(bin+name, dir+name)
+		// The digit in sha256 is part of the filename, even when the pin is "2".
+		for name, member := range map[string]string{"a": "a", "b": "bin/sha256"} {
+			f.File(dir+member, "", 0, 0755)
+			f.Link(bin+name, dir+member)
 		}
-		want := bin + "a points to " + dir + "a, " + bin + "b points to " + dir + "b."
+		want := bin + "a points to " + dir + "a, " + bin + "b points to " + dir + "bin/sha256."
 		if pending, message, err := tool.Inspect(f); pending || err != nil || message != want {
 			t.Fatal(pending, message, err)
 		}

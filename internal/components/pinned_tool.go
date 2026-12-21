@@ -112,7 +112,7 @@ func (r pinnedTool) Inspect(f system.Facts) (bool, string, error) {
 	var foreign, installed int
 	for i, name := range launchers {
 		launchers[i] = filepath.Join("/usr/local/bin", name)
-		target, err := managedLauncherTarget(f, launchers[i])
+		target, err := r.managedLauncherTarget(f, launchers[i], asset.Launchers[name])
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
@@ -161,7 +161,7 @@ func (r pinnedTool) Apply(ctx context.Context, s system.System) error {
 
 // managedLauncherTarget returns the verified target of a managed launcher, an empty target
 // for a foreign entry, or fs.ErrNotExist for an absent launcher.
-func managedLauncherTarget(f system.Facts, launcher string) (string, error) {
+func (r pinnedTool) managedLauncherTarget(f system.Facts, launcher, member string) (string, error) {
 	info, err := f.Lstat(launcher)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", err
@@ -183,7 +183,8 @@ func managedLauncherTarget(f system.Facts, launcher string) (string, error) {
 	if target != toolRoot && !strings.HasPrefix(target, toolRoot+"/") {
 		return "", nil
 	}
-	if info.UID != 0 || info.GID != 0 || info.Links != 1 || !system.ManagedExecutable(f, target) {
+	if info.UID != 0 || info.GID != 0 || info.Links != 1 ||
+		system.LauncherVersion(r.Tool, member, target) == "" || !system.ManagedExecutable(f, target) {
 		return "", fmt.Errorf("incomplete or unsafe managed launcher %s pointing to %s",
 			launcher, target)
 	}

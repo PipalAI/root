@@ -45,13 +45,9 @@ func InspectUpgrade(f Facts, t Tool) (ToolUpgrade, error) {
 		return u, fmt.Errorf("expected an existing Root-managed launcher at %s", u.Launcher)
 	}
 	u.From, err = f.Readlink(u.Launcher)
-	prefix := toolRoot + "/" + t.Name + "-"
-	rest, managed := strings.CutPrefix(u.From, prefix)
-	old, path, found := strings.Cut(rest, "/")
+	old := LauncherVersion(t, member, u.From)
 	before, after := releaseNumbers(old), releaseNumbers(t.Version)
-	// Some archives include the version in the path to their executable.
-	if err != nil || !managed || !found || before == nil || after == nil ||
-		path != strings.ReplaceAll(member, t.Version, old) {
+	if err != nil || before == nil || after == nil {
 		return u, fmt.Errorf("unrecognized launcher target for %s", u.Launcher)
 	}
 	if !ManagedExecutable(f, u.From) {
@@ -60,7 +56,7 @@ func InspectUpgrade(f Facts, t Tool) (ToolUpgrade, error) {
 	if slices.Compare(before, after) > 0 {
 		return u, fmt.Errorf("refusing to downgrade %s from %s to %s", t.Name, old, t.Version)
 	}
-	dest := prefix + t.Version
+	dest := toolRoot + "/" + t.Name + "-" + t.Version
 	u.To = dest + "/" + member
 	if u.From != u.To {
 		if _, err := f.Lstat(dest); !errors.Is(err, fs.ErrNotExist) {
@@ -68,6 +64,25 @@ func InspectUpgrade(f Facts, t Tool) (ToolUpgrade, error) {
 		}
 	}
 	return u, nil
+}
+
+// LauncherVersion matches this tool's release directory and architecture-specific
+// member. Some archives also include the installed version in the member path.
+func LauncherVersion(t Tool, member, target string) string {
+	rest, managed := strings.CutPrefix(target, toolRoot+"/"+t.Name+"-")
+	version, path, found := strings.Cut(rest, "/")
+	// Only substitute full release numbers. A custom pin like "2" can also
+	// occur in a fixed member name such as bin/sha256.
+	if version != t.Version && releaseNumbers(t.Version) != nil {
+		if releaseNumbers(version) == nil {
+			return ""
+		}
+		member = strings.ReplaceAll(member, t.Version, version)
+	}
+	if !managed || !found || !safeName(version) || path != member {
+		return ""
+	}
+	return version
 }
 
 // ManagedExecutable verifies a published tool and the developer's path to it.

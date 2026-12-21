@@ -253,6 +253,32 @@ func TestWorkbenchPreservesForeignPaths(t *testing.T) {
 	}
 }
 
+func TestWorkbenchMatchesLauncherToSelectedAsset(t *testing.T) {
+	tool, _ := WorkbenchTool(config.Config{}, "gh")
+	r := pinnedTool{tool}
+	for _, tc := range []struct {
+		target string
+		valid  bool
+	}{
+		{"/opt/pipal-root/mise-2026.12.6/mise", false},
+		{"/opt/pipal-root/gh-2.9.0/gh_2.9.0_linux_arm64/bin/gh", false},
+		{"/opt/pipal-root/gh-2.9.0/gh_2.8.0_linux_amd64/bin/gh", false},
+		{"/opt/pipal-root/gh-test/gh_test_linux_amd64/bin/gh", false},
+		{"/opt/pipal-root/gh-2.9.0/gh_2.9.0_linux_amd64/bin/gh", true},
+		{"/opt/pipal-root/gh-999.0.0/gh_999.0.0_linux_amd64/bin/gh", true},
+	} {
+		f := systemtest.Workbench()
+		f.File(tc.target, "", 0, 0755)
+		f.Link("/usr/local/bin/gh", tc.target)
+		if pending, _, err := r.Inspect(f); pending || (err == nil) != tc.valid {
+			t.Errorf("%s: pending=%t, err=%v", tc.target, pending, err)
+		}
+		if err := r.Apply(t.Context(), f); (err == nil) != tc.valid || len(f.Mutations()) != 0 {
+			t.Errorf("%s: apply error %v, mutations %v", tc.target, err, f.Mutations())
+		}
+	}
+}
+
 func TestWorkbenchRefusesPartialTool(t *testing.T) {
 	const dir, launcher = "/opt/pipal-root/mise-2026.12.6", "/usr/local/bin/mise"
 	const occupied = "unexpected entry at managed installation path " + dir
