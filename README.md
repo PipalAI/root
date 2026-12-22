@@ -5,6 +5,8 @@
 
 # Pipal Root
 
+> **Deprecated.** Development continues in [Starbay Outpost](https://github.com/starbayhq/outpost). Visit [the Outpost website](https://outpost.starbayhq.com/) or read [Outpost’s Handbook](https://outpost.starbayhq.com/handbook/). The instructions below describe Pipal Root.
+
 **Your machine. Always on.**
 
 Point your coding agent at this repository and tell it what you want to do on your Ubuntu server. Pipal Root gives it a way to set up a development environment, check a running machine and upgrade individual tools. You choose the server and approve changes in chat.
